@@ -160,6 +160,7 @@ public final class AskActivity extends Activity {
         chip(row, "Summarise", () -> send(withText("Summarise this")));
         chip(row, "Translate to English", () -> send(withText("Translate this to English")));
         if (!selectedText.isEmpty()) chip(row, "Reply to this", () -> send(withText("Write a reply to this")));
+        if (!selectedText.isEmpty()) chip(row, "Save for later", () -> send("Save this to my read-later list (append to ~/.hermes/read-later.md with date and a one-line summary; don't summarise it now): " + selectedText, true));
         chip(row, "Fix grammar", () -> send(withText("Fix the grammar and spelling in this, keeping the meaning")));
         // A real in-place PROCESS_TEXT replace only works for apps that consume our RESULT_OK
         // response, which most keyboards/editors do not for third-party assistants. Opening the
@@ -198,11 +199,15 @@ public final class AskActivity extends Activity {
     }
 
     private void send(String prompt) {
+        send(prompt, false);
+    }
+
+    private void send(String prompt, boolean autosend) {
         if (prompt == null || prompt.trim().isEmpty()) { finish(); return; }
         Intent i = new Intent(this, MainActivity.class)
                 .putExtra(MainActivity.EXTRA_OPEN_CHAT, true)
                 .putExtra(ChatActivity.EXTRA_PROMPT, prompt)
-                .putExtra(ChatActivity.EXTRA_AUTOSEND, false)
+                .putExtra(ChatActivity.EXTRA_AUTOSEND, autosend)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         if (!images.isEmpty()) {
             i.putParcelableArrayListExtra(ChatActivity.EXTRA_IMAGES, images);

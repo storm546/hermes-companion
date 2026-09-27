@@ -23,6 +23,10 @@ import android.provider.Settings;
 import android.text.Editable;
 import android.text.TextUtils;
 import android.text.TextWatcher;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.style.BackgroundColorSpan;
+import android.text.style.StyleSpan;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.View;
@@ -65,7 +69,7 @@ import java.util.concurrent.Executors;
 public final class ChatActivity extends Activity implements RunManager.Observer {
     public static final String EXTRA_SESSION_ID = "session_id", EXTRA_TITLE = "title", EXTRA_MODEL = "model", EXTRA_PROMPT = "prompt",
             EXTRA_VOICE = "voice", EXTRA_IMAGES = "images", EXTRA_AUTOSEND = "autosend";
-    private static final int MIC_REQ = 92, CAMERA_REQ = 81, GALLERY_REQ = 82, FILE_REQ = 83, NOTIFY_REQ = 93;
+    private static final int MIC_REQ = 92, CAMERA_REQ = 81, GALLERY_REQ = 82, FILE_REQ = 83, DOCUMENT_REQ = 84, NOTIFY_REQ = 93;
     private static final int PAGE = 60, MAX_IMAGES = 6;
     private static final String[][] COMMANDS = {
             {"new", "Start a fresh conversation"}, {"sessions", "Switch conversation"}, {"stop", "Stop the active run"},
@@ -94,6 +98,10 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
     private final List<String[]> pendingFiles = new ArrayList<>();
     private Uri pendingCameraUri;
     private String lastDraft;
+    private List<HubApi.SearchResult> drawerMessages = new ArrayList<>();
+    private String drawerSearchState = "";
+    private Runnable drawerSearchTask;
+    private boolean drawerSearching, drawerSearchError;
 
     private int dp(int n) { return Ui.dp(this, n); }
     private LinearLayout.LayoutParams match(int h) { return new LinearLayout.LayoutParams(-1, h < 0 ? h : dp(h)); }
@@ -918,24 +926,24 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         identity.addView(Ui.text(this, host(store.endpoint()), 12, Ui.SUB, false));
         hero.addView(identity, new LinearLayout.LayoutParams(0, -2, 1));
         root.addView(hero, match(-2));
-        LinearLayout shortcuts = new LinearLayout(this); shortcuts.setOrientation(LinearLayout.VERTICAL); shortcuts.setPadding(dp(10), dp(8), dp(10), dp(4));
-        LinearLayout firstRow = new LinearLayout(this), secondRow = new LinearLayout(this);
-        firstRow.addView(drawerTile(R.drawable.ic_new, Ui.BLUE, "New", () -> createSession("New conversation")), new LinearLayout.LayoutParams(0, dp(66), 1));
-        firstRow.addView(drawerTile(R.drawable.ic_clock, 0xff916239, "Jobs", () -> startActivity(new Intent(this, JobsActivity.class))), new LinearLayout.LayoutParams(0, dp(66), 1));
-        firstRow.addView(drawerTile(R.drawable.ic_skills, 0xff7658b6, "Skills", () -> startActivity(new Intent(this, CatalogActivity.class).putExtra(CatalogActivity.EXTRA_SKILLS, true))), new LinearLayout.LayoutParams(0, dp(66), 1));
-        firstRow.addView(drawerTile(R.drawable.ic_pulse, 0xff318f88, "Status", () -> startActivity(new Intent(this, StatusActivity.class))), new LinearLayout.LayoutParams(0, dp(66), 1));
-        secondRow.addView(drawerTile(R.drawable.ic_server, 0xff4d675f, "Homelab", () -> startActivity(new Intent(this, OpsActivity.class))), new LinearLayout.LayoutParams(0, dp(66), 1));
-        if (store.essentialsReady()) secondRow.addView(drawerTile(R.drawable.ic_compose, 0xff4d675f, "Capture", this::openCaptureLane), new LinearLayout.LayoutParams(0, dp(66), 1));
-        secondRow.addView(drawerTile(R.drawable.ic_settings, 0xff5d56a0, "Settings", () -> startActivity(new Intent(this, SettingsActivity.class))), new LinearLayout.LayoutParams(0, dp(66), 1));
-        shortcuts.addView(firstRow, match(-2)); shortcuts.addView(secondRow, match(-2));
-        root.addView(shortcuts, match(-2));
+        HorizontalScrollView shortcutsScroll = new HorizontalScrollView(this); shortcutsScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout shortcuts = new LinearLayout(this); shortcuts.setPadding(dp(10), dp(8), dp(10), dp(4));
+        shortcuts.addView(drawerTile(R.drawable.ic_new, Ui.BLUE, "New", () -> createSession("New conversation")), new LinearLayout.LayoutParams(dp(68), dp(66)));
+        shortcuts.addView(drawerTile(R.drawable.ic_bolt, Ui.AMBER, "Needs you", () -> { drawerFilter = "needs"; renderDrawerChips(); renderDrawerList(drawerSearch.getText().toString()); }), new LinearLayout.LayoutParams(dp(68), dp(66)));
+        shortcuts.addView(drawerTile(R.drawable.ic_clock, 0xff916239, "Agents", () -> startActivity(new Intent(this, JobsActivity.class))), new LinearLayout.LayoutParams(dp(68), dp(66)));
+        shortcuts.addView(drawerTile(R.drawable.ic_skills, 0xff7658b6, "Skills", () -> startActivity(new Intent(this, CatalogActivity.class).putExtra(CatalogActivity.EXTRA_SKILLS, true))), new LinearLayout.LayoutParams(dp(68), dp(66)));
+        shortcuts.addView(drawerTile(R.drawable.ic_pulse, 0xff318f88, "Status", () -> startActivity(new Intent(this, StatusActivity.class))), new LinearLayout.LayoutParams(dp(68), dp(66)));
+        shortcuts.addView(drawerTile(R.drawable.ic_server, 0xff4d675f, "Homelab", () -> startActivity(new Intent(this, OpsActivity.class))), new LinearLayout.LayoutParams(dp(68), dp(66)));
+        if (store.essentialsReady()) shortcuts.addView(drawerTile(R.drawable.ic_compose, 0xff4d675f, "Capture", this::openCaptureLane), new LinearLayout.LayoutParams(dp(68), dp(66)));
+        shortcuts.addView(drawerTile(R.drawable.ic_settings, 0xff5d56a0, "Settings", () -> startActivity(new Intent(this, SettingsActivity.class))), new LinearLayout.LayoutParams(dp(68), dp(66)));
+        shortcutsScroll.addView(shortcuts); root.addView(shortcutsScroll, match(-2));
         drawerSearch = new EditText(this); drawerSearch.setTextColor(Ui.TEXT); drawerSearch.setHintTextColor(Ui.FAINT);
         drawerSearch.setHint("Search conversations"); drawerSearch.setTextSize(14); drawerSearch.setSingleLine(true);
         drawerSearch.setPadding(dp(14), 0, dp(14), 0); drawerSearch.setBackground(Ui.stroke(this, Ui.RAISED, Ui.LINE, 12));
         drawerSearch.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_search, 0, 0, 0); drawerSearch.setCompoundDrawablePadding(dp(10));
         drawerSearch.addTextChangedListener(new TextWatcher() {
             public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
-            public void onTextChanged(CharSequence s, int a, int b, int c) { renderDrawerList(s.toString()); }
+            public void onTextChanged(CharSequence s, int a, int b, int c) { drawerSearchState = ""; drawerMessages.clear(); renderDrawerList(s.toString()); }
             public void afterTextChanged(Editable e) {}
         });
         FrameLayout searchWrap = new FrameLayout(this); searchWrap.setPadding(dp(16), dp(6), dp(16), dp(4));
@@ -949,6 +957,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         drawerList.addView(loading); scroll.addView(drawerList);
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         drawerDialog.setContentView(root); drawerDialog.show();
+        drawerDialog.setOnDismissListener(d -> { if (drawerSearchTask != null) ui.removeCallbacks(drawerSearchTask); drawerSearchState = ""; });
         Window w = drawerDialog.getWindow();
         if (w != null) {
             w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT)); w.setGravity(Gravity.START);
@@ -965,7 +974,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         image.setPadding(dp(8), dp(8), dp(8), dp(8)); image.setBackground(Ui.gradient(this, Ui.lighten(color, 24), color, 11));
         t.addView(image, new LinearLayout.LayoutParams(dp(36), dp(36)));
         TextView l = Ui.text(this, label, 11, Ui.SUB, false); l.setPadding(0, dp(4), 0, 0); t.addView(l);
-        t.setOnClickListener(v -> { if (drawerDialog != null) drawerDialog.dismiss(); action.run(); });
+        t.setOnClickListener(v -> { if (drawerDialog != null && !"Needs you".equals(label)) drawerDialog.dismiss(); action.run(); });
         t.setContentDescription(label);
         return t;
     }
@@ -1004,12 +1013,12 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         drawerChips.removeAllViews();
         int[] counts = new int[4];
         for (HermesApi.SessionInfo si : drawerSessions) { counts[0]++; String k = kindOf(si); counts[k.equals("chats") ? 1 : k.equals("auto") ? 2 : 3]++; }
-        String[][] chips = {{"all", "All"}, {"chats", "Chats"}, {"auto", "Automations"}, {"other", "Platforms"}};
+        String[][] chips = {{"all", "All"}, {"chats", "Chats"}, {"auto", "Automations"}, {"other", "Platforms"}, {"needs", "Needs you"}};
         for (int i = 0; i < chips.length; i++) {
-            if (i > 0 && counts[i] == 0) continue;
+            if (i > 0 && i < 4 && counts[i] == 0) continue;
             final String key = chips[i][0];
             boolean on = key.equals(drawerFilter);
-            TextView c = Ui.text(this, chips[i][1] + (counts[i] > 0 ? "  " + counts[i] : ""), 12.5f, on ? Color.WHITE : Ui.SUB, on);
+            TextView c = Ui.text(this, chips[i][1] + (i < 4 && counts[i] > 0 ? "  " + counts[i] : ""), 12.5f, on ? Color.WHITE : Ui.SUB, on);
             c.setGravity(Gravity.CENTER); c.setPadding(dp(12), 0, dp(12), 0);
             c.setBackground(on ? Ui.round(this, Ui.BLUE_DARK, 99) : Ui.stroke(this, Color.TRANSPARENT, Ui.LINE, 99));
             c.setOnClickListener(v -> { drawerFilter = key; renderDrawerChips(); renderDrawerList(drawerSearch == null ? "" : drawerSearch.getText().toString()); });
@@ -1036,7 +1045,8 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         List<HermesApi.SessionInfo> inbox = new ArrayList<>(), pinnedList = new ArrayList<>(), rest = new ArrayList<>();
         for (HermesApi.SessionInfo si : drawerSessions) {
             if (!q.isEmpty() && !si.displayTitle().toLowerCase(Locale.ROOT).contains(q) && !n(si.preview, "").toLowerCase(Locale.ROOT).contains(q)) continue;
-            if (!"all".equals(drawerFilter) && !kindOf(si).equals(drawerFilter)) continue;
+            if ("needs".equals(drawerFilter)) { RunManager.LiveRun run = runs.active(si.id); if (!si.unread && (run == null || run.approval == null)) continue; }
+            else if (!"all".equals(drawerFilter) && !kindOf(si).equals(drawerFilter)) continue;
             if (isInboxSession(si)) inbox.add(si); else (si.pinned ? pinnedList : rest).add(si);
         }
         if (!pinnedList.isEmpty()) { drawerHeader("PINNED"); for (HermesApi.SessionInfo si : pinnedList) drawerList.addView(sessionRow(si), match(70)); }
@@ -1047,10 +1057,56 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
             drawerList.addView(sessionRow(si), match(70));
         }
         if (!inbox.isEmpty()) { drawerHeader("ESSENTIALS"); for (HermesApi.SessionInfo si : inbox) drawerList.addView(sessionRow(si), match(70)); }
-        if (inbox.isEmpty() && pinnedList.isEmpty() && rest.isEmpty()) {
+        if (inbox.isEmpty() && pinnedList.isEmpty() && rest.isEmpty() && (q.length() < 3 || "needs".equals(drawerFilter))) {
             TextView t = Ui.text(this, q.isEmpty() ? "Nothing here yet" : "No matching conversations", 13, Ui.SUB, false);
             t.setPadding(dp(18), dp(20), 0, 0); drawerList.addView(t);
         }
+        int localCount = inbox.size() + pinnedList.size() + rest.size();
+        if (q.length() >= 3 && localCount < 5 && !"needs".equals(drawerFilter)) {
+            if (!q.equals(drawerSearchState)) {
+                drawerSearchState = q; drawerMessages.clear(); drawerSearchError = false; drawerSearching = true;
+                if (drawerSearchTask != null) ui.removeCallbacks(drawerSearchTask);
+                drawerSearchTask = () -> network.submit(() -> {
+                    try {
+                        List<HubApi.SearchResult> found = new HubApi(store.hubUrl(), store.apiKey()).search(q, 30);
+                        runOnUiThread(() -> { if (q.equals(drawerSearchState) && drawerDialog != null && drawerDialog.isShowing()) { drawerMessages = found; drawerSearching = false; renderDrawerList(q); } });
+                    } catch (Exception e) {
+                        runOnUiThread(() -> { if (q.equals(drawerSearchState) && drawerDialog != null && drawerDialog.isShowing()) { drawerSearchError = true; drawerSearching = false; renderDrawerList(q); } });
+                    }
+                });
+                ui.postDelayed(drawerSearchTask, 400);
+            }
+            drawerHeader("MESSAGES");
+            if (drawerSearching || drawerSearchError) {
+                TextView state = Ui.text(this, drawerSearching ? "Searching…" : "Message search unavailable", 12, Ui.FAINT, false);
+                state.setPadding(dp(18), dp(8), 0, dp(10)); drawerList.addView(state);
+            } else if (drawerMessages.isEmpty()) {
+                TextView empty = Ui.text(this, "No matching messages", 12, Ui.FAINT, false);
+                empty.setPadding(dp(18), dp(8), 0, dp(10)); drawerList.addView(empty);
+            } else for (HubApi.SearchResult result : drawerMessages) drawerList.addView(messageSearchRow(result, q), match(-2));
+        } else {
+            if (drawerSearchTask != null) ui.removeCallbacks(drawerSearchTask);
+            drawerSearchState = ""; drawerMessages.clear(); drawerSearching = false;
+        }
+    }
+
+    private View messageSearchRow(HubApi.SearchResult result, String q) {
+        LinearLayout row = new LinearLayout(this); row.setOrientation(LinearLayout.VERTICAL);
+        row.setPadding(dp(18), dp(9), dp(18), dp(9)); row.setBackground(Ui.ripple(this, Color.TRANSPARENT, 0));
+        TextView heading = Ui.text(this, result.title.isEmpty() ? "Conversation" : result.title, 14, Ui.TEXT, true);
+        heading.setSingleLine(true); heading.setEllipsize(TextUtils.TruncateAt.END); row.addView(heading);
+        row.addView(Ui.text(this, result.role + " · " + relTime(result.ts), 11, Ui.FAINT, false));
+        String snippet = result.snippet; SpannableString marked = new SpannableString(snippet);
+        String lower = snippet.toLowerCase(Locale.ROOT); int from = 0, at;
+        while ((at = lower.indexOf(q, from)) >= 0) {
+            marked.setSpan(new StyleSpan(Typeface.BOLD), at, at + q.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            marked.setSpan(new BackgroundColorSpan(0x665a9cf4), at, at + q.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            from = at + q.length();
+        }
+        TextView body = Ui.text(this, "", 13, Ui.SUB, false); body.setText(marked); body.setMaxLines(3);
+        body.setEllipsize(TextUtils.TruncateAt.END); row.addView(body);
+        row.setOnClickListener(v -> { drawerDialog.dismiss(); saveDraft(); openSession(result.sessionId, result.title, ""); });
+        return row;
     }
 
     private void drawerHeader(String t) { TextView h = Ui.text(this, t, 11, Ui.FAINT, true); h.setLetterSpacing(.09f); h.setPadding(dp(18), dp(12), 0, dp(2)); drawerList.addView(h, match(-2)); }
@@ -1234,6 +1290,8 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
                 Sheets.Item.of(R.drawable.ic_camera, Ui.BLUE, "Camera", null, this::takePhoto),
                 Sheets.Item.of(R.drawable.ic_image, 0xff318f88, "Photos", null, this::pickPhoto),
                 Sheets.Item.of(R.drawable.ic_file, 0xff916239, "File", null, this::pickFile),
+                Sheets.Item.of(R.drawable.ic_file, 0xff318f88, "Document", null, this::pickDocument),
+                Sheets.Item.of(R.drawable.ic_search, 0xff3f82d0, "Recall", null, () -> Sheets.input(this, "What do you want to remember?", "Search memory and past conversations", "", "A person, decision, or topic", q -> sendText("Search your memory and our past conversations (session search) and tell me: " + q + ". Cite which conversation it came from.", false))),
                 Sheets.Item.of(R.drawable.ic_copy, 0xff5d56a0, "Clipboard", null, this::pasteClipboard),
                 Sheets.Item.of(R.drawable.ic_voice, 0xff7658b6, "Talk", null, this::startVoice),
                 Sheets.Item.of(R.drawable.ic_skills, 0xffb0793f, "Skills", null, () -> startActivity(new Intent(this, CatalogActivity.class).putExtra(CatalogActivity.EXTRA_SKILLS, true))),
@@ -1270,6 +1328,10 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         try { startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true), FILE_REQ); }
         catch (Throwable t) { toast("No file picker available"); }
     }
+    private void pickDocument() {
+        try { startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), DOCUMENT_REQ); }
+        catch (Throwable t) { toast("No file picker available"); }
+    }
     private void pasteClipboard() {
         ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
         ClipData clip = cm.getPrimaryClip();
@@ -1283,7 +1345,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
     }
 
     private void handleAttachmentResult(int req, int res, Intent data) {
-        if (req != CAMERA_REQ && req != GALLERY_REQ && req != FILE_REQ) return;
+        if (req != CAMERA_REQ && req != GALLERY_REQ && req != FILE_REQ && req != DOCUMENT_REQ) return;
         if (res != RESULT_OK) return;
         try {
             if (req == CAMERA_REQ) { if (pendingCameraUri != null) stageImage(pendingCameraUri); return; }
@@ -1291,7 +1353,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
             if (data != null && data.getClipData() != null) for (int i = 0; i < data.getClipData().getItemCount(); i++) uris.add(data.getClipData().getItemAt(i).getUri());
             else if (data != null && data.getData() != null) uris.add(data.getData());
             if (uris.isEmpty()) { toast("Nothing selected"); return; }
-            for (Uri u : uris) stageUri(u);
+            for (Uri u : uris) { if (req == DOCUMENT_REQ) uploadDocument(u, queryName(u), getContentResolver().getType(u)); else stageUri(u); }
         } catch (Throwable t) { CrashReporter.show(this, t); }
     }
 
@@ -1328,22 +1390,31 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
                     final String body = text;
                     runOnUiThread(() -> { pendingFiles.add(new String[]{name, body, lang}); refreshAttachBar(); });
                 } else {
-                    runOnUiThread(() -> Sheets.confirm(this, "Can't send this file type",
-                            "Hermes' chat API accepts images and text. \"" + name + "\" looks binary. Try the upload endpoint instead? It only works when the server enables artifacts.",
-                            "Try upload", false, () -> uploadBinary(uri, name, mime)));
+                    runOnUiThread(() -> uploadDocument(uri, name, mime));
                 }
             } catch (Throwable t) { runOnUiThread(() -> toast("Could not read that file")); }
         });
     }
 
-    private void uploadBinary(Uri uri, String name, String mime) {
+    private void uploadDocument(Uri uri, String name, String mime) {
+        toast("Uploading " + name + "…");
         network.submit(() -> {
             try {
-                byte[] data = readAll(uri, 20 * 1024 * 1024);
-                String id = api.uploadArtifact(name, mime, data);
-                runOnUiThread(() -> sendText("I uploaded a file: " + name + (id.isEmpty() ? "" : " (artifact " + id + ")") + ". Please look at it.", false));
+                byte[] data = readAll(uri, 20 * 1024 * 1024 + 1);
+                if (data.length > 20 * 1024 * 1024) throw new IllegalStateException("File is over 20 MB");
+                String path = new HubApi(store.hubUrl(), store.apiKey()).uploadFile(name, mime, data);
+                if (path.isEmpty()) throw new IllegalStateException("Hub returned no file path");
+                runOnUiThread(() -> documentActions(path));
             } catch (Throwable t) { runOnUiThread(() -> toast("Upload failed: " + t.getMessage())); }
         });
+    }
+
+    private void documentActions(String path) {
+        String prefix = "I uploaded a file for you: " + path + ". ";
+        Sheets.actions(this, "Document uploaded", path,
+                Sheets.Item.of(R.drawable.ic_file, Ui.BLUE, "Summarise it", "Give me the key points", () -> sendText(prefix + "Summarise it", false)),
+                Sheets.Item.of(R.drawable.ic_clock, 0xff916239, "Extract dates and deadlines", "Add them to my calendar with device actions", () -> sendText(prefix + "Extract dates and deadlines (add them to my calendar with device actions)", false)),
+                Sheets.Item.of(R.drawable.ic_search, 0xff318f88, "Answer questions about it", "Write a question before sending", () -> loadIntoComposer(prefix + "Answer questions about it: ")));
     }
 
     static boolean looksLikeText(String name, String mime, byte[] data) {

@@ -77,7 +77,11 @@ public final class Sheets {
             box.addView(line, lpl);
             for (Item item : rows) box.addView(actionRow(a, d, item), lp(a, -1, 60));
         }
-        present(a, d, box, false);
+        if (tiles.length > 8) {
+            ScrollView scroll = new ScrollView(a);
+            scroll.addView(box);
+            present(a, d, scroll, true);
+        } else present(a, d, box, false);
     }
 
     /** A row in a picker sheet. */
