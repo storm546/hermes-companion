@@ -1,6 +1,7 @@
 package cloud.stormlabs.hermescompanion;
 
 import android.Manifest;
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.Dialog;
 import android.content.Context;
@@ -16,12 +17,14 @@ import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.os.VibratorManager;
 import android.text.InputType;
+import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
+import android.view.animation.DecelerateInterpolator;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
@@ -35,6 +38,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import java.io.File;
+import java.net.URI;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Calendar;
@@ -60,6 +64,7 @@ public final class EssentialsActivity extends Activity {
     private static final int MAX_ROWS = 240;
     private static final String[] QUICK_CHIPS = {"task", "note", "file", "remind"};
     private static final String[] KINDS = {"voice", "photo", "note", "file", "mix"};
+    private static final String DATE_HEADER_TAG = "date-header";
 
     private final java.util.concurrent.ExecutorService network = java.util.concurrent.Executors.newSingleThreadExecutor();
     private java.util.concurrent.ExecutorService getPool() { return network; }
@@ -81,6 +86,8 @@ public final class EssentialsActivity extends Activity {
     private MediaRecorder recorder;
     private File recordingFile;
     private boolean recording = false, holdArmed = false;
+    private View pulseRing;
+    private ValueAnimator pulseAnimator;
     /** Set when a widget/tile asked to record and the microphone still needs granting. */
     private boolean autoRecordOnGrant = false;
     private long recordStart = 0L;
@@ -220,8 +227,8 @@ public final class EssentialsActivity extends Activity {
         LinearLayout names = new LinearLayout(this);
         names.setOrientation(LinearLayout.VERTICAL);
         names.setPadding(dp(6), 0, 0, 0);
-        names.addView(Ui.text(this, "Essentials", 18, Ui.TEXT, true));
-        countView = Ui.text(this, "Capture · loading", 12, Ui.SUB, false);
+        names.addView(Ui.text(this, "Inbox", 18, Ui.TEXT, true));
+        countView = Ui.text(this, "Loading…", 12, Ui.SUB, false);
         names.addView(countView);
         bar.addView(names, new LinearLayout.LayoutParams(0, -2, 1));
         offlineChip = Ui.text(this, "OFFLINE", 10, Ui.AMBER, true);
@@ -280,18 +287,30 @@ public final class EssentialsActivity extends Activity {
         dock.setOrientation(LinearLayout.VERTICAL);
         dock.setGravity(Gravity.CENTER_HORIZONTAL);
         dock.setBackgroundColor(Ui.BG);
-        dock.setPadding(dp(10), dp(6), dp(10), dp(12));
-        Ui.liftAboveSystemBars(dock);
+        dock.setPadding(dp(10), dp(8), dp(10), dp(12));
+        View divider = new View(this);
+        divider.setBackgroundColor(Ui.LINE);
+        dock.addView(divider, lp(-1, 1));
+        LinearLayout.LayoutParams hintP = new LinearLayout.LayoutParams(-1, -2);
+        hintP.setMargins(0, dp(8), 0, 0);
         dockHint = Ui.text(this, "Hold to record · tap to type", 11, Ui.FAINT, true);
         dockHint.setGravity(Gravity.CENTER);
-        dock.addView(dockHint, new LinearLayout.LayoutParams(-1, -2));
+        dockHint.setLetterSpacing(.02f);
+        dock.addView(dockHint, hintP);
         FrameLayout line = new FrameLayout(this);
+        pulseRing = new View(this);
+        pulseRing.setBackground(Ui.circle(Ui.RED));
+        pulseRing.setVisibility(View.INVISIBLE);
+        pulseRing.setAlpha(0f);
+        FrameLayout.LayoutParams prp = new FrameLayout.LayoutParams(dp(72), dp(72), Gravity.CENTER);
+        line.addView(pulseRing, prp);
         captureButton = new ImageButton(this);
         captureButton.setImageResource(R.drawable.ic_mic);
         captureButton.setImageTintList(android.content.res.ColorStateList.valueOf(Color.WHITE));
         captureButton.setContentDescription("Hold to record a voice capture");
         captureButton.setBackground(Ui.circle(Ui.BLUE));
         captureButton.setPadding(dp(20), dp(20), dp(20), dp(20));
+        captureButton.setElevation(dp(2));
         captureButton.setFocusable(false);
         captureButton.setOnTouchListener((v, e) -> captureTouch(e));
         FrameLayout.LayoutParams cbp = new FrameLayout.LayoutParams(dp(72), dp(72), Gravity.CENTER);
@@ -334,7 +353,8 @@ public final class EssentialsActivity extends Activity {
 
     private void updateEmpty() {
         if (order.isEmpty()) {
-            if (stateBox.getVisibility() != View.VISIBLE) showState("No captures yet\nHold the circle to record one", null, null);
+            if (stateBox.getVisibility() != View.VISIBLE)
+                showState("Your inbox is empty\nHold the mic to record a voice note, or tap it to type one", null, null);
         } else {
             hideState();
         }
@@ -361,7 +381,7 @@ public final class EssentialsActivity extends Activity {
     private void loadFirst() {
         if (api == null) {
             showState("Not connected to Essentials\nAdd the capture URL and token", "SET UP", this::openConnectionSettings);
-            countView.setText("Capture · not connected");
+            countView.setText("Not connected");
             return;
         }
         if (loadingFirst) return;
@@ -452,7 +472,7 @@ public final class EssentialsActivity extends Activity {
      */
     private void applyItems(List<EssentialsApi.Item> items, boolean allowInsert) {
         if (items == null || items.isEmpty()) { updateCount(); return; }
-        final View anchor = list.getChildCount() > 0 ? list.getChildAt(0) : null;
+        final View anchor = firstRowView();
         final int anchorTop = anchor == null ? 0 : anchor.getTop();
         final int scrollBefore = scroller.getScrollY();
         ArrayList<Row> fresh = new ArrayList<>();
@@ -471,6 +491,7 @@ public final class EssentialsActivity extends Activity {
             order.add(0, row.id);
         }
         trim();
+        regroupHeaders();
         updateEmpty();
         updateCount();
         if (!fresh.isEmpty()) {
@@ -490,14 +511,83 @@ public final class EssentialsActivity extends Activity {
     private void trim() {
         while (order.size() > MAX_ROWS) {
             int last = order.size() - 1;
-            rows.remove(order.remove(last));
-            list.removeViewAt(last);
+            Row row = rows.remove(order.remove(last));
+            if (row != null) list.removeView(row.root);
         }
+    }
+
+    /** The first non-header child, i.e. the newest capture row — used to pin the scroll position
+     *  across a refresh even when a date header sits above it. */
+    private View firstRowView() {
+        if (list == null) return null;
+        for (int i = 0; i < list.getChildCount(); i++) {
+            View child = list.getChildAt(i);
+            if (!DATE_HEADER_TAG.equals(child.getTag())) return child;
+        }
+        return null;
+    }
+
+    /**
+     * Groups the list under "Today / Yesterday / weekday / date" headers, like a messaging app.
+     * Rebuilds only the header views: every Row keeps its identity, its listeners and, if expanded,
+     * its open panel — regrouping never recreates or reorders a row.
+     */
+    private void regroupHeaders() {
+        if (list == null) return;
+        for (int i = list.getChildCount() - 1; i >= 0; i--) {
+            if (DATE_HEADER_TAG.equals(list.getChildAt(i).getTag())) list.removeViewAt(i);
+        }
+        String prevLabel = null;
+        int at = 0;
+        for (String id : order) {
+            Row row = rows.get(id);
+            if (row == null) continue;
+            EssentialsApi.Item item = row.item;
+            double ts = item == null ? 0 : (item.ts > 0 ? item.ts : item.updatedAt);
+            String label = dayLabel(ts);
+            if (!label.equals(prevLabel)) {
+                list.addView(dateHeaderView(label), at, new LinearLayout.LayoutParams(-1, -2));
+                prevLabel = label;
+                at++;
+            }
+            at++;
+        }
+    }
+
+    private View dateHeaderView(String label) {
+        TextView v = Ui.text(this, label, 12, Ui.SUB, true);
+        v.setLetterSpacing(.03f);
+        v.setPadding(dp(3), dp(14), dp(3), dp(6));
+        v.setTag(DATE_HEADER_TAG);
+        return v;
+    }
+
+    /** "Today" / "Yesterday" / a weekday name for the last week / a date beyond that. */
+    private static String dayLabel(double ts) {
+        if (ts <= 0) return "Earlier";
+        double ms = ts < 100000000000d ? ts * 1000d : ts;
+        Calendar when = Calendar.getInstance();
+        when.setTimeInMillis((long) ms);
+        Calendar now = Calendar.getInstance();
+        int diff = daysBetween(when, now);
+        if (diff == 0) return "Today";
+        if (diff == 1) return "Yesterday";
+        if (diff > 1 && diff < 7) return new SimpleDateFormat("EEEE", Locale.getDefault()).format(new Date((long) ms));
+        String pattern = when.get(Calendar.YEAR) == now.get(Calendar.YEAR) ? "d MMMM" : "d MMMM yyyy";
+        return new SimpleDateFormat(pattern, Locale.getDefault()).format(new Date((long) ms));
+    }
+
+    private static int daysBetween(Calendar when, Calendar now) {
+        Calendar a = (Calendar) when.clone();
+        Calendar b = (Calendar) now.clone();
+        a.set(Calendar.HOUR_OF_DAY, 0); a.set(Calendar.MINUTE, 0); a.set(Calendar.SECOND, 0); a.set(Calendar.MILLISECOND, 0);
+        b.set(Calendar.HOUR_OF_DAY, 0); b.set(Calendar.MINUTE, 0); b.set(Calendar.SECOND, 0); b.set(Calendar.MILLISECOND, 0);
+        return (int) Math.round((b.getTimeInMillis() - a.getTimeInMillis()) / 86400000.0);
     }
 
     private void updateCount() {
         if (countView == null) return;
-        if (api == null) { countView.setText("Capture · not connected"); return; }
+        if (api == null) { countView.setText("Not connected"); return; }
         Calendar now = Calendar.getInstance();
         int today = 0;
         for (Row row : rows.values()) {
@@ -509,7 +599,8 @@ public final class EssentialsActivity extends Activity {
             c.setTimeInMillis((long) (ts * 1000));
             if (c.get(Calendar.YEAR) == now.get(Calendar.YEAR) && c.get(Calendar.DAY_OF_YEAR) == now.get(Calendar.DAY_OF_YEAR)) today++;
         }
-        countView.setText(today == 1 ? "Capture · 1 today" : "Capture · " + today + " today");
+        int total = order.size();
+        countView.setText(today + " today · " + total + " total");
     }
 
     // ── rows ──────────────────────────────────────────────────────────────────────────────────────
@@ -517,8 +608,7 @@ public final class EssentialsActivity extends Activity {
     private final class Row {
         final String id;
         final LinearLayout root;
-        final TextView glyph, title, body, meta, statusWord;
-        final View statusDot;
+        final TextView glyph, title, body, meta, statusChip, commandBadge;
         LinearLayout panel, commandsBox, actionsBox;
         HorizontalScrollView actionsScroll;
         TextView triageLabel, triageText, transcriptLabel, transcriptText, noteLabel, noteText, actionsLabel, commandsLabel, panelError, commandSend;
@@ -532,47 +622,56 @@ public final class EssentialsActivity extends Activity {
             root = new LinearLayout(EssentialsActivity.this);
             root.setOrientation(LinearLayout.VERTICAL);
             root.setBackground(Ui.stroke(EssentialsActivity.this, Ui.SURFACE, Ui.LINE, 14));
-            root.setPadding(dp(11), dp(10), dp(11), dp(10));
+            root.setPadding(dp(11), dp(11), dp(11), dp(11));
+
             LinearLayout top = new LinearLayout(EssentialsActivity.this);
             top.setGravity(Gravity.TOP);
+
             glyph = Ui.text(EssentialsActivity.this, "◇", 15, Color.WHITE, true);
             glyph.setGravity(Gravity.CENTER);
             glyph.setBackground(Ui.circle(0xff6f64c2));
-            top.addView(glyph, new LinearLayout.LayoutParams(dp(34), dp(34)));
+            top.addView(glyph, new LinearLayout.LayoutParams(dp(36), dp(36)));
+
             LinearLayout mid = new LinearLayout(EssentialsActivity.this);
             mid.setOrientation(LinearLayout.VERTICAL);
-            mid.setPadding(dp(10), 0, dp(6), 0);
+            mid.setPadding(dp(10), 0, dp(8), 0);
             title = Ui.text(EssentialsActivity.this, "", 14, Ui.TEXT, true);
-            title.setSingleLine(true);
+            title.setMaxLines(2);
+            title.setEllipsize(TextUtils.TruncateAt.END);
+            title.setLineSpacing(0, 1.12f);
             mid.addView(title, new LinearLayout.LayoutParams(-1, -2));
             body = Ui.text(EssentialsActivity.this, "", 13, Ui.SUB, false);
-            body.setMaxLines(3);
+            body.setMaxLines(2);
+            body.setEllipsize(TextUtils.TruncateAt.END);
             body.setLineSpacing(0, 1.1f);
             body.setVisibility(View.GONE);
-            mid.addView(body, new LinearLayout.LayoutParams(-1, -2));
+            LinearLayout.LayoutParams bodyP = new LinearLayout.LayoutParams(-1, -2);
+            bodyP.setMargins(0, dp(2), 0, 0);
+            mid.addView(body, bodyP);
             meta = Ui.text(EssentialsActivity.this, "", 11, Ui.FAINT, false);
-            meta.setPadding(0, dp(3), 0, 0);
-            mid.addView(meta, new LinearLayout.LayoutParams(-1, -2));
+            LinearLayout.LayoutParams metaP = new LinearLayout.LayoutParams(-1, -2);
+            metaP.setMargins(0, dp(4), 0, 0);
+            mid.addView(meta, metaP);
             top.addView(mid, new LinearLayout.LayoutParams(0, -2, 1));
+
             LinearLayout right = new LinearLayout(EssentialsActivity.this);
             right.setOrientation(LinearLayout.VERTICAL);
             right.setGravity(Gravity.CENTER_HORIZONTAL);
-            statusDot = new View(EssentialsActivity.this);
-            statusDot.setBackground(Ui.circle(Ui.SUB));
-            LinearLayout dotRow = new LinearLayout(EssentialsActivity.this);
-            dotRow.setGravity(Gravity.CENTER_VERTICAL);
-            dotRow.addView(statusDot, new LinearLayout.LayoutParams(dp(9), dp(9)));
-            top.addView(right, new LinearLayout.LayoutParams(dp(84), -2));
-            statusWord = Ui.text(EssentialsActivity.this, "received", 11, Ui.SUB, true);
-            statusWord.setGravity(Gravity.CENTER);
-            statusWord.setPadding(0, dp(4), 0, 0);
-            dotRow.setGravity(Gravity.CENTER);
-            dotRow.addView(statusWord, new LinearLayout.LayoutParams(-2, -2));
-            right.addView(dotRow, new LinearLayout.LayoutParams(-1, -2));
-            TextView hint = Ui.text(EssentialsActivity.this, "commands", 10, Ui.BLUE, true);
-            hint.setGravity(Gravity.CENTER);
-            hint.setPadding(0, dp(4), 0, 0);
-            right.addView(hint, new LinearLayout.LayoutParams(-1, -2));
+            LinearLayout.LayoutParams rightP = new LinearLayout.LayoutParams(-2, -2);
+            rightP.setMargins(dp(6), 0, 0, 0);
+            statusChip = Ui.text(EssentialsActivity.this, "", 10, Ui.SUB, true);
+            statusChip.setGravity(Gravity.CENTER);
+            statusChip.setLetterSpacing(.03f);
+            statusChip.setPadding(dp(9), dp(4), dp(9), dp(4));
+            right.addView(statusChip, new LinearLayout.LayoutParams(-2, -2));
+            commandBadge = Ui.text(EssentialsActivity.this, "", 10, Ui.SUB, true);
+            commandBadge.setGravity(Gravity.CENTER);
+            commandBadge.setVisibility(View.GONE);
+            LinearLayout.LayoutParams badgeP = new LinearLayout.LayoutParams(dp(20), dp(20));
+            badgeP.setMargins(0, dp(6), 0, 0);
+            right.addView(commandBadge, badgeP);
+            top.addView(right, rightP);
+
             root.addView(top, new LinearLayout.LayoutParams(-1, -2));
             root.setClickable(true);
             root.setOnClickListener(v -> toggle(this));
@@ -726,38 +825,88 @@ public final class EssentialsActivity extends Activity {
         row.glyph.setText(kindGlyph(kind));
         row.glyph.setBackground(Ui.circle(kindColor(kind)));
 
-        String primary = !blank(item.title) ? item.title.trim() : !blank(item.text) ? firstLine(item.text) : "(empty capture)";
-        row.title.setText(primary);
+        row.title.setText(rowTitle(item, kind));
         String secondary = !blank(item.title) && !blank(item.text) ? item.text.trim() : "";
         // A voice capture has no title and no text: its content IS the transcript. Showing it only
         // while the capture is still untriaged made every finished voice row read "(empty capture)".
-        if (blank(secondary) && !blank(item.transcript)) secondary = firstLine(item.transcript);
-        if (blank(primary) || "(empty capture)".equals(primary)) {
-            if (!blank(item.transcript)) row.title.setText(firstLine(item.transcript));
-        }
+        if (blank(secondary) && !blank(item.transcript) && !blank(item.title)) secondary = firstLine(item.transcript);
         row.body.setText(secondary);
         // A voice row's transcript is often identical to its title: saying it twice is noise.
         boolean repeated = !secondary.isEmpty() && secondary.equalsIgnoreCase(row.title.getText().toString().trim());
         row.body.setVisibility(secondary.isEmpty() || repeated ? View.GONE : View.VISIBLE);
 
-        int color = statusColor(item.status);
-        row.statusDot.setBackground(Ui.circle(color));
-        row.statusWord.setText(statusWord(item.status));
-        row.statusWord.setTextColor(Ui.SUB);
-        row.meta.setText(meta(item, kind, color));
-        row.meta.setTextColor(Ui.SUB);
+        String word = statusWord(item.status);
+        String metaLine = clock(item.ts > 0 ? item.ts : item.updatedAt) + " · " + kindLabel(kind);
+        if ("failed".equals(word) && !blank(item.lastError)) metaLine += " · " + clip(item.lastError, 70);
+        row.meta.setText(metaLine);
+
+        int tint = statusTint(word);
+        row.statusChip.setText(statusLabel(word));
+        row.statusChip.setTextColor(tint);
+        row.statusChip.setBackground(Ui.round(this, (tint & 0x00ffffff) | 0x2a000000, 99));
+
+        int commands = item.commands == null ? 0 : item.commands.size();
+        if (commands > 0) {
+            row.commandBadge.setText(String.valueOf(commands));
+            row.commandBadge.setBackground(Ui.circle(0xff333b46));
+            row.commandBadge.setVisibility(View.VISIBLE);
+        } else {
+            row.commandBadge.setVisibility(View.GONE);
+        }
 
         if (row.panel != null) fillPanel(row, item);
     }
 
-    private String meta(EssentialsApi.Item item, String kind, int statusTint) {
-        StringBuilder sb = new StringBuilder();
-        sb.append(clock(item.ts > 0 ? item.ts : item.updatedAt));
-        sb.append(" · ").append(kind);
-        int commands = item.commands == null ? 0 : item.commands.size();
-        if (commands > 0) sb.append(" · ").append(commands).append(commands == 1 ? " command" : " commands");
-        if ("failed".equals(statusWord(item.status)) && !blank(item.lastError)) sb.append(" · ").append(clip(item.lastError, 90));
-        return sb.toString();
+    /** The row's headline: a title, a URL rendered as domain › path, a voice transcript, or the
+     *  capture's own text — in that order, never a raw truncated URL. */
+    private String rowTitle(EssentialsApi.Item item, String kind) {
+        if (!blank(item.title)) return looksLikeUrl(item.title) ? formatUrl(item.title.trim()) : item.title.trim();
+        if (KINDS[0].equals(kind)) return !blank(item.transcript) ? firstLine(item.transcript) : "Voice note";
+        if (!blank(item.text)) return looksLikeUrl(item.text) ? formatUrl(item.text.trim()) : firstLine(item.text);
+        if (!blank(item.transcript)) return firstLine(item.transcript);
+        return "(empty capture)";
+    }
+
+    private static boolean looksLikeUrl(String s) {
+        String v = s == null ? "" : s.trim();
+        return v.startsWith("http://") || v.startsWith("https://");
+    }
+
+    /** "http://github.com/affaan-m/hermes" → "github.com › affaan-m/hermes", so a link reads as a
+     *  place rather than truncating mid-path with the domain lost off the front. */
+    private static String formatUrl(String raw) {
+        try {
+            URI uri = URI.create(raw);
+            String host = uri.getHost();
+            if (blank(host)) return clip(raw, 60);
+            if (host.startsWith("www.")) host = host.substring(4);
+            String path = uri.getRawPath();
+            String tail = blank(path) || "/".equals(path) ? "" : clip(path.substring(1), 34);
+            return tail.isEmpty() ? host : host + " › " + tail;
+        } catch (Exception e) {
+            return clip(raw, 60);
+        }
+    }
+
+    private static String kindLabel(String kind) {
+        if (KINDS[0].equals(kind)) return "voice";
+        if (KINDS[1].equals(kind)) return "photo";
+        if (KINDS[2].equals(kind)) return "note";
+        if (KINDS[3].equals(kind)) return "file";
+        return "mixed";
+    }
+
+    private static String statusLabel(String word) {
+        if ("received".equals(word)) return "queued";
+        if ("working".equals(word)) return "processing";
+        return word;
+    }
+
+    private static int statusTint(String word) {
+        if ("done".equals(word)) return Ui.GREEN;
+        if ("working".equals(word)) return Ui.AMBER;
+        if ("failed".equals(word)) return Ui.RED;
+        return Ui.SUB;
     }
 
     private void fillPanel(Row row, EssentialsApi.Item item) {
@@ -975,6 +1124,36 @@ public final class EssentialsActivity extends Activity {
         if (!armed && !recording) timerView.setText("");
     }
 
+    /** A soft ring that grows and fades around the mic while a capture is live — the only cue once
+     *  the finger has stopped moving that the hold is still being heard. */
+    private void startPulse() {
+        if (pulseRing == null) return;
+        stopPulse();
+        pulseRing.setVisibility(View.VISIBLE);
+        pulseAnimator = ValueAnimator.ofFloat(0f, 1f);
+        pulseAnimator.setDuration(1100);
+        pulseAnimator.setRepeatCount(ValueAnimator.INFINITE);
+        pulseAnimator.setInterpolator(new DecelerateInterpolator());
+        pulseAnimator.addUpdateListener(a -> {
+            float f = (float) a.getAnimatedValue();
+            float scale = 1f + f * 0.7f;
+            pulseRing.setScaleX(scale);
+            pulseRing.setScaleY(scale);
+            pulseRing.setAlpha((1f - f) * 0.45f);
+        });
+        pulseAnimator.start();
+    }
+
+    private void stopPulse() {
+        if (pulseAnimator != null) { pulseAnimator.cancel(); pulseAnimator = null; }
+        if (pulseRing != null) {
+            pulseRing.setVisibility(View.INVISIBLE);
+            pulseRing.setAlpha(0f);
+            pulseRing.setScaleX(1f);
+            pulseRing.setScaleY(1f);
+        }
+    }
+
     private void beginRecording() {
         holdTask = null;
         if (!holdArmed || recording) return;
@@ -997,12 +1176,14 @@ public final class EssentialsActivity extends Activity {
             vibrate(24);
             dockHint.setText("Recording · release to send");
             startTicking();
+            startPulse();
         } catch (Exception e) {
             try { if (r != null) r.release(); } catch (Exception ignored) { /* nothing to surface, the banner below does */ }
             recorder = null;
             recording = false;
             recordingFile = null;
             setArmed(true);
+            stopPulse();
             showBanner("Couldn't start the microphone · " + msg(e), null, null);
             dockHint.setText("Recording unavailable · tap to type instead");
         }
@@ -1013,6 +1194,7 @@ public final class EssentialsActivity extends Activity {
         recorder = null;
         recording = false;
         stopTicking();
+        stopPulse();
         timerView.setText("");
         File file = recordingFile;
         recordingFile = null;
@@ -1299,15 +1481,6 @@ public final class EssentialsActivity extends Activity {
         return clip(s, 12);
     }
 
-    private static int statusColor(String raw) {
-        String word = statusWord(raw);
-        // Colour marks the exceptional state, not the resting one: eight green "done" dots are noise,
-        // and green is better spent on the note kind-icon than on the default outcome.
-        if ("failed".equals(word)) return Ui.RED;
-        if ("working".equals(word)) return Ui.BLUE;
-        return Ui.SUB;
-    }
-
     @Override protected void onResume() {
         super.onResume();
         startPolling();
@@ -1333,6 +1506,7 @@ public final class EssentialsActivity extends Activity {
     @Override protected void onDestroy() {
         super.onDestroy();
         stopTicking();
+        stopPulse();
         if (recorder != null) {
             try { recorder.stop(); } catch (Exception ignored) { }
             try { recorder.release(); } catch (Exception ignored) { }
