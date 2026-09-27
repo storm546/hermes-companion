@@ -10,6 +10,7 @@ public final class Backends {
     static AgentBackend create(String type, String endpoint, String key, String sessionId) {
         switch (type) {
             case "Hermes": return new HermesApi(endpoint, key, sessionId);
+            case "Claude Code": return new ClaudeBridgeApi(endpoint, key, sessionId);
             default: throw new IllegalArgumentException("Unsupported server type: " + type);
         }
     }
