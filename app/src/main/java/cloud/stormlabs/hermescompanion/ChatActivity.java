@@ -489,6 +489,11 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         card.addView(h);
         TextView body = Ui.text(this, report, 13.5f, Ui.TEXT, false); body.setPadding(0, dp(3), 0, 0); body.setLineSpacing(0, 1.15f);
         card.addView(body);
+        if (report.contains("in Hermes settings") || report.contains("permission not granted")) {
+            TextView fix = Ui.text(this, "OPEN SETTINGS ›", 11, Ui.BLUE, true); fix.setLetterSpacing(.06f); fix.setPadding(0, dp(6), 0, 0);
+            card.addView(fix);
+            card.setOnClickListener(v -> startActivity(new Intent(this, SettingsActivity.class)));
+        }
         return card;
     }
 
