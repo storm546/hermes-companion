@@ -1,0 +1,50 @@
+plugins { id 'com.android.application' }
+
+def releaseKeystore = System.getenv('HERMES_COMPANION_KEYSTORE')
+def releaseStorePassword = System.getenv('HERMES_COMPANION_STORE_PASSWORD')
+def releaseKeyAlias = System.getenv('HERMES_COMPANION_KEY_ALIAS')
+def releaseKeyPassword = System.getenv('HERMES_COMPANION_KEY_PASSWORD')
+def hasReleaseSigning = releaseKeystore && releaseStorePassword && releaseKeyAlias && releaseKeyPassword
+
+android {
+    namespace 'cloud.stormlabs.hermescompanion'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'cloud.stormlabs.hermescompanion'
+        minSdk 26
+        targetSdk 35
+        versionCode 33
+        versionName '6.4.1'
+        testInstrumentationRunner 'android.test.InstrumentationTestRunner'
+    }
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            release {
+                storeFile file(releaseKeystore)
+                storePassword releaseStorePassword
+                keyAlias releaseKeyAlias
+                keyPassword releaseKeyPassword
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (hasReleaseSigning) signingConfig signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    testImplementation files('libs/junit4-4.13.2.jar', 'libs/hamcrest-2.2.jar')
+    testImplementation 'org.json:json:20240303' // android.jar stubs org.json for JVM unit tests
+}

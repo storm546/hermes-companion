@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Monochrome/theme icon layer: single-color alpha mask. Bubble + tail opaque; the H is transparent negative space via evenOdd. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M43,35H65A14,14 0 0 1 79,49V61A14,14 0 0 1 65,75H43A14,14 0 0 1 29,61V49A14,14 0 0 1 43,35Z M45.5,41.5h8v12.5h-8z M62.5,41.5h8v12.5h-8z M45.5,54h17v8h-17z M45.5,62h8v4.5h-8z M62.5,62h8v4.5h-8z"/>
+    <path android:fillColor="#FFFFFFFF" android:pathData="M46,75L38,82L54,82L50,75Z"/>
+</vector>

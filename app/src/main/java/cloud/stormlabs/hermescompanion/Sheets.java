@@ -1,0 +1,116 @@
+package cloud.stormlabs.hermescompanion;
+
+import android.app.Activity;
+import android.app.Dialog;
+import android.content.res.ColorStateList;
+import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
+import android.view.Gravity;
+import android.view.View;
+import android.view.Window;
+import android.view.WindowManager;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import java.util.List;
+import java.util.function.Consumer;
+
+/** One visual language for menus, confirms, inputs and information sheets. */
+public final class Sheets {
+    private Sheets(){}
+    public static final class Item {
+        final int icon,color; final String title,subtitle; final boolean danger; final Runnable action;
+        private Item(int icon,int color,String title,String subtitle,boolean danger,Runnable action){this.icon=icon;this.color=color;this.title=title;this.subtitle=subtitle;this.danger=danger;this.action=action;}
+        public static Item of(int icon,int color,String title,String subtitle,Runnable action){return new Item(icon,color,title,subtitle,false,action);}
+        public static Item danger(int icon,String title,String subtitle,Runnable action){return new Item(icon,Ui.RED,title,subtitle,true,action);}
+    }
+    public static void actions(Activity a,String title,String subtitle,Item... items){Dialog d=dialog(a);LinearLayout box=sheet(a,title,subtitle);if(items.length>5){ScrollView sv=new ScrollView(a);LinearLayout rows=new LinearLayout(a);rows.setOrientation(LinearLayout.VERTICAL);for(Item item:items)rows.addView(actionRow(a,d,item),lp(a,-1,64));sv.addView(rows);box.addView(sv,new LinearLayout.LayoutParams(-1,(int)(a.getResources().getDisplayMetrics().heightPixels*.55f)));}else{for(Item item:items)box.addView(actionRow(a,d,item),lp(a,-1,64));}present(a,d,box,false);}
+    public static void confirm(Activity a,String title,String message,String confirmText,boolean danger,Runnable onConfirm){Dialog d=dialog(a);LinearLayout box=sheet(a,title,message);LinearLayout buttons=new LinearLayout(a);buttons.setGravity(Gravity.END);buttons.setPadding(dp(a,12),dp(a,8),dp(a,12),dp(a,12));TextView cancel=button(a,"CANCEL",Ui.SUB,false);cancel.setOnClickListener(v->d.dismiss());buttons.addView(cancel,lp(a,96,48));TextView yes=button(a,confirmText.toUpperCase(),danger?Ui.RED:Ui.BLUE,true);yes.setOnClickListener(v->{d.dismiss();onConfirm.run();});buttons.addView(yes,lp(a,-2,48));box.addView(buttons,lp(a,-1,-2));present(a,d,box,false);}
+    public static void input(Activity a,String title,String subtitle,String initial,String hint,Consumer<String> done){Dialog d=dialog(a);LinearLayout box=sheet(a,title,subtitle);EditText input=new EditText(a);input.setText(initial);input.setSelection(input.length());input.setHint(hint);input.setTextColor(Ui.TEXT);input.setHintTextColor(Ui.FAINT);input.setTextSize(16);input.setSingleLine(true);input.setPadding(dp(a,14),0,dp(a,14),0);input.setBackground(Ui.stroke(a,Ui.SURFACE,Ui.BLUE,12));LinearLayout.LayoutParams ip=lp(a,-1,54);ip.setMargins(dp(a,16),dp(a,8),dp(a,16),dp(a,8));box.addView(input,ip);LinearLayout buttons=new LinearLayout(a);buttons.setGravity(Gravity.END);buttons.setPadding(dp(a,12),0,dp(a,12),dp(a,12));TextView cancel=button(a,"CANCEL",Ui.SUB,false);cancel.setOnClickListener(v->d.dismiss());buttons.addView(cancel,lp(a,96,48));TextView save=button(a,"SAVE",Ui.BLUE,true);save.setOnClickListener(v->{String value=input.getText().toString().trim();if(!value.isEmpty()){d.dismiss();done.accept(value);}});buttons.addView(save,lp(a,88,48));box.addView(buttons,lp(a,-1,-2));present(a,d,box,false);input.postDelayed(()->{input.requestFocus();((InputMethodManager)a.getSystemService(Activity.INPUT_METHOD_SERVICE)).showSoftInput(input,InputMethodManager.SHOW_IMPLICIT);},180);}
+    public static void info(Activity a,String title,String subtitle,String[][] rows){Dialog d=dialog(a);LinearLayout box=sheet(a,title,subtitle);for(String[] row:rows){LinearLayout r=new LinearLayout(a);r.setOrientation(LinearLayout.VERTICAL);r.setPadding(dp(a,18),dp(a,10),dp(a,18),dp(a,10));TextView label=text(a,row[0].toUpperCase(),11,Ui.FAINT,true);label.setLetterSpacing(.08f);r.addView(label);TextView value=text(a,row[1],14,Ui.TEXT,false);value.setTextIsSelectable(true);value.setPadding(0,dp(a,3),0,0);r.addView(value);box.addView(r,lp(a,-1,-2));}TextView done=button(a,"DONE",Ui.BLUE,true);done.setGravity(Gravity.CENTER);done.setOnClickListener(v->d.dismiss());LinearLayout.LayoutParams p=lp(a,-1,50);p.setMargins(dp(a,12),dp(a,6),dp(a,12),dp(a,12));box.addView(done,p);present(a,d,box,false);}
+    public static void list(Activity a,String title,String subtitle,List<String> items){Dialog d=dialog(a);LinearLayout box=sheet(a,title,subtitle);ScrollView scroll=new ScrollView(a);LinearLayout list=new LinearLayout(a);list.setOrientation(LinearLayout.VERTICAL);for(String raw:items){String[] bits=raw.split("\\|",2);LinearLayout row=new LinearLayout(a);row.setOrientation(LinearLayout.VERTICAL);row.setPadding(dp(a,18),dp(a,10),dp(a,18),dp(a,10));row.setBackground(Ui.ripple(a,Ui.BAR,0));row.addView(text(a,bits[0],15,Ui.TEXT,false));if(bits.length>1)row.addView(text(a,bits[1],12,Ui.SUB,false));list.addView(row,lp(a,-1,-2));}scroll.addView(list);box.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));present(a,d,box,true);}
+
+    /** A row in a picker sheet. */
+    public static final class Choice {
+        public final String title, subtitle;
+        public final boolean selected;
+        public Choice(String title, String subtitle, boolean selected) {
+            this.title = title; this.subtitle = subtitle; this.selected = selected;
+        }
+    }
+
+    /**
+     * Searchable single-choice sheet.
+     *
+     * The model catalog runs to hundreds of entries across every provider, so this filters as he
+     * types instead of making him scroll a wall of ids to find one.
+     */
+    public static void picker(Activity a, String title, String subtitle,
+                              final List<Choice> choices, final Consumer<Choice> onPick) {
+        Dialog d = dialog(a);
+        LinearLayout box = sheet(a, title, subtitle);
+        final EditText search = new EditText(a);
+        search.setHint("Search");
+        search.setTextColor(Ui.TEXT); search.setHintTextColor(Ui.FAINT); search.setTextSize(14);
+        search.setSingleLine(true); search.setPadding(dp(a,14),0,dp(a,14),0);
+        search.setBackground(Ui.stroke(a,Ui.RAISED,Ui.LINE,12));
+        LinearLayout.LayoutParams sp = lp(a,-1,44); sp.setMargins(dp(a,16),0,dp(a,16),dp(a,6));
+        box.addView(search, sp);
+        final ScrollView scroll = new ScrollView(a);
+        final LinearLayout rows = new LinearLayout(a);
+        rows.setOrientation(LinearLayout.VERTICAL);
+        rows.setPadding(0,0,0,dp(a,14));
+        scroll.addView(rows);
+        final Runnable render = new Runnable() { public void run() {
+            rows.removeAllViews();
+            String q = search.getText().toString().trim().toLowerCase(java.util.Locale.ROOT);
+            int shown = 0;
+            for (final Choice c : choices) {
+                if (!q.isEmpty() && !c.title.toLowerCase(java.util.Locale.ROOT).contains(q)
+                        && !(c.subtitle != null && c.subtitle.toLowerCase(java.util.Locale.ROOT).contains(q))) continue;
+                LinearLayout row = new LinearLayout(a);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(dp(a,18),dp(a,9),dp(a,16),dp(a,9));
+                row.setBackground(Ui.ripple(a,Ui.BAR,0));
+                LinearLayout copy = new LinearLayout(a);
+                copy.setOrientation(LinearLayout.VERTICAL);
+                copy.addView(text(a, c.title, 15, c.selected ? Ui.BLUE : Ui.TEXT, c.selected));
+                if (c.subtitle != null && !c.subtitle.isEmpty()) copy.addView(text(a, c.subtitle, 12, Ui.SUB, false));
+                row.addView(copy, new LinearLayout.LayoutParams(0,-2,1));
+                if (c.selected) row.addView(text(a, "✓", 16, Ui.BLUE, true));
+                row.setOnClickListener(v -> { d.dismiss(); if (onPick != null) onPick.accept(c); });
+                rows.addView(row, lp(a, -1, -2));
+                shown++;
+            }
+            if (shown == 0) {
+                TextView none = text(a, "No matches", 14, Ui.SUB, false);
+                none.setPadding(dp(a,18),dp(a,14),dp(a,18),dp(a,14));
+                rows.addView(none);
+            }
+        }};
+        search.addTextChangedListener(new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int st, int cnt, int aft) {}
+            public void onTextChanged(CharSequence s, int st, int bef, int cnt) { render.run(); }
+            public void afterTextChanged(android.text.Editable e) {}
+        });
+        render.run();
+        box.addView(scroll, new LinearLayout.LayoutParams(-1,
+                (int)(a.getResources().getDisplayMetrics().heightPixels*.55f)));
+        present(a, d, box, true);
+    }
+
+
+    private static View actionRow(Activity a,Dialog d,Item item){LinearLayout row=new LinearLayout(a);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(a,16),dp(a,4),dp(a,14),dp(a,4));row.setBackground(Ui.ripple(a,Ui.BAR,0));ImageView icon=new ImageView(a);icon.setImageResource(item.icon);icon.setImageTintList(ColorStateList.valueOf(Color.WHITE));icon.setPadding(dp(a,9),dp(a,9),dp(a,9),dp(a,9));icon.setBackground(Ui.gradient(a,light(item.color),item.color,11));row.addView(icon,lp(a,40,40));LinearLayout copy=new LinearLayout(a);copy.setOrientation(LinearLayout.VERTICAL);copy.setPadding(dp(a,14),0,0,0);copy.addView(text(a,item.title,16,item.danger?Ui.RED:Ui.TEXT,false));if(item.subtitle!=null&&!item.subtitle.isEmpty())copy.addView(text(a,item.subtitle,12,Ui.SUB,false));row.addView(copy,new LinearLayout.LayoutParams(0,-2,1));row.setOnClickListener(v->{d.dismiss();if(item.action!=null)item.action.run();});return row;}
+    private static LinearLayout sheet(Activity a,String title,String subtitle){LinearLayout box=new LinearLayout(a);box.setOrientation(LinearLayout.VERTICAL);box.setBackground(Ui.round(a,Ui.BAR,20));box.setPadding(0,0,0,dp(a,8));View handle=new View(a);handle.setBackground(Ui.round(a,Ui.FAINT,99));LinearLayout.LayoutParams hp=lp(a,36,4);hp.gravity=Gravity.CENTER_HORIZONTAL;hp.setMargins(0,dp(a,8),0,dp(a,10));box.addView(handle,hp);TextView h=text(a,title,20,Ui.TEXT,true);h.setLetterSpacing(-.01f);h.setPadding(dp(a,18),0,dp(a,18),0);box.addView(h);if(subtitle!=null&&!subtitle.isEmpty()){TextView s=text(a,subtitle,13,Ui.SUB,false);s.setLineSpacing(0,1.15f);s.setPadding(dp(a,18),dp(a,4),dp(a,18),dp(a,12));box.addView(s);}else{View gap=new View(a);box.addView(gap,lp(a,1,8));}return box;}
+    private static Dialog dialog(Activity a){Dialog d=new Dialog(a);d.requestWindowFeature(Window.FEATURE_NO_TITLE);return d;}
+    private static void present(Activity a,Dialog d,View content,boolean tall){FrameLayout frame=new FrameLayout(a);frame.setPadding(dp(a,8),dp(a,8),dp(a,8),dp(a,8));frame.addView(content,new FrameLayout.LayoutParams(-1,tall?(int)(a.getResources().getDisplayMetrics().heightPixels*.78f):-2,Gravity.BOTTOM));d.setContentView(frame);Window w=d.getWindow();if(w!=null){w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));w.setGravity(Gravity.BOTTOM);w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);WindowManager.LayoutParams attrs=w.getAttributes();attrs.width=-1;attrs.height=-2;attrs.dimAmount=.62f;w.setAttributes(attrs);}d.show();}
+    private static TextView button(Activity a,String s,int color,boolean bold){TextView v=text(a,s,13,color,bold);v.setGravity(Gravity.CENTER);v.setLetterSpacing(.06f);v.setBackground(Ui.ripple(a,Color.TRANSPARENT,10));return v;}
+    private static TextView text(Activity a,String s,float z,int color,boolean bold){return Ui.text(a,s,z,color,bold);}
+    private static LinearLayout.LayoutParams lp(Activity a,int w,int h){return new LinearLayout.LayoutParams(w<0?w:dp(a,w),h<0?h:dp(a,h));}
+    private static int dp(Activity a,int n){return Ui.dp(a,n);} private static int light(int c){int r=(c>>16)&255,g=(c>>8)&255,b=c&255;r=Math.min(255,r+28);g=Math.min(255,g+28);b=Math.min(255,b+28);return 0xff000000|(r<<16)|(g<<8)|b;}
+}

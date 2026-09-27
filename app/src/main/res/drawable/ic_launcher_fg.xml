@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Foreground glyph: blue chat bubble + tail, bold H negative-space style is handled by the mono layer; here the H is drawn in white on the gradient. Safe zone max radius from (54,54) is 33. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:pathData="M43,35H65A14,14 0 0 1 79,49V61A14,14 0 0 1 65,75H43A14,14 0 0 1 29,61V49A14,14 0 0 1 43,35ZM46,75L38,82L54,82L50,75Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="29" android:startY="35" android:endX="79" android:endY="75">
+                <item android:offset="0.0" android:color="#FF79B4FF"/>
+                <item android:offset="1.0" android:color="#FF4E7FF1"/>
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:fillColor="#FFFFFFFF" android:pathData="M45.5,41.5h8v25h-8z M62.5,41.5h8v25h-8z M45.5,54h17v8h-17z"/>
+</vector>

@@ -1,0 +1,157 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
+    <uses-permission android:name="android.permission.VIBRATE" />
+
+    <application
+        android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:label="Hermes"
+        android:networkSecurityConfig="@xml/network_security_config"
+        android:theme="@style/AppTheme"
+        android:usesCleartextTraffic="true">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.ASSIST" />
+                <action android:name="android.intent.action.VOICE_COMMAND" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="cloud.stormlabs.hermescompanion.VOICE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <!-- One-shot ADB setup helper. It disables itself immediately after provisioning. -->
+        <activity
+            android:name=".ProvisionActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:noHistory="true" />
+
+        <activity
+            android:name=".CrashActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:theme="@style/AppTheme" />
+
+<activity
+    android:name=".ChatActivity"
+    android:exported="false"
+    android:windowSoftInputMode="adjustResize" />
+
+<!-- The capture lane: reachable without going through a chat session. -->
+<activity
+    android:name=".EssentialsActivity"
+    android:exported="false"
+    android:windowSoftInputMode="adjustResize" />
+
+<!-- First-run connection setup: launched by MainActivity when no API key is stored. -->
+<activity
+    android:name=".ConnectionActivity"
+    android:exported="false"
+    android:launchMode="singleTop"
+    android:windowSoftInputMode="adjustResize" />
+
+<!-- Share-sheet target: anything shared from another app is filed as a capture. No compose screen —
+     sharing already expressed the intent, so the work is the upload, not another form. -->
+<activity
+    android:name=".ShareActivity"
+    android:exported="true"
+    android:excludeFromRecents="true"
+    android:noHistory="true"
+    android:launchMode="singleTop">
+    <intent-filter>
+        <action android:name="android.intent.action.SEND" />
+        <category android:name="android.intent.category.DEFAULT" />
+        <data android:mimeType="text/plain" />
+        <data android:mimeType="image/*" />
+        <data android:mimeType="audio/*" />
+        <data android:mimeType="video/*" />
+        <data android:mimeType="application/*" />
+    </intent-filter>
+    <intent-filter>
+        <action android:name="android.intent.action.SEND_MULTIPLE" />
+        <category android:name="android.intent.category.DEFAULT" />
+        <data android:mimeType="image/*" />
+        <data android:mimeType="audio/*" />
+        <data android:mimeType="video/*" />
+        <data android:mimeType="application/*" />
+    </intent-filter>
+</activity>
+
+<!-- Home-screen widget: one tap to record, one tap to type. -->
+<receiver
+    android:name=".CaptureWidgetProvider"
+    android:exported="true"
+    android:label="Capture">
+    <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+    </intent-filter>
+    <meta-data
+        android:name="android.appwidget.provider"
+        android:resource="@xml/capture_widget_info" />
+</receiver>
+
+<!-- Quick-settings tile. Distinct from the "Ask Hermes" tile: filing, not asking. -->
+<service
+    android:name=".CaptureTileService"
+    android:exported="true"
+    android:icon="@drawable/ic_mic"
+    android:label="Capture"
+    android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+    <intent-filter>
+        <action android:name="android.service.quicksettings.action.QS_TILE" />
+    </intent-filter>
+</service>
+
+<activity
+    android:name=".SettingsActivity"
+    android:exported="false"
+    android:windowSoftInputMode="adjustResize" />
+
+<activity
+    android:name=".ToolDetailActivity"
+    android:exported="false" />
+
+        <service
+            android:name=".AssistantTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_mic"
+            android:label="Ask Hermes"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
+        </service>
+
+        <service
+            android:name=".HermesVoiceInteractionService"
+            android:exported="true"
+            android:label="Hermes"
+            android:permission="android.permission.BIND_VOICE_INTERACTION">
+            <meta-data android:name="android.voice_interaction" android:resource="@xml/voice_interaction_service" />
+            <intent-filter><action android:name="android.service.voice.VoiceInteractionService" /></intent-filter>
+        </service>
+
+        <service
+            android:name=".HermesVoiceSessionService"
+            android:exported="true"
+            android:permission="android.permission.BIND_VOICE_INTERACTION" />
+
+
+    </application>
+</manifest>
+
+

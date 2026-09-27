@@ -1,0 +1,46 @@
+package cloud.stormlabs.hermescompanion;
+
+import android.app.Activity;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.os.Bundle;
+import android.text.InputType;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.EditText;
+import android.widget.ImageButton;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+public final class ConnectionActivity extends Activity {
+    private SettingsStore store; private EditText endpoint,key,essBase,essToken; private TextView testButton,statusText,saveButton; private final ExecutorService network=Executors.newSingleThreadExecutor();
+    private int dp(int n){return Ui.dp(this,n);} private LinearLayout.LayoutParams match(int h){return new LinearLayout.LayoutParams(-1,h<0?h:dp(h));}
+    @Override public void onCreate(Bundle b){super.onCreate(b);CrashReporter.install(this);try{Ui.legacyWindowInsets(this);store=new SettingsStore(this);getWindow().setStatusBarColor(Ui.BAR);getWindow().setNavigationBarColor(Ui.BG);build();}catch(Throwable t){CrashReporter.show(this,t);}}
+    private void build(){LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(Ui.BG);LinearLayout bar=new LinearLayout(this);bar.setGravity(Gravity.CENTER_VERTICAL);bar.setPadding(dp(2),0,dp(8),0);bar.setBackgroundColor(Ui.BAR);ImageButton back=Ui.icon(this,R.drawable.ic_back,"Back");back.setOnClickListener(v->finish());bar.addView(back,new LinearLayout.LayoutParams(dp(52),dp(56)));bar.addView(Ui.text(this,"Hermes server",19,Ui.TEXT,true),new LinearLayout.LayoutParams(0,-2,1));root.addView(bar,match(56));ScrollView scroll=new ScrollView(this);LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(14),dp(16),dp(14),dp(32));
+        LinearLayout status=new LinearLayout(this);status.setOrientation(LinearLayout.VERTICAL);status.setPadding(dp(18),dp(16),dp(18),dp(16));status.setBackground(Ui.gradient(this,0xff22272e,0xff1b1f24,16));TextView heading=Ui.text(this,"Direct connection",18,Ui.TEXT,true);status.addView(heading);TextView desc=Ui.text(this,"The phone connects to your Hermes API. Commands execute on your server, not on Android.",13,Ui.SUB,false);desc.setLineSpacing(0,1.18f);desc.setPadding(0,dp(5),0,dp(12));status.addView(desc);statusText=Ui.text(this,"●  NOT TESTED",11,Ui.FAINT,true);statusText.setLetterSpacing(.07f);status.addView(statusText);body.addView(status,match(-2));
+        label(body,"SERVER URL");endpoint=field(false);endpoint.setText(store.endpoint());body.addView(endpoint,match(56));TextView lan=Ui.text(this,"Example: https://hermes.example.com — use your Tailscale or LAN address.",12,Ui.FAINT,false);lan.setPadding(dp(4),dp(7),dp(4),0);body.addView(lan);
+        label(body,"API KEY");key=field(true);key.setText(store.apiKey());body.addView(key,match(56));LinearLayout reveal=new LinearLayout(this);reveal.setGravity(Gravity.CENTER_VERTICAL);reveal.setPadding(dp(4),dp(8),dp(4),dp(12));reveal.addView(Ui.text(this,"Show API key",13,Ui.SUB,false),new LinearLayout.LayoutParams(0,-2,1));HermesSwitch show=new HermesSwitch(this);show.setListener(checked->{int pos=key.getSelectionStart();key.setInputType(InputType.TYPE_CLASS_TEXT|(checked?InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD:InputType.TYPE_TEXT_VARIATION_PASSWORD));key.setTypeface(Typeface.MONOSPACE);if(pos>=0)key.setSelection(Math.min(pos,key.length()));});reveal.addView(show,new LinearLayout.LayoutParams(dp(44),dp(28)));body.addView(reveal,match(44));
+        label(body,"ESSENTIALS CAPTURE URL");essBase=field(false);essBase.setText(store.essentialsBase());body.addView(essBase,match(56));TextView essHint=Ui.text(this,"Your capture inbox — e.g. https://essentials.example.com. Leave blank to use the chat lane only.",12,Ui.FAINT,false);essHint.setPadding(dp(4),dp(7),dp(4),0);body.addView(essHint);
+        label(body,"ESSENTIALS TOKEN");essToken=field(true);essToken.setText(store.essentialsToken());body.addView(essToken,match(56));TextView essHint2=Ui.text(this,"Set it once; it is encrypted on this device and never sent anywhere else.",12,Ui.FAINT,false);essHint2.setPadding(dp(4),dp(7),dp(4),0);body.addView(essHint2);
+        testButton=button("TEST CONNECTION",false);testButton.setOnClickListener(v->test());body.addView(testButton,match(52));saveButton=button("SAVE CONNECTION",true);saveButton.setOnClickListener(v->save());LinearLayout.LayoutParams sp=match(52);sp.setMargins(0,dp(10),0,0);body.addView(saveButton,sp);TextView secure=Ui.text(this,"API credentials are encrypted with Android Keystore on this device.",12,Ui.FAINT,false);secure.setGravity(Gravity.CENTER);secure.setPadding(dp(8),dp(18),dp(8),0);body.addView(secure,match(-2));scroll.addView(body);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));setContentView(root);Ui.fitInsets(root, root);}
+    private void label(LinearLayout parent,String value){TextView label=Ui.text(this,value,11,Ui.BLUE,true);label.setLetterSpacing(.09f);label.setPadding(dp(8),dp(22),0,dp(8));parent.addView(label,match(-2));}
+    private EditText field(boolean secret){EditText e=new EditText(this);e.setTextColor(Ui.TEXT);e.setHintTextColor(Ui.FAINT);e.setTextSize(15);e.setSingleLine(true);e.setPadding(dp(15),0,dp(15),0);e.setBackground(Ui.stroke(this,Ui.SURFACE,Ui.LINE,13));if(secret)e.setTypeface(Typeface.MONOSPACE);e.setInputType(secret?InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD:InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);e.setOnFocusChangeListener((v,focus)->e.setBackground(Ui.stroke(this,Ui.SURFACE,focus?Ui.BLUE:Ui.LINE,13)));return e;}
+    private TextView button(String text,boolean primary){TextView b=Ui.text(this,text,13,primary?Color.WHITE:Ui.BLUE,true);b.setGravity(Gravity.CENTER);b.setLetterSpacing(.06f);b.setBackground(primary?Ui.ripple(this,Ui.BLUE,13):Ui.ripple(this,Ui.SURFACE,13));return b;}
+    private void test(){String url=Keys.clean(endpoint.getText().toString()),token=Keys.clean(key.getText().toString());if(!UrlUtils.isUsableEndpoint(url)||token.isEmpty()){setStatus("●  HTTP(S) URL AND KEY REQUIRED",Ui.RED);return;}String normalized=UrlUtils.normalize(url);testButton.setEnabled(false);testButton.setText("CONNECTING…");setStatus("●  CHECKING",Ui.AMBER);HermesApi api=new HermesApi(normalized,token,store.sessionId());network.submit(()->{HermesApi.Result result=api.health();runOnUiThread(()->{testButton.setEnabled(true);testButton.setText("TEST CONNECTION");setStatus(result.ok?"●  CONNECTED":"●  CONNECTION FAILED",result.ok?Ui.GREEN:Ui.RED);if(!result.ok)Sheets.info(this,"Connection failed",result.text,new String[][]{{"Endpoint",normalized},{"Action","Check the address, API key and VPN/LAN route"}});});});}
+    private void save(){boolean noisy=Keys.hadNoise(key.getText().toString())||Keys.hadNoise(essToken.getText().toString())||Keys.hadNoise(endpoint.getText().toString())||Keys.hadNoise(essBase.getText().toString());String url=Keys.clean(endpoint.getText().toString()),token=Keys.clean(key.getText().toString());if(!UrlUtils.isUsableEndpoint(url)||token.isEmpty()){setStatus("●  HTTP(S) URL AND KEY REQUIRED",Ui.RED);return;}store.endpoint(UrlUtils.normalize(url));store.apiKey(token);String eb=Keys.clean(essBase.getText().toString()),et=Keys.clean(essToken.getText().toString());
+        // Blank Essentials fields mean "chat lane only" — clearing both is a valid choice, but a base
+        // without a token (or the reverse) is a half-configured lane that would fail silently later.
+        if(!eb.isEmpty()&&!et.isEmpty()){store.essentialsBase(eb);store.essentialsToken(et);}
+        else if(eb.isEmpty()&&et.isEmpty()){store.essentialsBase("");store.essentialsToken("");}
+        else {setStatus("●  ESSENTIALS NEEDS BOTH URL AND TOKEN",Ui.AMBER);return;}
+        // Say it out loud when a paste carried junk: silently "fixing" the field would leave him
+        // wondering why the key he copied is not the key that is stored.
+        if(noisy)android.widget.Toast.makeText(this,"Removed invisible characters from a pasted value",android.widget.Toast.LENGTH_LONG).show();
+        finish();}
+    private void setStatus(String text,int color){statusText.setText(text);statusText.setTextColor(color);}
+    @Override protected void onDestroy(){super.onDestroy();network.shutdownNow();}
+}

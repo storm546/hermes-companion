@@ -1,0 +1,115 @@
+package cloud.stormlabs.hermescompanion;
+
+import android.app.Activity;
+import android.content.Context;
+import android.content.res.ColorStateList;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.RippleDrawable;
+import android.os.Build;
+import android.view.Gravity;
+import android.view.View;
+import android.view.WindowInsets;
+import android.widget.ImageButton;
+import android.widget.TextView;
+
+public final class Ui {
+    // Neutral graphite lets blue mean "interactive" rather than tinting every surface.
+    public static final int BG=0xff101214, BAR=0xff171a1e, SURFACE=0xff1d2126, RAISED=0xff252a31;
+    public static final int LINE=0xff30363f, TEXT=0xfff1f3f5, SUB=0xffa1a9b4, FAINT=0xff8590a0;
+    public static final int BLUE=0xff5a9cf4, BLUE_DARK=0xff23578f, GREEN=0xff38c992, AMBER=0xffe7b24c, RED=0xffed6b72;
+    private Ui(){}
+    /** TargetSdk-35 devices enforce edge-to-edge; opt back into inset-fitted bars for our fixed-chrome layout. */
+    public static void legacyWindowInsets(Activity a){if(android.os.Build.VERSION.SDK_INT>=35)a.getWindow().setDecorFitsSystemWindows(true);}
+    public static int dp(Context c,int v){return Math.round(v*c.getResources().getDisplayMetrics().density);}
+    public static TextView text(Context c,String value,float size,int color,boolean bold){TextView v=new TextView(c);v.setText(value);v.setTextSize(size);v.setTextColor(color);if(bold)v.setTypeface(Typeface.DEFAULT_BOLD);return v;}
+    public static GradientDrawable round(Context c,int fill,int radius){GradientDrawable d=new GradientDrawable();d.setColor(fill);d.setCornerRadius(dp(c,radius));return d;}
+    public static GradientDrawable stroke(Context c,int fill,int stroke,int radius){GradientDrawable d=round(c,fill,radius);d.setStroke(dp(c,1),stroke);return d;}
+    public static GradientDrawable gradient(Context c,int top,int bottom,int radius){GradientDrawable d=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{top,bottom});d.setCornerRadius(dp(c,radius));return d;}
+    public static Drawable ripple(Context c,int fill,int radius){return new RippleDrawable(ColorStateList.valueOf(0x225a9cf4),round(c,fill,radius),null);}
+    public static GradientDrawable circle(int fill){GradientDrawable d=new GradientDrawable();d.setShape(GradientDrawable.OVAL);d.setColor(fill);return d;}
+    public static ImageButton icon(Context c,int res,String description){ImageButton b=new ImageButton(c);b.setImageResource(res);b.setContentDescription(description);b.setBackgroundColor(Color.TRANSPARENT);b.setImageTintList(ColorStateList.valueOf(SUB));b.setPadding(dp(c,10),dp(c,10),dp(c,10),dp(c,10));return b;}
+    public static TextView avatar(Context c,String title,int color,int size){String clean=title==null?"H":title.trim();String initial=clean.isEmpty()?"H":clean.substring(0,1).toUpperCase();TextView v=text(c,initial,size*.34f,Color.WHITE,true);v.setGravity(Gravity.CENTER);v.setBackground(circle(color));return v;}
+    public static int avatarColor(String id){int[] colors={0xff4f86c6,0xff6f64c2,0xffc06868,0xff4f9a83,0xffb07a47,0xff8b6aae};int h=id==null?0:id.hashCode();return colors[(h&0x7fffffff)%colors.length];}
+
+    /**
+     * Fit the layout to the system bars and to the soft keyboard.
+     *
+     * The app draws edge to edge, so the window is never resized for either: the header sat under the
+     * status bar clock, and with the keyboard open the composer and its send button sat behind it —
+     * invisible, untappable, with a tap aimed at send landing on the keyboard instead. Padding the
+     * column by both insets puts the chrome back where the system expects it.
+     *
+     * On API 35+ legacyWindowInsets opts the decor back into fitting the windows, so the bars are
+     * already accounted for there and only the IME is left to this helper.
+     */
+    public static void fitInsets(final View root, final View column) {
+        final int l = column.getPaddingLeft(), t = column.getPaddingTop(), r = column.getPaddingRight();
+        final int fallbackTop = statusBarHeight(column.getContext());
+        root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+            @Override public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
+                int rawTop, bottom;
+                if (Build.VERSION.SDK_INT >= 30) {
+                    android.graphics.Insets bars = insets.getInsets(
+                            WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                    rawTop = bars.top;
+                    // One UI in gesture mode under-reports navigationBars(), so the swipe area is
+                    // unioned in: on its own the dock and composer sat under the gesture handle.
+                    android.graphics.Insets bottomBars = insets.getInsets(
+                            WindowInsets.Type.navigationBars() | WindowInsets.Type.systemGestures());
+                    bottom = Math.max(insets.getInsets(WindowInsets.Type.ime()).bottom,
+                                      Math.max(bars.bottom, bottomBars.bottom));
+                } else {
+                    rawTop = insets.getSystemWindowInsetTop();
+                    bottom = Math.max(insets.getSystemWindowInsetBottom(), 0);
+                }
+                // On API 35+ setDecorFitsSystemWindows is ignored for targetSdk 35 apps, so nothing
+                // insets our content and the reported top can be zero. Fall back to the real status
+                // bar height rather than stacking the header under the clock.
+                int top = rawTop > 0 ? rawTop : fallbackTop;
+                column.setPadding(l, t + top, r, bottom);
+                return insets;
+            }
+        });
+        root.requestApplyInsets();
+    }
+
+    /** Real status-bar height from the framework, used when no inset is reported. */
+    private static int statusBarHeight(Context c) {
+        int id = c.getResources().getIdentifier("status_bar_height", "dimen", "android");
+        return id > 0 ? c.getResources().getDimensionPixelSize(id) : dp(c, 24);
+    }
+
+    /**
+     * Lift a floating view — the capture dock — clear of the navigation and gesture area.
+     *
+     * The dock is a sibling of the scrolling column rather than a child of it, so the padding
+     * fitInsets applies to the column never reached it and the record button sat under the swipe
+     * handle. Gesture mode is unioned in because One UI under-reports navigationBars() there.
+     */
+    public static void liftAboveSystemBars(final View view) {
+        final int l = view.getPaddingLeft(), t = view.getPaddingTop(), r = view.getPaddingRight(), b = view.getPaddingBottom();
+        view.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+            @Override public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
+                int bottom, left = 0, right = 0;
+                if (Build.VERSION.SDK_INT >= 30) {
+                    android.graphics.Insets nav = insets.getInsets(
+                            WindowInsets.Type.navigationBars() | WindowInsets.Type.systemGestures());
+                    bottom = nav.bottom; left = nav.left; right = nav.right;
+                } else {
+                    bottom = insets.getSystemWindowInsetBottom();
+                }
+                v.setPadding(l + left, t, r + right, b + bottom);
+                return insets;
+            }
+        });
+        view.requestApplyInsets();
+    }
+
+    /** Kept as a named call for screens that only care about the keyboard. */
+    public static void keepAboveKeyboard(final View root, final View column) {
+        fitInsets(root, column);
+    }
+}

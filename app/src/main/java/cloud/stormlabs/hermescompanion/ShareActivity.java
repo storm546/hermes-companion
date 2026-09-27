@@ -1,0 +1,184 @@
+package cloud.stormlabs.hermescompanion;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Bundle;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * Share-sheet target: whatever you share from another app becomes an Essentials capture.
+ *
+ * Registered for SEND and SEND_MULTIPLE. Text goes up as a note; a stream is copied into the cache
+ * directory first (the backend infers image/audio/video from the stored file) and deleted again
+ * afterwards. There is deliberately no form here: sharing should be one tap, not a compose screen.
+ */
+public class ShareActivity extends Activity {
+    private final ExecutorService io = Executors.newSingleThreadExecutor();
+    private TextView status;
+
+    @Override protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        try {
+            buildUi();
+            handle(getIntent());
+        } catch (Throwable t) {
+            CrashReporter.show(this, t);
+        }
+    }
+
+    private void handle(Intent intent) {
+        String action = intent == null ? null : intent.getAction();
+        String text = intent == null ? null : intent.getStringExtra(Intent.EXTRA_TEXT);
+        String subject = intent == null ? null : intent.getStringExtra(Intent.EXTRA_SUBJECT);
+
+        final ArrayList<Uri> uris = new ArrayList<>();
+        if (intent != null) {
+            if (Intent.ACTION_SEND.equals(action)) {
+                Uri one = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+                if (one != null) uris.add(one);
+            } else if (Intent.ACTION_SEND_MULTIPLE.equals(action)) {
+                ArrayList<Uri> many = intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
+                if (many != null) uris.addAll(many);
+            }
+        }
+
+        // The capture lane's own settings only. Falling back to the chat lane's endpoint/key here
+        // would quietly file captures against an API that knows nothing about them.
+        SettingsStore store = new SettingsStore(this);
+        final String base = store.essentialsBase();
+        final String token = store.essentialsToken();
+        if (base == null || base.trim().isEmpty() || token == null || token.trim().isEmpty()) {
+            fail("Essentials isn't set up yet.\n\nOpen the app, add the capture URL and token, then share again.");
+            return;
+        }
+
+        final String body = text == null ? null : text.trim();
+        final boolean hasText = body != null && !body.isEmpty();
+        if (!hasText && uris.isEmpty()) {
+            fail("Nothing to save — this share carried no text and no file.");
+            return;
+        }
+
+        say(hasText && uris.isEmpty() ? "Saving note…"
+                : "Saving " + uris.size() + " file" + (uris.size() == 1 ? "" : "s") + "…");
+        io.submit(() -> {
+            List<File> copied = new ArrayList<>();
+            try {
+                for (Uri uri : uris) {
+                    File local = copyIn(uri);
+                    if (local != null) copied.add(local);
+                }
+                new EssentialsApi(base.trim(), token.trim())
+                        .upload(UUID.randomUUID().toString(),
+                                copied.isEmpty() ? "text" : "file",
+                                hasText ? body : null,
+                                subject,
+                                copied,
+                                null);
+                runOnUiThread(() -> {
+                    Toast.makeText(this, "Saved to Essentials", Toast.LENGTH_SHORT).show();
+                    finish();
+                });
+            } catch (Throwable t) {
+                runOnUiThread(() -> CrashReporter.show(this, t));
+            } finally {
+                for (File f : copied) {
+                    try { f.delete(); } catch (Throwable ignored) { }
+                }
+            }
+        });
+    }
+
+    /** Copy a shared stream into our cache dir, keeping an extension the server can classify. */
+    private File copyIn(Uri uri) {
+        String mime = getContentResolver().getType(uri);
+        File out = new File(getCacheDir(), "share-" + UUID.randomUUID() + extension(mime, uri));
+        try (InputStream in = getContentResolver().openInputStream(uri);
+             OutputStream to = new FileOutputStream(out)) {
+            if (in == null) return null;
+            byte[] buf = new byte[64 * 1024];
+            int n;
+            while ((n = in.read(buf)) > 0) to.write(buf, 0, n);
+            return out;
+        } catch (Throwable t) {
+            out.delete();
+            throw new IllegalStateException("couldn't read a shared file: " + t);
+        }
+    }
+
+    private static String extension(String mime, Uri uri) {
+        String m = mime == null ? "" : mime.toLowerCase();
+        if (m.contains("jpeg")) return ".jpg";
+        if (m.contains("png")) return ".png";
+        if (m.contains("webp")) return ".webp";
+        if (m.contains("gif")) return ".gif";
+        if (m.contains("heic")) return ".heic";
+        if (m.contains("mpeg")) return ".mp3";
+        if (m.contains("mp4") || m.contains("m4a")) return ".m4a";
+        if (m.contains("wav") || m.contains("x-wav")) return ".wav";
+        if (m.contains("ogg") || m.contains("opus")) return ".ogg";
+        if (m.contains("pdf")) return ".pdf";
+        if (m.startsWith("text/")) return ".txt";
+        String path = uri == null || uri.getLastPathSegment() == null ? "" : uri.getLastPathSegment();
+        int dot = path.lastIndexOf('.');
+        return dot > 0 && path.length() - dot <= 6 ? path.substring(dot) : ".bin";
+    }
+
+    private void buildUi() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setGravity(Gravity.CENTER);
+        root.setBackgroundColor(Ui.BG);
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(22), dp(20), dp(22), dp(20));
+        card.setBackground(Ui.stroke(this, Ui.SURFACE, Ui.LINE, 16));
+        card.addView(Ui.text(this, "ESSENTIALS", 11, Ui.BLUE, true));
+        status = Ui.text(this, "Saving…", 15, Ui.TEXT, false);
+        status.setPadding(0, dp(8), 0, 0);
+        card.addView(status);
+        root.addView(card, new LinearLayout.LayoutParams(
+                (int) (getResources().getDisplayMetrics().widthPixels * 0.78f), -2));
+        setContentView(root);
+    }
+
+    private void say(String message) {
+        if (status != null) status.setText(message);
+    }
+
+    private void fail(String message) {
+        // A share that could not be filed is an expected outcome (not configured, nothing attached),
+        // so it is stated in the card rather than thrown at the crash screen.
+        if (status != null) {
+            status.setText(message);
+            status.setTextColor(Ui.RED);
+        }
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(this::finish, 3500);
+    }
+
+    private int dp(int value) {
+        return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value,
+                getResources().getDisplayMetrics());
+    }
+
+    @Override protected void onDestroy() {
+        super.onDestroy();
+        io.shutdownNow();
+    }
+}
