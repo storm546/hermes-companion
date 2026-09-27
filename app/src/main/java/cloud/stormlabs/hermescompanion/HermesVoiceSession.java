@@ -289,13 +289,6 @@ public final class HermesVoiceSession extends VoiceInteractionSession implements
         } catch (Throwable ignored) { }
     }
 
-    /** API 34+ delivers assist data this way instead when there are multiple visible activities; reuse the same extraction. */
-    @Override public void onHandleAssist(VoiceInteractionSession.AssistState state) {
-        super.onHandleAssist(state);
-        if (state == null) return;
-        try { onHandleAssist(state.getAssistData(), state.getAssistStructure(), state.getAssistContent()); } catch (Throwable ignored) { }
-    }
-
     @Override public void onHandleScreenshot(Bitmap screenshot) {
         super.onHandleScreenshot(screenshot);
         if (!store.useScreenContext() || screenshot == null) return;

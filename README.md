@@ -66,19 +66,26 @@ A native, mobile-first front end for a remote [Hermes Agent](https://hermes-agen
 - Spoken replies using the phone's TTS engine, with an adjustable playback rate
 - System voice-recognition sheet for reliable tap-to-talk input
 
-### Coming from parallel work
+### Assistant overlay, screen context and shortcuts
 
-A few screens exist as placeholders today and are being filled in alongside this change:
+- **Assistant overlay** — set Hermes as the phone's *Digital assistant app* and the assist gesture or
+  power-button hold opens a card over the current app: live speech recognition with partial transcript,
+  streamed reply, tool status, inline approvals, Stop, spoken answers and hands-free follow-ups
+  (conversation mode). It uses its own "Assistant" conversation or the last chat (Settings).
+- **Screen context** — when Android shares it (Settings › Digital assistant › *Use text from screen* /
+  *Use screenshot*), the overlay passes visible screen text and a downscaled screenshot so you can ask
+  "what is this?" or "reply to this". A *Use screen* chip turns it off per question.
+- **Ask Hermes anywhere** — in the text-selection menu (Explain, Summarise, Translate, Reply, Fix grammar,
+  Rewrite) and the share sheet for text and images.
+- **App shortcuts** — long-press the icon for *Talk to Hermes*, *New conversation* and *Scheduled jobs*.
 
-- **AskActivity** — the "Ask Hermes" text-selection/share-sheet target currently just closes; the intent
-  filters and Settings/manifest wiring are already in place
-- **JobsActivity** — scheduled-jobs (cron) management UI against `/api/jobs`; `HermesApi` already has full
-  CRUD (create/update/delete/pause/resume/run-now) for jobs
-- **StatusActivity** — server status/capabilities/usage UI against `/health/detailed` and
-  `/v1/capabilities`; `HermesApi` already exposes both
-- **CatalogActivity** — the skills/toolsets browser against `/v1/skills` and `/v1/toolsets`
+### Hermes administration
 
-Works over HTTPS, LAN, or Tailscale; API key is encrypted with Android Keystore.
+- **Scheduled jobs** — list, create, edit, pause/resume, run now and delete cron jobs (`/api/jobs`), with
+  quick-pick schedules; turn the current composer text into a job from Quick actions.
+- **Server status** — readiness, version, platforms, active agents, today's metrics, feature flags and a
+  latency test (`/health/detailed`, `/v1/capabilities`).
+- **Skills & toolsets** — searchable catalog grouped by category; *Use in chat* primes the composer.
 
 ### Slash commands
 
