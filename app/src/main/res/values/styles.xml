@@ -9,13 +9,4 @@
         <item name="android:colorAccent">#5A9CF4</item>
         <item name="android:windowNoTitle">true</item>
     </style>
-
-    <!-- Used by AskActivity: a translucent host for a bottom-sheet-style dialog over whatever app invoked it. -->
-    <style name="TranslucentTheme" parent="android:style/Theme.Material.NoActionBar.Translucent">
-        <item name="android:windowIsTranslucent">true</item>
-        <item name="android:windowBackground">@android:color/transparent</item>
-        <item name="android:windowNoTitle">true</item>
-        <item name="android:windowAnimationStyle">@android:style/Animation.Dialog</item>
-        <item name="android:colorAccent">#5A9CF4</item>
-    </style>
 </resources>
