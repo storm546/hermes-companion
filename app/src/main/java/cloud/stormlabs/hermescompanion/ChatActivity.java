@@ -46,6 +46,10 @@ import java.util.concurrent.Executors;
 
 public final class ChatActivity extends Activity {
     public static final String EXTRA_SESSION_ID="session_id", EXTRA_TITLE="title", EXTRA_MODEL="model", EXTRA_PROMPT="prompt", EXTRA_VOICE="voice";
+    /** Extra image(s) to stage before EXTRA_PROMPT is (auto)sent; the caller must have granted read permission. */
+    public static final String EXTRA_IMAGES="images";
+    /** false: EXTRA_PROMPT is loaded into the composer instead of being sent immediately. Defaults to true. */
+    public static final String EXTRA_AUTOSEND="autosend";
     private static final int VOICE_REQ=91, MIC_REQ=92;
     private static final String[][] COMMANDS={
             {"new","Start a fresh conversation"},{"sessions","Switch Hermes session"},{"stop","Stop the active run"},
@@ -85,7 +89,22 @@ public final class ChatActivity extends Activity {
 
     private void renderCommandSuggestions(String text){commandPanel.removeAllViews();String q=text.trim();if(!q.startsWith("/")||q.contains(" ")||q.contains("\n")){commandPanel.setVisibility(View.GONE);return;}String needle=q.substring(1).toLowerCase(Locale.ROOT);int count=0;for(String[] c:COMMANDS){if(!c[0].startsWith(needle))continue;LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(16),dp(6),dp(12),dp(6));TextView cmd=Ui.text(this,"/"+c[0],14,Ui.BLUE,true);cmd.setTypeface(Typeface.MONOSPACE);row.addView(cmd,new LinearLayout.LayoutParams(dp(100),dp(40)));row.addView(Ui.text(this,c[1],13,Ui.SUB,false),new LinearLayout.LayoutParams(0,-2,1));String name=c[0];row.setOnClickListener(v->{boolean args=name.equals("new")||name.equals("steer")||name.equals("fork")||name.equals("rename");composer.setText("/"+name+(args?" ":""));composer.setSelection(composer.length());if(!args)sendComposer();});commandPanel.addView(row,match(50));if(++count>=6)break;}commandPanel.setVisibility(count==0?View.GONE:View.VISIBLE);}
 
-    private void loadMessages(){messages.removeAllViews();TextView loading=Ui.text(this,"Loading messages…",12,Ui.SUB,true);loading.setGravity(Gravity.CENTER);loading.setPadding(0,dp(28),0,0);messages.addView(loading,match(70));network.submit(()->{try{List<HermesApi.Message> loaded=api.messages(sessionId);runOnUiThread(()->{history.clear();history.addAll(loaded);renderMessages();String prompt=getIntent().getStringExtra(EXTRA_PROMPT);if(prompt!=null&&!promptConsumed){promptConsumed=true;sendText(prompt);}});}catch(Exception e){runOnUiThread(()->{messages.removeAllViews();systemBubble("Could not load this session: "+e.getMessage(),Ui.RED);});}});}
+    private void loadMessages(){messages.removeAllViews();TextView loading=Ui.text(this,"Loading messages…",12,Ui.SUB,true);loading.setGravity(Gravity.CENTER);loading.setPadding(0,dp(28),0,0);messages.addView(loading,match(70));network.submit(()->{try{List<HermesApi.Message> loaded=api.messages(sessionId);runOnUiThread(()->{history.clear();history.addAll(loaded);renderMessages();handleIncomingPrompt();});}catch(Exception e){runOnUiThread(()->{messages.removeAllViews();systemBubble("Could not load this session: "+e.getMessage(),Ui.RED);});}});}
+
+    /** Handles EXTRA_PROMPT (+ optional EXTRA_IMAGES / EXTRA_AUTOSEND) from AskActivity, the voice overlay or a "use in chat" shortcut. */
+    private void handleIncomingPrompt(){
+        String prompt=getIntent().getStringExtra(EXTRA_PROMPT);
+        if(prompt==null||promptConsumed)return;
+        promptConsumed=true;
+        boolean autosend=getIntent().getBooleanExtra(EXTRA_AUTOSEND,true);
+        java.util.ArrayList<android.net.Uri> images=getIntent().getParcelableArrayListExtra(EXTRA_IMAGES);
+        android.net.Uri firstImage=(images!=null&&!images.isEmpty())?images.get(0):null;
+        if(firstImage!=null){
+            if(autosend) stageImage(firstImage,"photo",()->sendText(prompt));
+            else{stageImage(firstImage,"photo",null);loadIntoComposer(prompt);}
+        }else if(autosend) sendText(prompt);
+        else loadIntoComposer(prompt);
+    }
 
     private void renderMessages(){messages.removeAllViews();if(history.isEmpty()){TextView empty=Ui.text(this,"No messages yet\nSend the first message to Hermes",14,Ui.SUB,false);empty.setGravity(Gravity.CENTER);empty.setPadding(dp(20),dp(70),dp(20),dp(20));messages.addView(empty,match(150));return;}String lastDay="";for(HermesApi.Message m:history){String day=day(m.timestamp);if(!day.equals(lastDay)){datePill(day);lastDay=day;}if("tool".equals(m.role)&&m.pairedToolResult)continue;if("tool".equals(m.role)){for(HermesApi.ToolCall t:m.toolCalls)addToolCard(t);continue;}if(!m.content.isEmpty())addBubble(m);for(HermesApi.ToolCall t:m.toolCalls)addToolCard(t);}scrollBottom();}
 
@@ -225,11 +244,16 @@ network.submit(()->api.streamChat(sessionId,sendPayload,new HermesApi.StreamList
 
     /** A photo rides as a vision part next to the text; without one the payload stays a plain string. */
     private Object buildSendPayload(String text,String imageDataUrl){
-        if(imageDataUrl==null)return text;
+        return payload(text, imageDataUrl==null?null:java.util.Collections.singletonList(imageDataUrl));
+    }
+
+    /** Builds a chat payload: plain text, or (with images) the multi-part vision-message shape the gateway expects. */
+    public static Object payload(String text, List<String> imageDataUrls){
+        if(imageDataUrls==null||imageDataUrls.isEmpty())return text;
         try{
             org.json.JSONArray parts=new org.json.JSONArray();
             parts.put(new org.json.JSONObject().put("type","text").put("text",text));
-            parts.put(new org.json.JSONObject().put("type","image_url").put("image_url",new org.json.JSONObject().put("url",imageDataUrl)));
+            for(String url:imageDataUrls) parts.put(new org.json.JSONObject().put("type","image_url").put("image_url",new org.json.JSONObject().put("url",url)));
             return parts;
         }catch(Exception e){return text;}
     }
@@ -239,19 +263,19 @@ network.submit(()->api.streamChat(sessionId,sendPayload,new HermesApi.StreamList
         if(req!=CAMERA_REQ&&req!=GALLERY_REQ&&req!=FILE_REQ)return;
         if(res!=RESULT_OK)return;
         try{
-            if(req==CAMERA_REQ){if(pendingCameraUri!=null)stageImage(pendingCameraUri,"photo");}
+            if(req==CAMERA_REQ){if(pendingCameraUri!=null)stageImage(pendingCameraUri,"photo",null);}
             else{
                 android.net.Uri uri=data==null?null:data.getData();
                 if(uri==null){toast("Nothing selected");return;}
                 String type=getContentResolver().getType(uri);
-                if(req==GALLERY_REQ||(type!=null&&type.startsWith("image/")))stageImage(uri,"photo");
+                if(req==GALLERY_REQ||(type!=null&&type.startsWith("image/")))stageImage(uri,"photo",null);
                 else stageFile(uri);
             }
         }catch(Throwable t){CrashReporter.show(this,t);}
     }
 
-    /** Downscale first: a 12 MP photo would otherwise be a multi-megabyte request body. */
-    private void stageImage(final android.net.Uri uri,final String label){
+    /** Downscale first: a 12 MP photo would otherwise be a multi-megabyte request body. onReady (if given) fires on the UI thread once staged. */
+    private void stageImage(final android.net.Uri uri,final String label,final Runnable onReady){
         network.submit(()->{
             try{
                 android.graphics.BitmapFactory.Options bounds=new android.graphics.BitmapFactory.Options();
@@ -270,7 +294,7 @@ network.submit(()->api.streamChat(sessionId,sendPayload,new HermesApi.StreamList
                 bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG,80,out);
                 bmp.recycle();
                 final String url="data:image/jpeg;base64,"+android.util.Base64.encodeToString(out.toByteArray(),android.util.Base64.NO_WRAP);
-                runOnUiThread(()->setAttachment(label,url,w+"×"+h));
+                runOnUiThread(()->{setAttachment(label,url,w+"×"+h);if(onReady!=null)onReady.run();});
             }catch(Throwable t){runOnUiThread(()->toast("Could not read that image"));}
         });
     }

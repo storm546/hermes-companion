@@ -34,6 +34,30 @@ public final class SettingsStore {
     public String history() { return prefs.getString("history", "[]"); }
     public void history(String value) { prefs.edit().putString("history", value).apply(); }
 
+    /* ---- On-device assistant (voice overlay) preferences ---- */
+
+    /** true: voice prompts go to a dedicated "Assistant" session instead of the last-open chat session. */
+    public boolean assistantOwnSession() { return prefs.getBoolean("assistant_own_session", true); }
+    public void assistantOwnSession(boolean value) { prefs.edit().putBoolean("assistant_own_session", value).apply(); }
+    /** Cached id of that dedicated session, so it is only looked up/created once. */
+    public String assistantSessionId() { return prefs.getString("assistant_session_id", ""); }
+    public void assistantSessionId(String value) { prefs.edit().putString("assistant_session_id", value == null ? "" : value).apply(); }
+
+    /** true: pass on-screen text (and, when relevant, a screenshot) from the invoking app to Hermes. */
+    public boolean useScreenContext() { return prefs.getBoolean("use_screen_context", true); }
+    public void useScreenContext(boolean value) { prefs.edit().putBoolean("use_screen_context", value).apply(); }
+
+    /** true: after speaking the reply, automatically start listening again. */
+    public boolean conversationMode() { return prefs.getBoolean("conversation_mode", false); }
+    public void conversationMode(boolean value) { prefs.edit().putBoolean("conversation_mode", value).apply(); }
+
+    public float speechRate() { return prefs.getFloat("speech_rate", 1.0f); }
+    public void speechRate(float value) { prefs.edit().putFloat("speech_rate", value).apply(); }
+
+    /** true: let a finished run act on the device (open links/apps, copy text, dial) without asking each time. */
+    public boolean deviceActions() { return prefs.getBoolean("device_actions", true); }
+    public void deviceActions(boolean value) { prefs.edit().putBoolean("device_actions", value).apply(); }
+
     public String apiKey() { return unseal("api_key", KEY_ALIAS); }
 
     public void apiKey(String value) {

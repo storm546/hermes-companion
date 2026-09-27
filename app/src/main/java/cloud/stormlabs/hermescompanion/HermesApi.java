@@ -77,6 +77,34 @@ public final class HermesApi {
         public static Result error(String text) { return new Result(false, text); }
     }
 
+    /**
+     * An approval request pausing a run. Not emitted by the current gateway stream protocol
+     * (there is no {@code approval.*} SSE event yet); kept so RunManager/HermesVoiceSession can
+     * render one the moment a future server version starts sending it, without another round of
+     * plumbing. {@link #approveRun} already exists server-side and works today via the run's id.
+     */
+    public static final class Approval {
+        public final String question;
+        public final List<String> choices;
+        public Approval(String question, List<String> choices) {
+            this.question = question == null ? "" : question;
+            this.choices = choices == null ? new ArrayList<>() : choices;
+        }
+        public static String label(String choice) {
+            if (choice == null || choice.isEmpty()) return "";
+            return Character.toUpperCase(choice.charAt(0)) + choice.substring(1).replace('_', ' ');
+        }
+    }
+
+    /** Finds a session with this exact title, or creates one. Used for the assistant's own dedicated session. */
+    public SessionInfo ensureSession(String title) throws Exception {
+        String want = title == null ? "" : title.trim();
+        if (!want.isEmpty()) {
+            for (SessionInfo s : listSessions()) if (want.equalsIgnoreCase(s.title.trim())) return s;
+        }
+        return createSession(want.isEmpty() ? "New conversation" : want);
+    }
+
     public interface StreamListener {
         void onRunStarted(String runId);
         void onDelta(String delta);
