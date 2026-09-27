@@ -270,6 +270,7 @@ public final class HermesVoiceSession extends VoiceInteractionSession implements
         if (recognizer != null) { try { recognizer.destroy(); } catch (Throwable ignored) { } recognizer = null; }
         if (tts != null) { try { tts.stop(); tts.shutdown(); } catch (Throwable ignored) { } tts = null; ttsReady = false; }
         runs.removeObserver(this);
+        if (currentRun != null && currentRun.sessionId.equals(runs.visibleSession())) runs.setVisibleSession(null);
         currentRun = null;
     }
 
@@ -442,6 +443,8 @@ public final class HermesVoiceSession extends VoiceInteractionSession implements
 
     private void attach(RunManager.LiveRun run) {
         currentRun = run;
+        // The overlay is showing this run, so the manager should not also notify about it.
+        runs.setVisibleSession(run.sessionId);
         statusLine.setText(run.active() ? "Hermes" : "");
         render(run);
     }
