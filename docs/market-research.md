@@ -1,0 +1,75 @@
+# Hermes Companion — Market & Competitive Research
+*Prepared September 2026*
+
+## 1. Competitive Landscape
+
+| Product | Platform | Pricing | Key features | Praise / Complaints |
+|---|---|---|---|---|
+| **Claude Code Remote Control** (Anthropic) | iOS/Android (Claude app) + web, requires local machine running | Bundled with Claude Max ($100–200/mo) | Resumes local Claude Code sessions from phone/browser, zero-port-forward pairing, device cards per machine | Praised for reliability upgrades and simple pairing; gated behind the most expensive Anthropic tier, no Android-native standalone app ([Claude Code Docs](https://code.claude.com/docs/en/remote-control), [VentureBeat](https://venturebeat.com/orchestration/anthropic-just-released-a-mobile-version-of-claude-code-called-remote)) |
+| **Happy / Happy Coder / Happier** (slopus, community) | iOS, Android, Web, self-hosted relay | Free, open source | E2E-encrypted mobile/web client for Claude Code *and* Codex, realtime voice, push notifications, multi-device handoff; "Happier" fork extends to OpenCode, Cursor, Grok, Qwen, etc. | Praised for encryption and multi-harness reach; born from devs' frustration at not monitoring agents away from desk — validates the exact pain point Hermes Companion targets ([GitHub - slopus/happy](https://github.com/slopus/happy), [happier-dev/happier](https://github.com/happier-dev/happier)) |
+| **Omnara** | iOS, Android | Freemium (has paid tiers) | "AI command center" for Claude Code & Codex, voice coding mode (2-way), agent orchestration/sub-agents from one dashboard, continue from laptop→cloud→phone | Users like speed of shipping and voice mode; Android complaint: doesn't raise real Android notifications for agent input requests — you must poll the app ([Omnara](https://www.omnara.com/), [Google Play](https://play.google.com/store/apps/details?id=com.omnara.app)) |
+| **OpenAI Codex app + Codex Cloud** | Web, CLI, IDE ext, iOS (Android app not yet primary) | Free tier; Go $8/mo; Plus $20/mo; Pro $100–200/mo | Cloud containers with shell/test-runner, iOS app for monitoring cloud tasks | Strong iOS-first investment but weaker Android story; pricing tiers show market accepts $8–20/mo entry point for agent tools ([eesel AI](https://www.eesel.ai/blog/openai-codex-pricing), [Taskade](https://www.taskade.com/blog/codex-pricing-explained)) |
+| **Hermes Agent official clients** (Nous Research) | CLI, web dashboard, desktop app (macOS-first, June 2026) | Open source / Hermes Cloud hosting fees | Chat with agent in browser, connect Telegram/Discord/Slack/WhatsApp/Signal/email as channels | No official mobile app at all — Nous relies entirely on community/third-party clients, leaving the mobile niche open ([Nous Research docs](https://hermes-agent.nousresearch.com/docs/), [bitdoze.com](https://www.bitdoze.com/best-hermes-dashboards/)) |
+| **OpenClaw** (formerly Clawdbot/Moltbot) | Native apps: macOS, iOS, Android, Windows, Linux + 20+ chat channels | Open source, self-hosted (BYOK for LLM) | Local "Gateway" control plane; companion apps add voice, canvas, camera, screen, device-local actions; shell/browser/file/calendar/email control from chat | Praised for local-first privacy and broad channel reach; "gap between hype and reality" critiques note reliability/safety concerns for an agent with shell access ([Shelly Palmer](https://shellypalmer.com/2026/02/clawdbot-the-gap-between-ai-assistant-hype-and-reality/), [Milvus](https://milvus.io/blog/openclaw-formerly-clawdbot-moltbot-explained-a-complete-guide-to-the-autonomous-ai-agent.md)) |
+| **Open WebUI (PWA + Conduit)** | PWA (installable), native via community app "Conduit" | Free/open source; Conduit pricing unclear | Full Open WebUI feature set as installable PWA; Conduit adds native iOS/Android agent client | PWA praised for zero-friction install but lacks deep OS integration (no true background services, limited notification actions) ([Open WebUI docs](https://docs.openwebui.com/getting-started/open-webui-as-app/), [Conduit](https://conduit.mobile/)) |
+| **AnythingLLM Mobile** | Android only (iOS planned) | Free/open source | On-device RAG, local SLM chat, calendar/location/scheduling tools, system-wide text selection toolbar | Praised as genuinely local-first and Android-native; single-platform, no iOS yet ([anythingllm.com/mobile](https://anythingllm.com/mobile)) |
+| **Enchanted** | macOS/iOS/visionOS only | Free | Native Ollama chat client, voice prompts, image attachments | "Outstanding" reviews but explicitly poor fit for Android/Windows/Linux users — no Android competition here ([promptquorum.com](https://www.promptquorum.com/power-local-llm/enchanted-review)) |
+| **Home Assistant Assist / Companion** | Android, iOS | Free (self-hosted HA required) | On-device wake-word (microWakeWord), phone-as-voice-satellite, Android Auto, home-control widgets | Praised for local wake-word privacy; battery-drain complaints from always-listening mode — directly relevant to any on-device voice feature Hermes Companion ships ([home-assistant.io](https://www.home-assistant.io/voice_control/android/), [XDA](https://www.xda-developers.com/i-revived-my-old-android-phone-by-turning-it-into-a-home-assistant-satellite/)) |
+| **Goose (Block)** | Desktop (macOS/Linux/Windows), CLI, API — no first-party mobile client | Free/Apache-2.0, BYOK | General-purpose agent, 70+ MCP extensions, 15+ model providers | No mobile companion exists yet — greenfield opportunity for a Hermes-Companion-style adapter ([goose-docs.ai](https://goose-docs.ai/)) |
+| Perplexity Assistant, Gemini on Android | Android (system-level) | Free/subscription bundles | Deep OS integration (screen context, app actions) via Google's privileged APIs | Sets the *UX bar* for on-device assistant integration but is closed-source, cloud-dependent, and not usable for self-hosted backends |
+| Termux + Tasker/AI plugins | Android | Free/one-time (Tasker ~$3.50) | DIY scripting to bridge phone sensors/actions to any HTTP backend | Powerful but requires technical setup; no polished chat UI, no notification/approval UX — a "build it yourself" alternative to buying Hermes Companion |
+
+## 2. Feature Gaps vs. Differentiators
+
+**Gaps (ranked by value to a power user):**
+1. **Multi-harness support** — Happy/Happier and Omnara already bridge Claude Code *and* Codex from one app; Hermes Companion is single-harness today.
+2. **Real native Android push for agent-needs-input** — Omnara's own users flag this as missing even in a funded competitor; Hermes Companion's in-progress ntfy/UnifiedPush work should close this gap first.
+3. **Voice-mode two-way conversation while multitasking** (Omnara's "voice coding mode", HA's voice satellite) — Hermes Companion has STT/TTS but not a dedicated hands-free driving/walking mode.
+4. **Agent orchestration/sub-agent dashboard** (Omnara) — viewing/steering parallel agent runs, not just one thread.
+5. **Broad chat-channel bridging** (OpenClaw: 20+ channels) — Hermes Companion is phone-native rather than a channel hub; worth deciding whether to compete or stay complementary to Hermes Agent's own Telegram/Discord bridges.
+6. **Cross-device session handoff** (Claude Code Remote Control, Omnara) — desktop-to-phone continuity, not just phone-native runs.
+7. **E2E encryption as a stated feature** (Happy) — a trust differentiator worth surfacing explicitly, not just implementing.
+
+**Our differentiators (real and defensible today):**
+- Native Android app with **no Google services dependency** — none of Happy, Omnara, Codex iOS, or Claude Remote Control claim this.
+- **On-device device actions** (alarms, calls/SMS, flashlight, media, calendar) executed locally — competitors mostly relay to a cloud/desktop agent, not drive the phone itself.
+- **Agentic loop pulling phone data** (contacts, battery, location, clipboard) opt-in into the agent's context — closer to Home Assistant/AnythingLLM territory than to Claude/Codex clients.
+- **Assistant overlay with screen context + Share-to/Ask Hermes** — a system-level integration few self-hosted-agent clients attempt.
+- **Self-hosted voice stack (Whisper + non-Google TTS)** paired with agent control, avoiding both Google Assistant and OpenAI/Anthropic voice APIs.
+
+## 3. Business Viability
+
+- **Pricing:** Market data on AI personal assistants suggests $20/mo is a realistic category entry point, with $30–50 for "professionally useful" tiers and only serious autonomy/compute products justifying $150+ ([stealwhatworks.com](https://stealwhatworks.com/blogs/news/ai-personal-assistant-pricing)). A **$5–10/mo** ask for Hermes Companion sits *below* typical AI-assistant pricing, which is favorable for adoption — but it must be positioned as a client/companion app (BYO compute/LLM costs), not an all-in-one assistant, since users are already paying for their self-hosted infra or LLM API keys separately. OpenAI's Codex Go tier ($8/mo) is a useful anchor for "companion/lightweight" agent pricing.
+- **Open-core option:** Given Happy, Omnara-adjacent tools, and AnythingLLM Mobile are free/open-source, a pure "pay for an app that talks to a free server" model faces price resistance from the self-hosted crowd. A viable structure: free core (chat, device actions) + paid tier for push infrastructure hosting, multi-device sync, or premium voice models — open-core rather than a hard paywall.
+- **Harness APIs suited for a multi-harness adapter:**
+  - **Claude Code**: Agent SDK (Python/TypeScript, headless `query()` streaming) plus the new native Remote Control protocol — well documented, actively maintained ([Agent SDK docs](https://code.claude.com/docs/en/agent-sdk/overview)). Headless usage since June 2026 draws a separate metered token pool.
+  - **Codex**: `codex app-server` JSON-RPC protocol (`thread/start`, `turn/start`) supports headless multi-turn control; `codex exec` is single-shot only ([dev.to](https://dev.to/version1/controlling-codex-via-json-rpc-with-codex-app-server-1moc)).
+  - **OpenClaw**: local "Gateway" is explicitly built as a control plane for external UIs/nodes — good adapter target.
+  - **Goose**: ships a documented API and MCP extension model with no first-party mobile client — greenfield.
+  - **Open WebUI / Ollama**: stable REST APIs, widely adapted already (Conduit, Enchanted).
+  - **OpenHands**: has a REST/event-stream API used by its own UI; less documented for third parties, higher integration cost.
+- **Licensing/ToS risk:** Wrapping Claude Code or Codex through their official Max/Pro subscriptions via a third-party app is the highest-risk path — both vendors' remote-control features are tied to specific paid tiers and ToS may restrict proxying subscription access through non-official clients (mirrors long-running concerns about reselling/rehosting subscription-gated model access). Safer approach: support these harnesses only via user-supplied API keys/headless SDK auth, not by relaying their consumer subscriptions.
+
+## 4. Distribution & Trust
+
+- **Play Store vs. F-Droid vs. direct:** Given Hermes Companion requests sensitive permissions (notification listener for cross-app control, SMS/contacts/calendar for device actions, background location, accessibility for the overlay), Play Store review is getting stricter: new policy effective **28 Oct 2026** tightens sensitive-permission review, and apps requesting SMS/Call Log permissions must be a default SMS/Phone/Assistant handler or the declaration is rejected outright ([Play Console Help](https://support.google.com/googleplay/android-developer/answer/16558241)). This is a real blocker for the "calls/SMS prefill" feature as currently scoped — likely needs to avoid `READ_SMS`/`RECEIVE_SMS` and instead use `Intent.ACTION_SENDTO`/`ACTION_CALL` prefill patterns, which don't require the restricted permission group.
+- Foreground service types (for background agent runs) must be declared per Android 14+ rules; accessibility-service and notification-listener usage both require a Play Console permissions declaration form and a demo video.
+- **F-Droid** is a strong fit for the privacy-conscious self-hosted-AI audience this product targets (same audience as AnythingLLM, Open WebUI, Home Assistant) and avoids Play's sensitive-permission gauntlet, but has a much smaller reach and no easy subscription billing — a direct APK + optional Play listing (feature-reduced) is a pragmatic hybrid.
+- **Trust expectations:** because the app can trigger shell-adjacent agent actions on a self-hosted server, users in this niche (per OpenClaw/Home Assistant community sentiment) expect: open-source client code, local-only credential storage, explicit approval gates for dangerous actions (which Hermes Companion already has), and no telemetry phone-home by default. This should be a headline trust claim in store listings.
+
+## Top 10 Recommended Features (priority order)
+
+1. Ship self-hosted push (ntfy/UnifiedPush) to reach parity with Omnara's known gap — real Android notifications for agent-needs-input.
+2. Multi-harness adapter layer, starting with Claude Code Agent SDK (headless) and Codex app-server JSON-RPC, via user-supplied API keys only (avoid subscription-relay ToS risk).
+3. Two-way hands-free voice mode (walking/driving), building on existing Whisper/TTS stack — matches Omnara/HA voice UX bar.
+4. Agent orchestration view for multiple concurrent cron/agent runs (sub-agent dashboard), extending existing cron-job management.
+5. Desktop↔phone session handoff (resume a terminal/desktop Hermes session from the phone and back).
+6. Redesign call/SMS device actions around `ACTION_CALL`/`ACTION_SENDTO` intents to avoid Play's restricted SMS permission group entirely.
+7. Explicit end-to-end encryption for the phone↔self-hosted-server channel, marketed as a headline trust feature (à la Happy).
+8. Optional broader chat-channel bridging (Telegram/Discord passthrough) to compete with OpenClaw's channel reach, if not already covered by Hermes Agent itself.
+9. F-Droid release alongside a permission-reduced Play Store build, to serve both the privacy-first and mainstream install paths.
+10. Open-core pricing: free core client, paid tier for push-hosting/multi-device sync/premium voice — priced at $5–10/mo to undercut the $20+ typical AI-assistant benchmark and reflect that compute costs stay with the user's own server.
+
+## Positioning Statement
+
+*Hermes Companion is the native, Google-free Android control point for your own self-hosted AI agent — combining on-device actions, opt-in phone-data context, and self-hosted voice with the live tool-transparency and approval controls that closed, subscription-gated assistants (Gemini, Copilot, ChatGPT) don't offer and that today's Claude Code/Codex mobile clients (Remote Control, Happy, Omnara) don't extend to a true agentic phone experience. Where competitors either lock users into one vendor's paid tier or require rooting/scripting (Termux/Tasker) to get phone integration, Hermes Companion is a polished, trust-first client built for the self-hosted crowd, expanding from Hermes Agent to any open agent harness a user runs.*
