@@ -1,0 +1,59 @@
+package cloud.stormlabs.hermescompanion;
+
+import android.app.job.JobInfo;
+import android.app.job.JobParameters;
+import android.app.job.JobScheduler;
+import android.app.job.JobService;
+import android.content.ComponentName;
+import android.content.Context;
+
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * Fallback delivery for events when no UnifiedPush distributor is installed (or as a backstop
+ * even when one is): periodically asks the hub for anything new since {@link SettingsStore#lastEventId()}.
+ */
+public final class PushPoller extends JobService {
+    private static final int JOB_ID = 4200;
+    private static final long INTERVAL_MS = 15 * 60 * 1000;
+    private static final ExecutorService EXEC = Executors.newSingleThreadExecutor();
+
+    static void schedule(Context c) {
+        JobScheduler js = c.getSystemService(JobScheduler.class);
+        if (js == null || js.getPendingJob(JOB_ID) != null) return;
+        JobInfo job = new JobInfo.Builder(JOB_ID, new ComponentName(c, PushPoller.class))
+                .setPeriodic(INTERVAL_MS)
+                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                .setPersisted(true)
+                .build();
+        js.schedule(job);
+    }
+
+    @Override public boolean onStartJob(JobParameters params) {
+        EXEC.submit(() -> { pollNow(getApplicationContext()); jobFinished(params, false); });
+        return true;
+    }
+
+    @Override public boolean onStopJob(JobParameters params) { return false; }
+
+    /** Polled once at app start too (MainActivity/ChatActivity onResume), off the UI thread. */
+    static void pollOnce(Context c) { EXEC.submit(() -> pollNow(c.getApplicationContext())); }
+
+    private static void pollNow(Context c) {
+        try {
+            SettingsStore store = new SettingsStore(c);
+            if (store.apiKey().isEmpty()) return;
+            long since = store.lastEventId();
+            boolean firstRun = since <= 0;
+            List<HubApi.Event> events = new HubApi(store.hubUrl(), store.apiKey()).events(since, 50);
+            long newest = since;
+            for (HubApi.Event e : events) {
+                if (e.id > newest) newest = e.id;
+                if (!firstRun && e.id > since) Notifier.event(c, e);
+            }
+            if (newest > since) store.lastEventId(newest);
+        } catch (Exception ignored) { /* try again next interval */ }
+    }
+}

@@ -23,10 +23,12 @@ public final class MainActivity extends Activity {
     public static final String ACTION_VOICE="cloud.stormlabs.hermescompanion.VOICE";
     public static final String ACTION_NEW_CHAT="cloud.stormlabs.hermescompanion.NEW_CHAT";
     private final ExecutorService network=Executors.newSingleThreadExecutor(); private SettingsStore store; private TextView status;
-    @Override public void onCreate(Bundle b){super.onCreate(b);CrashReporter.install(this);try{Ui.legacyWindowInsets(this);getWindow().setStatusBarColor(Ui.BG);getWindow().setNavigationBarColor(Ui.BG);store=new SettingsStore(this);buildSplash();route();}catch(Throwable t){CrashReporter.show(this,t);}}
+    @Override public void onCreate(Bundle b){super.onCreate(b);CrashReporter.install(this);try{Ui.legacyWindowInsets(this);getWindow().setStatusBarColor(Ui.BG);getWindow().setNavigationBarColor(Ui.BG);store=new SettingsStore(this);PushPoller.schedule(this);PushPoller.pollOnce(this);buildSplash();route();}catch(Throwable t){CrashReporter.show(this,t);}}
     private void buildSplash(){LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setGravity(Gravity.CENTER);root.setBackgroundColor(Ui.BG);root.addView(Ui.avatar(this,"Hermes",Ui.BLUE,72),new LinearLayout.LayoutParams(Ui.dp(this,72),Ui.dp(this,72)));TextView name=Ui.text(this,"Hermes",21,Ui.TEXT,true);name.setPadding(0,Ui.dp(this,14),0,0);root.addView(name);status=Ui.text(this,"Opening conversation…",13,Ui.SUB,false);status.setPadding(0,Ui.dp(this,6),0,Ui.dp(this,18));root.addView(status);ProgressBar p=new ProgressBar(this);p.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(Ui.BLUE));root.addView(p,new LinearLayout.LayoutParams(Ui.dp(this,28),Ui.dp(this,28)));setContentView(root);}
     /** Capture is the primary action: land there, and reach the chat lane on demand. */
     private void route(){
+        android.net.Uri deepLink=getIntent().getData();
+        if(deepLink!=null&&"hermes".equals(deepLink.getScheme())){routeDeepLink(deepLink);return;}
         if(ACTION_NEW_CHAT.equals(getIntent().getAction())){newChat();return;}
         boolean voiceShortcut=ACTION_VOICE.equals(getIntent().getAction());
         if(voiceShortcut)getIntent().putExtra(EXTRA_START_VOICE,true);
@@ -37,6 +39,13 @@ public final class MainActivity extends Activity {
                     .putExtra(EssentialsActivity.EXTRA_TOKEN,store.essentialsToken()));
             finish();return;
         }
+        openChat();
+    }
+    /** hermes://session/<id> opens that chat; hermes://job/<id> opens the jobs screen. */
+    private void routeDeepLink(android.net.Uri uri){
+        String id=uri.getLastPathSegment();
+        if("job".equals(uri.getHost())){startActivity(new Intent(this,JobsActivity.class).putExtra(JobsActivity.EXTRA_JOB_ID,id));finish();return;}
+        if("session".equals(uri.getHost())&&id!=null&&!id.isEmpty()){getIntent().putExtra(EXTRA_SESSION,id);openChat();return;}
         openChat();
     }
     private void openChat(){if(store.apiKey().isEmpty()){startActivity(new Intent(this,ConnectionActivity.class));finish();return;}String direct=getIntent().getStringExtra(EXTRA_SESSION);if(direct!=null&&!direct.isEmpty()){store.sessionId(direct);Intent i=new Intent(this,ChatActivity.class).putExtra(ChatActivity.EXTRA_SESSION_ID,direct).putExtra(ChatActivity.EXTRA_TITLE,getIntent().getStringExtra(ChatActivity.EXTRA_TITLE)).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);forwardChatExtras(i);startActivity(i);finish();return;}HermesApi api=new HermesApi(store.endpoint(),store.apiKey(),store.sessionId());network.submit(()->{try{List<HermesApi.SessionInfo> list=api.listSessions();HermesApi.SessionInfo chosen=null;String wanted=store.sessionId();for(HermesApi.SessionInfo s:list)if(s.id.equals(wanted)){chosen=s;break;}if(chosen==null)for(HermesApi.SessionInfo s:list)if("api_server".equals(s.source)){chosen=s;break;}if(chosen==null&&!list.isEmpty())chosen=list.get(0);if(chosen==null)chosen=api.createSession("Mobile");HermesApi.SessionInfo target=chosen;runOnUiThread(()->open(target));}catch(Exception e){runOnUiThread(()->showFailure(e,this::openChat));}});}

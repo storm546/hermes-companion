@@ -30,6 +30,8 @@ import java.util.concurrent.Executors;
 /** Hermes' scheduled cron jobs: list, run, pause/resume, edit and create. */
 public final class JobsActivity extends Activity {
     public static final String EXTRA_SKILLS = "skills", EXTRA_PROMPT = "prompt";
+    /** Deep-linked from a hub job event; not yet used to focus a specific job. */
+    public static final String EXTRA_JOB_ID = "job_id";
 
     private final ExecutorService network = Executors.newSingleThreadExecutor();
     private SettingsStore store;

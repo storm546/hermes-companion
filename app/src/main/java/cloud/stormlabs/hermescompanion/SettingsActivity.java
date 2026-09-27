@@ -153,6 +153,11 @@ public final class SettingsActivity extends Activity {
         addRow(chat, R.drawable.ic_settings, 0xff916239, "Notifications",
                 "Alerts, sounds and priority", false, v -> openNotificationSettings());
 
+        LinearLayout hub = section("HUB & PUSH");
+        addRow(hub, R.drawable.ic_server, 0xff4d675f, "Hub URL", host(store.hubUrl()), true, v -> editHubUrl());
+        addRow(hub, R.drawable.ic_pulse, 0xff3f82d0, "Push notifications", pushStatusLabel(), true, v -> onPushRowTapped());
+        addRow(hub, R.drawable.ic_send, 0xff318f88, "Send test notification", "POST /notify to the hub", false, v -> sendTestNotification());
+
         LinearLayout interfaceGroup = section("INTERFACE");
         addRow(interfaceGroup, R.drawable.ic_palette, 0xff916239, "Appearance",
                 "Graphite dark · compact · fixed density", true,
@@ -342,6 +347,50 @@ public final class SettingsActivity extends Activity {
         String label = String.format(java.util.Locale.US, "%.1fx", rate);
         String subtitle = rate == current ? "Current" : null;
         return Sheets.Item.of(R.drawable.ic_voice, 0xff416f9f, label, subtitle, () -> { store.speechRate(rate); render(); });
+    }
+
+    /** Tests /health on save, so a typo shows up immediately instead of at the next push. */
+    private void editHubUrl() {
+        Sheets.input(this, "Hub URL", "hermes-hub server for push, events and ops (defaults to the Hermes host, port 8790)",
+                store.hubUrl(), "http://host:8790", value -> {
+                    store.hubUrl(value);
+                    render();
+                    network.submit(() -> {
+                        HermesApi.Result r = new HubApi(store.hubUrl(), store.apiKey()).health();
+                        runOnUiThread(() -> Toast.makeText(this, r.text, Toast.LENGTH_LONG).show());
+                    });
+                });
+    }
+
+    private String pushStatusLabel() {
+        if (store.apiKey().isEmpty()) return "Off";
+        if (store.pushEnabled()) return "UnifiedPush via " + distributorLabel(store.pushDistributor());
+        return "Polling every 15 min";
+    }
+
+    private static String distributorLabel(String pkg) { return PushReceiver.NTFY_PACKAGE.equals(pkg) ? "ntfy" : pkg; }
+
+    private void onPushRowTapped() {
+        String distributor = PushReceiver.findDistributor(this);
+        if (distributor == null) {
+            Sheets.confirm(this, "Install ntfy for push", "Install the ntfy app (F-Droid) for instant push; polling fallback is active.",
+                    "Open F-Droid", false, () -> startActivity(new Intent(Intent.ACTION_VIEW,
+                            android.net.Uri.parse("https://f-droid.org/packages/io.heckel.ntfy/"))));
+            return;
+        }
+        boolean sent = PushReceiver.register(this);
+        Toast.makeText(this, sent ? "Registering via " + distributorLabel(distributor) + "…" : "Could not reach the distributor", Toast.LENGTH_SHORT).show();
+        render();
+    }
+
+    private void sendTestNotification() {
+        network.submit(() -> {
+            String result;
+            try { new HubApi(store.hubUrl(), store.apiKey()).notify("Test from phone", "Push works", "info", null, null, null, null); result = "Sent"; }
+            catch (Exception e) { result = HermesApi.friendly(e); }
+            String r = result;
+            runOnUiThread(() -> Toast.makeText(this, r, Toast.LENGTH_LONG).show());
+        });
     }
 
     /** Test the Wyoming Whisper server with a short silent clip before saving the address. */
