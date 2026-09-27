@@ -351,8 +351,8 @@ public final class SettingsActivity extends Activity {
 
     /** Tests /health on save, so a typo shows up immediately instead of at the next push. */
     private void editHubUrl() {
-        Sheets.input(this, "Hub URL", "hermes-hub server for push, events and ops (defaults to the Hermes host, port 8790)",
-                store.hubUrl(), "http://host:8790", value -> {
+        Sheets.input(this, "Hub URL", "hermes-hub server for push, events and ops (defaults to the Hermes host, port 8791)",
+                store.hubUrl(), "http://host:8791", value -> {
                     store.hubUrl(value);
                     render();
                     network.submit(() -> {

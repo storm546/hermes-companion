@@ -90,7 +90,7 @@ public final class SettingsStore {
     public void history(String value) { prefs.edit().putString("history", value).apply(); }
 
     /* ---- hermes-hub (push + ops) ---- */
-    /** Hub base URL; empty means "derive from endpoint() on port 8790". */
+    /** Hub base URL; empty means "derive from endpoint() on port 8791". */
     public String hubUrl() {
         String v = prefs.getString("hub_url", "");
         return v == null || v.trim().isEmpty() ? HubApi.defaultFor(endpoint()) : UrlUtils.normalize(v);
