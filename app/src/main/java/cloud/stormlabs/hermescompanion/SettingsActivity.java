@@ -93,7 +93,14 @@ public final class SettingsActivity extends Activity {
         serverTypeChoices.add(new Sheets.Choice("Claude Code", "Claude Code", "Claude Code".equals(store.serverType())));
         addRow(connection, R.drawable.ic_server, 0xff4d675f, "Server type", store.serverType(), true,
                 v -> Sheets.picker(this, "Server type", "Choose the agent server", serverTypeChoices,
-                        choice -> { store.serverType(choice.title); render(); }));
+                        choice -> {
+                            if (store.serverType().equals(choice.title)) return;
+                            store.serverType(choice.title);
+                            startActivity(new Intent(this, MainActivity.class)
+                                    .putExtra(MainActivity.EXTRA_OPEN_CHAT, true)
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
+                            finish();
+                        }));
         addRow(connection, R.drawable.ic_link, 0xff3f82d0, store.serverType() + " server",
                 host(store.endpoint()), true, v -> startActivity(new Intent(this, ConnectionActivity.class)));
         addRow(connection, R.drawable.ic_compose, 0xff318f88, "Essentials capture",

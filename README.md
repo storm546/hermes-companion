@@ -211,6 +211,10 @@ adb shell am start \
 - Cleartext `http://` is supported only for explicit LAN/Tailscale endpoints you
   type yourself; avoid it over untrusted networks.
 
+## Claude Code bridge (text-only preview)
+
+Choose **Claude Code** under Settings → Server type, then enter your self-hosted bridge URL and token. The bridge supports text chat, saved conversations, and Stop. Tools, approvals, images, jobs, model selection, fork, and delete are not yet supported. It is not the Anthropic API URL. See [bridge setup](bridge/README.md).
+
 ## Release signing
 
 Release builds are unsigned by default and can be built as-is. To produce a

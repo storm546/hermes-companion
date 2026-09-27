@@ -10,8 +10,15 @@ import org.json.JSONObject;
 public final class ClaudeBridgeApi extends HermesApi {
     public ClaudeBridgeApi(String base, String key, String memoryScope) { super(base, key, memoryScope); }
 
+    @Override public HermesApi.SessionInfo forkSession(String id, String title) {
+        throw new UnsupportedOperationException("Claude Code bridge does not support forking yet");
+    }
+    @Override public HermesApi.Result deleteSession(String id) {
+        return HermesApi.Result.error("Claude Code bridge does not support deletion yet");
+    }
+
     @Override public Capabilities capabilitiesForUi() {
-        return new Capabilities(false, false, false, false, false, false, false, false, false);
+        return new Capabilities(false, false, false, false, false, false, false, false, false, false, false, false);
     }
 
     @Override public List<HermesApi.Skill> skillList() throws Exception {

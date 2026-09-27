@@ -191,6 +191,9 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
             if ((title.equals("Schedule") || title.equals("Schedule this")) && !c.jobs) continue;
             if ((title.equals("Audit server")) && !c.hub) continue;
             if (title.equals("Recall") && !c.sessionSearch) continue;
+            if (title.equals("Model") && !c.models) continue;
+            if (title.equals("Fork") && !c.forks) continue;
+            if (title.equals("Delete") && !c.deletes) continue;
             if ((title.equals("Camera") || title.equals("Photos") || title.equals("Receipt") || title.equals("Take photo") || title.equals("Choose photos")) && !c.images) continue;
             visible.add(item);
         }
@@ -272,11 +275,11 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         LinearLayout names = new LinearLayout(this); names.setOrientation(LinearLayout.VERTICAL); names.setPadding(dp(10), 0, 0, 0);
         titleView = Ui.text(this, title, 16, Ui.TEXT, true); titleView.setSingleLine(true); titleView.setEllipsize(TextUtils.TruncateAt.END);
         subView = Ui.text(this, modelLine(), 12, Ui.BLUE, false); subView.setSingleLine(true); subView.setEllipsize(TextUtils.TruncateAt.END);
-        subView.setOnClickListener(v -> showModelPicker());
+        if (features().models) subView.setOnClickListener(v -> showModelPicker());
         names.addView(titleView); names.addView(subView);
         names.setOnClickListener(v -> showSessionInfo());
         bar.addView(names, new LinearLayout.LayoutParams(0, -2, 1));
-        ImageButton voice = Ui.icon(this, R.drawable.ic_voice, "Talk to Hermes"); voice.setOnClickListener(v -> startVoice());
+        ImageButton voice = Ui.icon(this, R.drawable.ic_voice, "Talk to " + store.serverType()); voice.setOnClickListener(v -> startVoice());
         bar.addView(voice, new LinearLayout.LayoutParams(dp(48), dp(56)));
         ImageButton more = Ui.icon(this, R.drawable.ic_more, "More"); more.setOnClickListener(v -> showMore());
         bar.addView(more, new LinearLayout.LayoutParams(dp(48), dp(56)));
@@ -291,7 +294,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         ImageButton plus = Ui.icon(this, R.drawable.ic_new, "Attach, skills and quick actions"); plus.setOnClickListener(v -> showPlusSheet());
         pill.addView(plus, new LinearLayout.LayoutParams(dp(48), dp(48)));
         composer = new EditText(this);
-        composer.setTextColor(Ui.TEXT); composer.setHintTextColor(Ui.FAINT); composer.setHint("Message Hermes");
+        composer.setTextColor(Ui.TEXT); composer.setHintTextColor(Ui.FAINT); composer.setHint("Message " + store.serverType());
         composer.setTextSize(16); composer.setBackgroundColor(Color.TRANSPARENT);
         composer.setPadding(dp(2), dp(12), dp(14), dp(12)); composer.setMinLines(1); composer.setMaxLines(6);
         composer.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE | android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
@@ -304,7 +307,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         });
         pill.addView(composer, new LinearLayout.LayoutParams(0, -2, 1));
         outer.addView(pill, new LinearLayout.LayoutParams(0, -2, 1));
-        sendMic = Ui.icon(this, R.drawable.ic_mic, "Talk to Hermes");
+        sendMic = Ui.icon(this, R.drawable.ic_mic, "Talk to " + store.serverType());
         sendMic.setImageTintList(ColorStateList.valueOf(Color.WHITE)); sendMic.setBackground(Ui.circle(Ui.BLUE));
         sendMic.setOnClickListener(v -> {
             String text = composer.getText().toString().trim();
@@ -325,8 +328,8 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         boolean has = !text.trim().isEmpty() || hasAttachments();
         if (has) { sendMic.setImageResource(R.drawable.ic_send); sendMic.setContentDescription(busy() ? (features().steer ? "Steer the run" : "Wait for the current run") : "Send"); }
         else if (busy()) { sendMic.setImageResource(R.drawable.ic_stop); sendMic.setContentDescription("Stop"); }
-        else { sendMic.setImageResource(R.drawable.ic_mic); sendMic.setContentDescription("Talk to Hermes"); }
-        composer.setHint(busy() ? (features().steer ? "Steer Hermes while it works…" : "Wait for the current run…") : "Message Hermes");
+        else { sendMic.setImageResource(R.drawable.ic_mic); sendMic.setContentDescription("Talk to " + store.serverType()); }
+        composer.setHint(busy() ? (features().steer ? "Steer Hermes while it works…" : "Wait for the current run…") : "Message " + store.serverType());
         renderCommandSuggestions(text);
     }
 
@@ -873,6 +876,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
     private void sendText(String text, boolean voice) { sendText(text, voice, false); }
 
     private void sendText(String text, boolean voice, boolean automatic) {
+        if (!features().images && !pendingImages.isEmpty()) { toast("This server does not support images; remove the image before sending"); return; }
         if (!automatic) agentRound = 0;
         RunManager.LiveRun live = runs.active(sessionId);
         if (live != null) {
@@ -1271,7 +1275,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
     }
 
     private void showSessionActions(final HermesApi.SessionInfo si) {
-        Sheets.actions(this, si.displayTitle(), si.pinned ? "Pinned conversation" : "Conversation actions",
+        Sheets.actions(this, si.displayTitle(), si.pinned ? "Pinned conversation" : "Conversation actions", visibleItems(
                 Sheets.Item.of(R.drawable.ic_edit, 0xff3f82d0, "Rename", "Change the title", () -> prompt("Rename conversation", si.displayTitle(), value -> network.submit(() -> {
                     HermesApi.Result r = api.renameSession(si.id, value); runOnUiThread(() -> { toast(r.text); if (si.id.equals(sessionId) && r.ok) { title = value; titleView.setText(value); } loadDrawerSessions(); });
                 }))),
@@ -1293,7 +1297,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
                         "This permanently removes the server-side session and transcript.", "Delete", true, () -> network.submit(() -> {
                             HermesApi.Result r = api.deleteSession(si.id);
                             runOnUiThread(() -> { toast(r.text); if (si.id.equals(sessionId) && r.ok) goHome(); else loadDrawerSessions(); });
-                        }))));
+                        })))));
     }
 
     private void prompt(String t, String value, java.util.function.Consumer<String> done) { Sheets.input(this, t, "Changes apply to the server-side conversation.", value, "Enter a title", done); }
@@ -1554,17 +1558,19 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
                 Sheets.Item.of(R.drawable.ic_archive, 0xff4d675f, "Archive", null, this::archiveCurrent),
                 Sheets.Item.of(R.drawable.ic_info, 0xff5d6673, "Info", null, this::showSessionInfo),
                 Sheets.Item.of(R.drawable.ic_settings, 0xff5d56a0, "Settings", null, () -> startActivity(new Intent(this, SettingsActivity.class)))};
-        Sheets.grid(this, title, tiles,
+        if (features().deletes) Sheets.grid(this, title, visibleItems(tiles),
                 Sheets.Item.danger(R.drawable.ic_delete, "Delete conversation", "Remove the session and its transcript", this::deleteSession));
+        else Sheets.grid(this, title, visibleItems(tiles));
     }
 
     private void showSessionInfo() {
-        Sheets.info(this, title, "Current Hermes conversation", new String[][]{{"Conversation", sessionId}, {"Model", n(model, "Default provider model")}, {"Messages loaded", String.valueOf(history.size())}, {"Server", store.endpoint()}});
+        Sheets.info(this, title, "Current " + store.serverType() + " conversation", new String[][]{{"Conversation", sessionId}, {"Model", n(model, "Default provider model")}, {"Messages loaded", String.valueOf(history.size())}, {"Server", store.endpoint()}});
     }
 
-    private String modelLine() { return (model == null || model.isEmpty() ? "Default model" : model) + "  ▾"; }
+    private String modelLine() { return (model == null || model.isEmpty() ? "Default model" : model) + (features().models ? "  ▾" : ""); }
 
     private void showModelPicker() {
+        if (!features().models) { toast("Model selection is unavailable for this server"); return; }
         final String sid = sessionId;
         toast("Loading models…");
         network.submit(() -> {
