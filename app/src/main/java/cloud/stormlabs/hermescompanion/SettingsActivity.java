@@ -383,7 +383,7 @@ public final class SettingsActivity extends Activity {
             if (store.notificationPermissionAsked() && !shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS))
                 openNotificationSettings();
             else {
-                store.notificationPermissionAsked();
+                store.markNotificationPermissionAsked();
                 requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, NOTIFY_REQ);
             }
             return;

@@ -867,7 +867,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
 
     private void askNotificationPermission() {
         if (Build.VERSION.SDK_INT < 33 || store.notificationPermissionAsked()) return;
-        store.notificationPermissionAsked();
+        store.markNotificationPermissionAsked();
         if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, NOTIFY_REQ);
     }
