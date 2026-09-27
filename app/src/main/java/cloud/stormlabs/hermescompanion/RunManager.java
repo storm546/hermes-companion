@@ -181,7 +181,7 @@ public final class RunManager {
                 break;
             case UPDATE_FINISHED: case UPDATE_ERROR:
                 Notifier.cancelApproval(app, run.sessionId);
-                if (!watched) Notifier.result(app, run);
+                if (!watched && !"Reply drafts".equals(run.sessionTitle)) Notifier.result(app, run);
                 break;
             default:
         }

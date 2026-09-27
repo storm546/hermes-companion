@@ -8,6 +8,9 @@ import android.util.Base64;
 
 import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.Set;
 import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
@@ -84,6 +87,14 @@ public final class SettingsStore {
     public void allowContacts(boolean v) { prefs.edit().putBoolean("allow_contacts", v).apply(); }
     public boolean allowClipboard() { return prefs.getBoolean("allow_clipboard", false); }
     public void allowClipboard(boolean v) { prefs.edit().putBoolean("allow_clipboard", v).apply(); }
+    public boolean replyDrafting() { return prefs.getBoolean("reply_drafting", false); }
+    public void replyDrafting(boolean v) { prefs.edit().putBoolean("reply_drafting", v).apply(); }
+    public Set<String> replyApps() { return new HashSet<>(prefs.getStringSet("reply_apps", Collections.emptySet())); }
+    public void replyApp(String name, boolean allowed) {
+        Set<String> apps = replyApps();
+        if (allowed) apps.add(name); else apps.remove(name);
+        prefs.edit().putStringSet("reply_apps", apps).apply();
+    }
     /** How many query → result rounds Hermes may chain on its own before waiting for the user. */
     public int agentRounds() { return prefs.getInt("agent_rounds", 3); }
     public void agentRounds(int v) { prefs.edit().putInt("agent_rounds", v).apply(); }

@@ -15,6 +15,7 @@ final class Notifier {
 
     static final String CH_RUNS = "runs", CH_RESULTS = "results", CH_APPROVALS = "approvals";
     static final String CH_EVENTS = "hermes-events", CH_ALERTS = "alerts";
+    static final String CH_DRAFTS = "reply-drafts";
     static final int ID_RUNNING = 4100;
     static final String KEY_REPLY = "reply_text";
 
@@ -33,11 +34,14 @@ final class Notifier {
         events.setDescription("Jobs, briefings and proposals pushed from the hub");
         NotificationChannel alerts = new NotificationChannel(CH_ALERTS, "Alerts", NotificationManager.IMPORTANCE_HIGH);
         alerts.setDescription("High-priority events pushed from the hub");
+        NotificationChannel drafts = new NotificationChannel(CH_DRAFTS, "Reply drafts", NotificationManager.IMPORTANCE_DEFAULT);
+        drafts.setDescription("Opt-in drafts for selected messaging apps");
         nm.createNotificationChannel(runs);
         nm.createNotificationChannel(results);
         nm.createNotificationChannel(approvals);
         nm.createNotificationChannel(events);
         nm.createNotificationChannel(alerts);
+        nm.createNotificationChannel(drafts);
     }
 
     private static NotificationManager nm(Context c) { return (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE); }
@@ -162,6 +166,38 @@ final class Notifier {
 
     static void cancelResult(Context c, String sessionId) { try { nm(c).cancel(resultId(sessionId)); } catch (Throwable ignored) {} }
     static void cancelApproval(Context c, String sessionId) { try { nm(c).cancel(approvalId(sessionId)); } catch (Throwable ignored) {} }
+
+    private static int draftId(String key) { return 16000 + (key.hashCode() & 0x7fff); }
+
+    private static PendingIntent draftAction(Context c, String action, String key) {
+        Intent i = new Intent(c, ReplyDraftReceiver.class).setAction(action).putExtra(ReplyDraftReceiver.KEY, key);
+        return PendingIntent.getBroadcast(c, (action + key).hashCode(), i,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    static void replyOffer(Context c, String key, String sender) {
+        Notification n = builder(c, CH_DRAFTS).setContentTitle("Draft reply with Hermes?")
+                .setContentText("Message from " + sender).setAutoCancel(true)
+                .addAction(new Notification.Action.Builder(null, "Draft", draftAction(c, ReplyDraftReceiver.DRAFT, key)).build())
+                .build();
+        post(c, draftId(key), n);
+    }
+
+    static void replyDraft(Context c, String key, String sender, String draft) {
+        Notification n = builder(c, CH_DRAFTS).setContentTitle("Reply to " + sender)
+                .setContentText(draft).setStyle(new Notification.BigTextStyle().bigText(draft))
+                .addAction(new Notification.Action.Builder(null, "Send", draftAction(c, ReplyDraftReceiver.SEND, key)).build())
+                .addAction(new Notification.Action.Builder(null, "Edit", draftAction(c, ReplyDraftReceiver.EDIT, key)).build())
+                .build();
+        post(c, draftId(key), n);
+    }
+
+    static void replyError(Context c, String key, String error) {
+        post(c, draftId(key), builder(c, CH_DRAFTS).setContentTitle("Could not draft reply")
+                .setContentText(error).setAutoCancel(true).build());
+    }
+
+    static void cancelReplyDraft(Context c, String key) { try { nm(c).cancel(draftId(key)); } catch (Throwable ignored) {} }
 
     static void post(Context c, int id, Notification n) {
         try {

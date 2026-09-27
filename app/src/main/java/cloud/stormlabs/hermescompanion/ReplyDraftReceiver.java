@@ -1,0 +1,99 @@
+package cloud.stormlabs.hermescompanion;
+
+import android.app.PendingIntent;
+import android.app.RemoteInput;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.os.Bundle;
+
+import java.util.concurrent.Executors;
+
+/** Handles the two explicit steps: ask Hermes for a draft, then send or edit it. */
+public final class ReplyDraftReceiver extends BroadcastReceiver {
+    static final String DRAFT = "cloud.stormlabs.hermescompanion.DRAFT_REPLY";
+    static final String SEND = "cloud.stormlabs.hermescompanion.SEND_DRAFT";
+    static final String EDIT = "cloud.stormlabs.hermescompanion.EDIT_DRAFT";
+    static final String KEY = "notification_key";
+
+    @Override public void onReceive(Context context, Intent intent) {
+        String key = intent.getStringExtra(KEY);
+        String action = intent.getAction();
+        if (key == null || action == null) return;
+        Context c = context.getApplicationContext();
+        ReplyListenerService.Source source = ReplyListenerService.SOURCES.get(key);
+        SettingsStore store = new SettingsStore(c);
+        if (source == null || !source.fresh() || !store.replyDrafting() || store.agentPaused()
+                || !store.replyApps().contains(source.app)) {
+            ReplyListenerService.SOURCES.remove(key);
+            Notifier.cancelReplyDraft(c, key);
+            return;
+        }
+        if (DRAFT.equals(action)) {
+            if (source.draft != null) return;
+            PendingResult pending = goAsync();
+            Executors.newSingleThreadExecutor().execute(() -> {
+                try {
+                    HermesApi api = new HermesApi(store.endpoint(), store.apiKey(), store.sessionId());
+                    String session = api.ensureSession("Reply drafts").id;
+                    String prompt = "Write ONE short reply in my voice to this message. Reply with ONLY the message text. Sender: "
+                            + source.sender + "\nMessage: " + source.message;
+                    RunManager runs = RunManager.get(c);
+                    RunManager.Observer observer = new RunManager.Observer() {
+                        @Override public void onRunUpdate(RunManager.LiveRun run, String kind) {
+                            if (!session.equals(run.sessionId) || (!RunManager.UPDATE_FINISHED.equals(kind) && !RunManager.UPDATE_ERROR.equals(kind))) return;
+                            runs.removeObserver(this);
+                            if (!source.fresh() || ReplyListenerService.SOURCES.get(key) != source) return;
+                            if (run.error != null || run.outcome == null || !run.outcome.completed()) {
+                                String error = run.error == null ? "Hermes could not finish the draft" : run.error;
+                                ActivityLog.log(c, "listener", "Draft failed · " + source.app, error, false, session);
+                                Notifier.replyError(c, key, error);
+                                return;
+                            }
+                            source.draft = Markdown.plain(run.finalText()).trim();
+                            if (source.draft.isEmpty()) {
+                                ActivityLog.log(c, "listener", "Draft failed · " + source.app, "Empty draft", false, session);
+                                Notifier.replyError(c, key, "Hermes returned an empty draft");
+                                return;
+                            }
+                            ActivityLog.log(c, "listener", "Drafted reply · " + source.app, source.draft, true, session);
+                            Notifier.replyDraft(c, key, source.sender, source.draft);
+                        }
+                    };
+                    runs.addObserver(observer);
+                    if (runs.start(api, session, "Reply drafts", prompt, null, prompt) == null) {
+                        runs.removeObserver(observer);
+                        Notifier.replyError(c, key, "Hermes is already drafting a reply");
+                    }
+                } catch (Exception e) {
+                    ActivityLog.log(c, "listener", "Draft failed · " + source.app, HermesApi.friendly(e), false, null);
+                    Notifier.replyError(c, key, HermesApi.friendly(e));
+                } finally { pending.finish(); }
+            });
+        } else if (SEND.equals(action) && source.draft != null) {
+            boolean ok = false;
+            try {
+                Intent fill = new Intent();
+                Bundle result = new Bundle(); result.putCharSequence(source.input.getResultKey(), source.draft);
+                RemoteInput.addResultsToIntent(new RemoteInput[]{source.input}, fill, result);
+                source.action.actionIntent.send(c, 0, fill);
+                ok = true;
+            } catch (PendingIntent.CanceledException ignored) { }
+            ActivityLog.log(c, "listener", ok ? "Sent reply · " + source.app : "Send failed · " + source.app, source.draft, ok, null);
+            ReplyListenerService.SOURCES.remove(key);
+            Notifier.cancelReplyDraft(c, key);
+        } else if (EDIT.equals(action) && source.draft != null) {
+            try {
+                Intent compose = new Intent(Intent.ACTION_SEND).setType("text/plain").setPackage(source.app)
+                        .putExtra(Intent.EXTRA_TEXT, source.draft).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                c.startActivity(compose);
+                ActivityLog.log(c, "listener", "Edit reply · " + source.app, source.draft, true, null);
+            } catch (Exception e) {
+                Intent fallback = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, source.draft)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                try { c.startActivity(Intent.createChooser(fallback, "Edit reply").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
+                catch (Exception ignored) { ActivityLog.log(c, "listener", "Edit failed · " + source.app, source.draft, false, null); }
+            }
+        }
+    }
+}

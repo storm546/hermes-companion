@@ -97,6 +97,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
     /** Text files ride inline as fenced blocks: the gateway rejects file parts on this endpoint. */
     private final List<String[]> pendingFiles = new ArrayList<>();
     private Uri pendingCameraUri;
+    private VoiceSheet.Mode requestedVoiceMode = VoiceSheet.Mode.CHAT;
     private String lastDraft;
     private List<HubApi.SearchResult> drawerMessages = new ArrayList<>();
     private String drawerSearchState = "";
@@ -404,7 +405,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
             TextView more = pill("Load earlier messages", Ui.BLUE);
             more.setOnClickListener(v -> loadEarlier(more));
         }
-        String lastDay = "", lastRole = "";
+        String lastDay = "", lastRole = "", previousUser = "";
         HermesApi.Message lastReply = null;
         for (HermesApi.Message m : history) if ("assistant".equals(m.role) && !m.content.trim().isEmpty()) lastReply = m;
         for (HermesApi.Message m : history) {
@@ -425,8 +426,9 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
                 lastRole = m.role;
                 StringBuilder report = "assistant".equals(m.role) ? reports.get(replyKey(sessionId, m.content)) : null;
                 if (report != null) messages.addView(actionChip(report.toString()), toolParams());
-                if (m == lastReply) messages.addView(replyActions(m), match(-2));
+                if (m == lastReply) messages.addView(replyActions(m, previousUser.startsWith("Rewrite this dictation")), match(-2));
             } else if (!m.toolCalls.isEmpty()) lastRole = "tool";
+            if ("user".equals(m.role)) previousUser = m.content;
             for (HermesApi.ToolCall t : m.toolCalls) messages.addView(toolCard(t), toolParams());
         }
         if (toBottom) scrollBottom();
@@ -469,14 +471,35 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
     private boolean groupedWithPrevious;
 
     /** Copy / read aloud / share / retry under Hermes' latest answer, without a long-press. */
-    private View replyActions(HermesApi.Message m) {
+    private View replyActions(HermesApi.Message m, boolean dictated) {
         LinearLayout row = new LinearLayout(this); row.setPadding(dp(6), 0, 0, dp(4));
         String clean = DeviceActions.parse(m.content).cleanText;
         row.addView(miniAction(R.drawable.ic_copy, "Copy", () -> copy(clean)));
         row.addView(miniAction(R.drawable.ic_speaker, "Read aloud", () -> speak(Markdown.speakable(m.content), false)));
         row.addView(miniAction(R.drawable.ic_share, "Share", () -> shareText(Markdown.plain(m.content))));
         row.addView(miniAction(R.drawable.ic_reply, "Reply", () -> beginReply(m)));
+        if (dictated) {
+            row.addView(replyTextAction("Text it", () -> composeDraft("sms", clean)));
+            row.addView(replyTextAction("Email it", () -> composeDraft("email", clean)));
+        }
         return row;
+    }
+
+    private View replyTextAction(String label, Runnable action) {
+        TextView button = Ui.text(this, label, 12, Ui.BLUE, true);
+        button.setGravity(Gravity.CENTER);
+        button.setBackground(Ui.ripple(this, Ui.SURFACE, 10));
+        button.setOnClickListener(v -> action.run());
+        button.setLayoutParams(new LinearLayout.LayoutParams(dp(70), dp(44)));
+        return button;
+    }
+
+    private void composeDraft(String type, String body) {
+        try {
+            JSONObject args = new JSONObject().put("body", Markdown.plain(body));
+            DeviceActionRunner.Outcome outcome = DeviceActionRunner.run(this, new DeviceActions.Action(type, args));
+            if (!outcome.ok) toast(outcome.message);
+        } catch (Exception e) { toast("No message app available"); }
     }
 
     /** An automatic phone-results message: a folded card, not a bubble the user typed. */
@@ -1294,6 +1317,9 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
                 Sheets.Item.of(R.drawable.ic_search, 0xff3f82d0, "Recall", null, () -> Sheets.input(this, "What do you want to remember?", "Search memory and past conversations", "", "A person, decision, or topic", q -> sendText("Search your memory and our past conversations (session search) and tell me: " + q + ". Cite which conversation it came from.", false))),
                 Sheets.Item.of(R.drawable.ic_copy, 0xff5d56a0, "Clipboard", null, this::pasteClipboard),
                 Sheets.Item.of(R.drawable.ic_voice, 0xff7658b6, "Talk", null, this::startVoice),
+                Sheets.Item.of(R.drawable.ic_voice, 0xff7658b6, "Dictate", null, () -> startVoice(VoiceSheet.Mode.DICTATE)),
+                Sheets.Item.of(R.drawable.ic_camera, 0xff916239, "Receipt", null, () -> { receiptPhoto = true; takePhoto(); }),
+                Sheets.Item.of(R.drawable.ic_home, 0xff318f88, "Shopping", null, () -> Sheets.input(this, "Add to shopping list", "What should Hermes add?", "", "Milk, bread…", items -> sendText("Add to my Home Assistant shopping list: " + items + ". Reply with the updated list.", false))),
                 Sheets.Item.of(R.drawable.ic_skills, 0xffb0793f, "Skills", null, () -> startActivity(new Intent(this, CatalogActivity.class).putExtra(CatalogActivity.EXTRA_SKILLS, true))),
                 Sheets.Item.of(R.drawable.ic_clock, 0xff916239, "Schedule", null, () -> startActivity(new Intent(this, JobsActivity.class).putExtra(JobsActivity.EXTRA_PROMPT, composer.getText().toString()))),
                 Sheets.Item.of(R.drawable.ic_new, 0xff4d675f, "New chat", null, () -> createSession("New conversation"))};
@@ -1311,6 +1337,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
                 Sheets.Item.of(R.drawable.ic_copy, 0xff7658b6, "Paste clipboard", "Attach what you copied", this::pasteClipboard));
     }
 
+    private boolean receiptPhoto;
     private void takePhoto() {
         try {
             android.content.ContentValues v = new android.content.ContentValues();
@@ -1318,7 +1345,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
             v.put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
             pendingCameraUri = getContentResolver().insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v);
             startActivityForResult(new Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE).putExtra(android.provider.MediaStore.EXTRA_OUTPUT, pendingCameraUri), CAMERA_REQ);
-        } catch (Throwable t) { toast("No camera app available"); }
+        } catch (Throwable t) { receiptPhoto = false; toast("No camera app available"); }
     }
     private void pickPhoto() {
         try { startActivityForResult(new Intent(Intent.ACTION_GET_CONTENT).setType("image/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true), GALLERY_REQ); }
@@ -1346,9 +1373,9 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
 
     private void handleAttachmentResult(int req, int res, Intent data) {
         if (req != CAMERA_REQ && req != GALLERY_REQ && req != FILE_REQ && req != DOCUMENT_REQ) return;
-        if (res != RESULT_OK) return;
+        if (res != RESULT_OK) { if (req == CAMERA_REQ) receiptPhoto = false; return; }
         try {
-            if (req == CAMERA_REQ) { if (pendingCameraUri != null) stageImage(pendingCameraUri); return; }
+            if (req == CAMERA_REQ) { if (pendingCameraUri != null) stageImage(pendingCameraUri, receiptPhoto); receiptPhoto = false; return; }
             List<Uri> uris = new ArrayList<>();
             if (data != null && data.getClipData() != null) for (int i = 0; i < data.getClipData().getItemCount(); i++) uris.add(data.getClipData().getItemAt(i).getUri());
             else if (data != null && data.getData() != null) uris.add(data.getData());
@@ -1363,7 +1390,8 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
     }
 
     /** Downscale first: a 12 MP photo would otherwise be a multi-megabyte request body. */
-    private void stageImage(final Uri uri) {
+    private void stageImage(final Uri uri) { stageImage(uri, false); }
+    private void stageImage(final Uri uri, boolean receipt) {
         if (pendingImages.size() >= MAX_IMAGES) { toast("Up to " + MAX_IMAGES + " images per message"); return; }
         network.submit(() -> {
             try {
@@ -1373,7 +1401,9 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
                 ByteArrayOutputStream out = new ByteArrayOutputStream();
                 bmp.compress(Bitmap.CompressFormat.JPEG, 82, out);
                 final String url = "data:image/jpeg;base64," + android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP);
-                runOnUiThread(() -> { if (pendingImages.size() < MAX_IMAGES) { pendingImages.add(url); refreshAttachBar(); } bmp.recycle(); });
+                runOnUiThread(() -> { if (pendingImages.size() < MAX_IMAGES) { pendingImages.add(url); refreshAttachBar();
+                    if (receipt) sendText("This is a receipt. Use the receipts skill: extract vendor, date, total, currency, category and append it to my expenses. Reply with one line confirming.", false);
+                } bmp.recycle(); });
             } catch (Throwable t) { runOnUiThread(() -> toast("Could not read that image")); }
         });
     }
@@ -1544,9 +1574,12 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
     // ── voice ───────────────────────────────────────────────────────────────────────────────────
 
     /** Self-hosted voice: record, transcribe on the user's Whisper server, send. */
-    private void startVoice() {
+    private void startVoice() { startVoice(VoiceSheet.Mode.CHAT); }
+    private void startVoice(VoiceSheet.Mode mode) {
+        requestedVoiceMode = mode;
         if (speaker != null) speaker.stop();
-        VoiceSheet.show(this, store, text -> {
+        VoiceSheet.show(this, store, mode, text -> {
+            if (mode == VoiceSheet.Mode.DICTATE) { sendText("Rewrite this dictation as a clean, well-punctuated message in my voice. Reply with ONLY the message text: " + text, false); return; }
             CompanionCommand c = CompanionCommand.parse(text);
             if (c != null) executeCommand(c); else sendText(text, true);
         });
@@ -1554,7 +1587,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
 
     @Override public void onRequestPermissionsResult(int request, String[] p, int[] g) {
         super.onRequestPermissionsResult(request, p, g);
-        if (request == MIC_REQ && g.length > 0 && g[0] == PackageManager.PERMISSION_GRANTED) startVoice();
+        if (request == MIC_REQ && g.length > 0 && g[0] == PackageManager.PERMISSION_GRANTED) startVoice(requestedVoiceMode);
     }
 
     private void openAssistantSettings() {

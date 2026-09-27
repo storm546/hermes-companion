@@ -31,11 +31,12 @@ import java.util.concurrent.Executors;
  * services are involved.
  */
 final class VoiceSheet {
+    enum Mode { CHAT, DICTATE }
     interface Callback { void onTranscript(String text); }
 
     private VoiceSheet() {}
 
-    static void show(Activity a, SettingsStore store, Callback cb) {
+    static void show(Activity a, SettingsStore store, Mode mode, Callback cb) {
         if (a.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             a.requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 92);
             return;
@@ -49,10 +50,10 @@ final class VoiceSheet {
         box.setBackground(Ui.round(a, Ui.BAR, 26));
         View handle = new View(a); handle.setBackground(Ui.round(a, Ui.FAINT, 99));
         box.addView(handle, new LinearLayout.LayoutParams(dp(a, 36), dp(a, 4)));
-        final TextView status = Ui.text(a, "Listening…", 18, Ui.TEXT, true);
+        final TextView status = Ui.text(a, mode == Mode.DICTATE ? "Dictate a message" : "Listening…", 18, Ui.TEXT, true);
         status.setGravity(Gravity.CENTER); status.setPadding(0, dp(a, 16), 0, dp(a, 2));
         box.addView(status, new LinearLayout.LayoutParams(-1, -2));
-        final TextView hint = Ui.text(a, "Speak naturally — I'll stop when you pause", 13, Ui.SUB, false);
+        final TextView hint = Ui.text(a, mode == Mode.DICTATE ? "Speak naturally — Hermes will polish your words" : "Speak naturally — I'll stop when you pause", 13, Ui.SUB, false);
         hint.setGravity(Gravity.CENTER);
         box.addView(hint, new LinearLayout.LayoutParams(-1, -2));
         final Orb orb = new Orb(a);
@@ -96,7 +97,7 @@ final class VoiceSheet {
             public void onDone(byte[] pcm, boolean heardSpeech) {
                 a.runOnUiThread(() -> {
                     if (!heardSpeech) { status.setText("I didn't catch that"); hint.setText("Tap Retry to try again"); orb.idle();
-                        done.setText("Retry"); done.setOnClickListener(v -> { d.dismiss(); show(a, store, cb); }); return; }
+                        done.setText("Retry"); done.setOnClickListener(v -> { d.dismiss(); show(a, store, mode, cb); }); return; }
                     status.setText("Transcribing…"); hint.setText("On your Whisper server"); orb.thinking();
                     done.setEnabled(false); done.setAlpha(.5f);
                     orb.performHapticFeedback(HapticFeedbackConstants.CONFIRM);

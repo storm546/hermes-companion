@@ -3,7 +3,9 @@ package cloud.stormlabs.hermescompanion;
 import android.Manifest;
 import android.app.Activity;
 import android.app.NotificationManager;
+import android.content.res.ColorStateList;
 import android.content.Intent;
+import android.content.ComponentName;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Bundle;
@@ -12,6 +14,7 @@ import android.text.format.DateUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.ImageButton;
+import android.widget.CheckBox;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -93,6 +96,29 @@ public final class PermissionCentreActivity extends Activity {
         permission(android, "Calendar", granted(Manifest.permission.READ_CALENDAR));
         permission(android, "Location", granted(Manifest.permission.ACCESS_COARSE_LOCATION)
                 || granted(Manifest.permission.ACCESS_FINE_LOCATION));
+
+        LinearLayout replies = section("REPLY DRAFTING");
+        toggle(replies, "Draft replies from notifications", listenerAccess() ? "Hermes asks before reading; only Send sends a reply" : "Requires notification access in Android settings",
+                store.replyDrafting(), on -> {
+                    store.replyDrafting(on);
+                    if (on && !listenerAccess()) startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
+                    render();
+                });
+        TextView appsHint = Ui.text(this, "Choose apps Hermes may read for reply drafts", 12, Ui.SUB, false);
+        appsHint.setPadding(dp(16), dp(12), dp(16), dp(4));
+        replies.addView(appsHint);
+        for (String[] app : ReplyListenerService.SUGGESTED_APPS) {
+            if (getPackageManager().getLaunchIntentForPackage(app[0]) == null) continue;
+            LinearLayout choice = row(app[1], app[0]);
+            CheckBox check = new CheckBox(this);
+            check.setButtonTintList(ColorStateList.valueOf(Ui.BLUE));
+            check.setContentDescription("Allow " + app[1] + " reply drafts");
+            check.setChecked(store.replyApps().contains(app[0]));
+            check.setOnCheckedChangeListener((button, on) -> store.replyApp(app[0], on));
+            choice.addView(check, new LinearLayout.LayoutParams(dp(48), dp(48)));
+            choice.setOnClickListener(v -> check.performClick());
+            replies.addView(choice, match(72));
+        }
 
         LinearLayout activity = section("ACTIVITY");
         LinearLayout actions = new LinearLayout(this);
@@ -191,6 +217,14 @@ public final class PermissionCentreActivity extends Activity {
     }
 
     private boolean granted(String permission) { return checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED; }
+
+    private boolean listenerAccess() {
+        String enabled = Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners");
+        if (enabled == null) return false;
+        ComponentName own = new ComponentName(this, ReplyListenerService.class);
+        for (String name : enabled.split(":")) if (own.equals(ComponentName.unflattenFromString(name))) return true;
+        return false;
+    }
 
     private void export() {
         StringBuilder text = new StringBuilder("Hermes Companion activity\n\n");
