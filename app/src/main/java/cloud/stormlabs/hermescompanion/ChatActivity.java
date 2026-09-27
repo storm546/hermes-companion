@@ -1150,9 +1150,9 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
     /** The composer's single "+" menu: attach and act in one tap, quick prompts below. */
     private void showPlusSheet() {
         Sheets.Item[] tiles = {
-                Sheets.Item.of(R.drawable.ic_attach, Ui.BLUE, "Camera", null, this::takePhoto),
-                Sheets.Item.of(R.drawable.ic_attach, 0xff318f88, "Photos", null, this::pickPhoto),
-                Sheets.Item.of(R.drawable.ic_share, 0xff916239, "File", null, this::pickFile),
+                Sheets.Item.of(R.drawable.ic_camera, Ui.BLUE, "Camera", null, this::takePhoto),
+                Sheets.Item.of(R.drawable.ic_image, 0xff318f88, "Photos", null, this::pickPhoto),
+                Sheets.Item.of(R.drawable.ic_file, 0xff916239, "File", null, this::pickFile),
                 Sheets.Item.of(R.drawable.ic_copy, 0xff5d56a0, "Clipboard", null, this::pasteClipboard),
                 Sheets.Item.of(R.drawable.ic_voice, 0xff7658b6, "Talk", null, this::startVoice),
                 Sheets.Item.of(R.drawable.ic_skills, 0xffb0793f, "Skills", null, () -> startActivity(new Intent(this, CatalogActivity.class).putExtra(CatalogActivity.EXTRA_SKILLS, true))),
@@ -1469,8 +1469,9 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         long t = (long) (ts * 1000), diff = System.currentTimeMillis() - t;
         if (diff < 60_000) return "now";
         if (diff < 3_600_000) return (diff / 60_000) + "m";
-        if (diff < 86_400_000) return (diff / 3_600_000) + "h";
-        if (diff < 2 * 86_400_000L) return "yesterday";
+        String d = day(ts);
+        if ("Today".equals(d)) return (diff / 3_600_000) + "h";
+        if ("Yesterday".equals(d)) return "yesterday";
         return new SimpleDateFormat("d MMM", Locale.getDefault()).format(new Date(t));
     }
     static String host(String endpoint) { try { return new java.net.URL(endpoint).getHost(); } catch (Exception e) { return endpoint; } }
