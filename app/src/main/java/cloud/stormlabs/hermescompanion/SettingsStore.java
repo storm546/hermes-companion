@@ -19,19 +19,31 @@ import javax.crypto.spec.GCMParameterSpec;
 public final class SettingsStore {
     private static final String PREFS = "hermes_companion";
     private static final String KEY_ALIAS = "hermes_companion_api_key";
+    /** Appended to the legacy pref name for any server type other than Hermes. */
+    private static final String CLAUDE_CODE_SUFFIX = ".claude_code";
     private final SharedPreferences prefs;
 
     public SettingsStore(Context context) { prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE); }
+
+    /**
+     * Per-server-type storage key. Hermes keeps the original, unsuffixed name so upgrades from
+     * before multi-backend support keep reading the same endpoint/api_key/session values.
+     */
+    static String keyFor(String baseKey, String serverType) {
+        return "Claude Code".equals(serverType) ? baseKey + CLAUDE_CODE_SUFFIX : baseKey;
+    }
+
     public String serverType() { return prefs.getString("server_type", "Hermes"); }
     public void serverType(String value) { prefs.edit().putString("server_type", value).apply(); }
-    public String endpoint() { return UrlUtils.normalize(prefs.getString("endpoint", "")); }
-    public void endpoint(String value) { prefs.edit().putString("endpoint", UrlUtils.normalize(value)).apply(); }
+    public String endpoint() { return UrlUtils.normalize(prefs.getString(keyFor("endpoint", serverType()), "")); }
+    public void endpoint(String value) { prefs.edit().putString(keyFor("endpoint", serverType()), UrlUtils.normalize(value)).apply(); }
     public String sessionId() {
-        String current = prefs.getString("session", "");
-        if (current == null || current.isEmpty()) { current = SessionIds.normalize(""); prefs.edit().putString("session", current).apply(); }
+        String key = keyFor("session", serverType());
+        String current = prefs.getString(key, "");
+        if (current == null || current.isEmpty()) { current = SessionIds.normalize(""); prefs.edit().putString(key, current).apply(); }
         return current;
     }
-    public void sessionId(String value) { prefs.edit().putString("session", SessionIds.normalize(value)).apply(); }
+    public void sessionId(String value) { prefs.edit().putString(keyFor("session", serverType()), SessionIds.normalize(value)).apply(); }
     public boolean speakReplies() { return prefs.getBoolean("speak", true); }
     public void speakReplies(boolean value) { prefs.edit().putBoolean("speak", value).apply(); }
     public boolean wakeEnabled() { return prefs.getBoolean("wake", false); }
@@ -151,10 +163,10 @@ public final class SettingsStore {
         return v;
     }
 
-    public String apiKey() { return unseal("api_key", KEY_ALIAS); }
+    public String apiKey() { return unseal(keyFor("api_key", serverType()), KEY_ALIAS); }
 
     public void apiKey(String value) {
-        try { prefs.edit().putString("api_key", seal(Keys.clean(value), KEY_ALIAS)).apply(); }
+        try { prefs.edit().putString(keyFor("api_key", serverType()), seal(Keys.clean(value), KEY_ALIAS)).apply(); }
         catch (Exception e) { throw new IllegalStateException("Could not protect API key", e); }
     }
 

@@ -88,10 +88,13 @@ public final class SettingsActivity extends Activity {
                 v -> startActivity(new Intent(this, PermissionCentreActivity.class)));
 
         LinearLayout connection = section("CONNECTION");
+        java.util.List<Sheets.Choice> serverTypeChoices = new java.util.ArrayList<>();
+        serverTypeChoices.add(new Sheets.Choice("Hermes", "Hermes", "Hermes".equals(store.serverType())));
+        serverTypeChoices.add(new Sheets.Choice("Claude Code", "Claude Code", "Claude Code".equals(store.serverType())));
         addRow(connection, R.drawable.ic_server, 0xff4d675f, "Server type", store.serverType(), true,
-                v -> Sheets.picker(this, "Server type", "Choose the agent server", java.util.Collections.singletonList(
-                        new Sheets.Choice("Hermes", "Hermes", true)), choice -> { store.serverType(choice.title); render(); }));
-        addRow(connection, R.drawable.ic_link, 0xff3f82d0, "Hermes server",
+                v -> Sheets.picker(this, "Server type", "Choose the agent server", serverTypeChoices,
+                        choice -> { store.serverType(choice.title); render(); }));
+        addRow(connection, R.drawable.ic_link, 0xff3f82d0, store.serverType() + " server",
                 host(store.endpoint()), true, v -> startActivity(new Intent(this, ConnectionActivity.class)));
         addRow(connection, R.drawable.ic_compose, 0xff318f88, "Essentials capture",
                 store.essentialsReady() ? host(store.essentialsBase()) : "Not configured", true,
