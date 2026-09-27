@@ -8,6 +8,7 @@ import android.service.quicksettings.TileService;
 
 public class AssistantTileService extends TileService {
     @Override public void onStartListening() { super.onStartListening(); if (getQsTile() != null) { getQsTile().setState(Tile.STATE_ACTIVE); getQsTile().setLabel("Ask Hermes"); getQsTile().updateTile(); } }
+    @android.annotation.SuppressLint("StartActivityAndCollapseDeprecated") // pre-34 path only
     @Override public void onClick() {
         super.onClick();
         Intent i = new Intent(this, MainActivity.class).putExtra(MainActivity.EXTRA_START_VOICE, true)

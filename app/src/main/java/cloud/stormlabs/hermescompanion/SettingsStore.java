@@ -31,32 +31,38 @@ public final class SettingsStore {
     public void speakReplies(boolean value) { prefs.edit().putBoolean("speak", value).apply(); }
     public boolean wakeEnabled() { return prefs.getBoolean("wake", false); }
     public void wakeEnabled(boolean value) { prefs.edit().putBoolean("wake", value).apply(); }
+    /* ---- assistant behaviour ---- */
+    public boolean deviceActions() { return prefs.getBoolean("device_actions", true); }
+    public void deviceActions(boolean v) { prefs.edit().putBoolean("device_actions", v).apply(); }
+    public boolean shareDeviceContext() { return prefs.getBoolean("device_context", true); }
+    public void shareDeviceContext(boolean v) { prefs.edit().putBoolean("device_context", v).apply(); }
+    public boolean shareLocation() { return prefs.getBoolean("share_location", false); }
+    public void shareLocation(boolean v) { prefs.edit().putBoolean("share_location", v).apply(); }
+    /** After a spoken reply finishes, listen again automatically: a hands-free back-and-forth. */
+    public boolean conversationMode() { return prefs.getBoolean("conversation_mode", true); }
+    public void conversationMode(boolean v) { prefs.edit().putBoolean("conversation_mode", v).apply(); }
+    public boolean showReasoning() { return prefs.getBoolean("show_reasoning", true); }
+    public void showReasoning(boolean v) { prefs.edit().putBoolean("show_reasoning", v).apply(); }
+    /** Assistant overlay: true keeps its own "Assistant" conversation, false continues the last chat. */
+    public boolean assistantOwnSession() { return prefs.getBoolean("assistant_own_session", true); }
+    public void assistantOwnSession(boolean v) { prefs.edit().putBoolean("assistant_own_session", v).apply(); }
+    public boolean useScreenContext() { return prefs.getBoolean("screen_context", true); }
+    public void useScreenContext(boolean v) { prefs.edit().putBoolean("screen_context", v).apply(); }
+    public float speechRate() { return prefs.getFloat("speech_rate", 1.0f); }
+    public void speechRate(float v) { prefs.edit().putFloat("speech_rate", v).apply(); }
+    /** Default landing lane: false opens the chat even when Essentials capture is configured. */
+    public boolean openCaptureFirst() { return prefs.getBoolean("capture_first", true); }
+    public void openCaptureFirst(boolean v) { prefs.edit().putBoolean("capture_first", v).apply(); }
+    public String draft(String sessionId) { return prefs.getString("draft:" + sessionId, ""); }
+    public void draft(String sessionId, String text) {
+        if (text == null || text.trim().isEmpty()) prefs.edit().remove("draft:" + sessionId).apply();
+        else prefs.edit().putString("draft:" + sessionId, text).apply();
+    }
+    public String assistantSessionId() { return prefs.getString("assistant_session", ""); }
+    public void assistantSessionId(String v) { prefs.edit().putString("assistant_session", v == null ? "" : v).apply(); }
+
     public String history() { return prefs.getString("history", "[]"); }
     public void history(String value) { prefs.edit().putString("history", value).apply(); }
-
-    /* ---- On-device assistant (voice overlay) preferences ---- */
-
-    /** true: voice prompts go to a dedicated "Assistant" session instead of the last-open chat session. */
-    public boolean assistantOwnSession() { return prefs.getBoolean("assistant_own_session", true); }
-    public void assistantOwnSession(boolean value) { prefs.edit().putBoolean("assistant_own_session", value).apply(); }
-    /** Cached id of that dedicated session, so it is only looked up/created once. */
-    public String assistantSessionId() { return prefs.getString("assistant_session_id", ""); }
-    public void assistantSessionId(String value) { prefs.edit().putString("assistant_session_id", value == null ? "" : value).apply(); }
-
-    /** true: pass on-screen text (and, when relevant, a screenshot) from the invoking app to Hermes. */
-    public boolean useScreenContext() { return prefs.getBoolean("use_screen_context", true); }
-    public void useScreenContext(boolean value) { prefs.edit().putBoolean("use_screen_context", value).apply(); }
-
-    /** true: after speaking the reply, automatically start listening again. */
-    public boolean conversationMode() { return prefs.getBoolean("conversation_mode", false); }
-    public void conversationMode(boolean value) { prefs.edit().putBoolean("conversation_mode", value).apply(); }
-
-    public float speechRate() { return prefs.getFloat("speech_rate", 1.0f); }
-    public void speechRate(float value) { prefs.edit().putFloat("speech_rate", value).apply(); }
-
-    /** true: let a finished run act on the device (open links/apps, copy text, dial) without asking each time. */
-    public boolean deviceActions() { return prefs.getBoolean("device_actions", true); }
-    public void deviceActions(boolean value) { prefs.edit().putBoolean("device_actions", value).apply(); }
 
     public String apiKey() { return unseal("api_key", KEY_ALIAS); }
 

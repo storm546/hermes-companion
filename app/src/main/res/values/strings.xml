@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shortcut_voice_short">Talk to Hermes</string>
+    <string name="shortcut_voice_long">Talk to Hermes</string>
+    <string name="shortcut_new_short">New conversation</string>
+    <string name="shortcut_new_long">New Hermes conversation</string>
+    <string name="shortcut_jobs_short">Scheduled jobs</string>
+    <string name="shortcut_jobs_long">Hermes scheduled jobs</string>
+</resources>

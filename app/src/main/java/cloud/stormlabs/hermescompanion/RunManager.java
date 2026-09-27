@@ -4,154 +4,190 @@ import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
 
-import org.json.JSONArray;
-import org.json.JSONObject;
-
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Process-wide owner of the one assistant run that may be in flight at a time, independent of
- * any particular Activity/Session's lifecycle. The voice overlay starts a run and may be torn
- * down before it finishes (the user backed out, the call ended); ChatActivity may be in the
- * foreground watching the same run. Both simply attach as {@link Observer}s.
+ * Owns every in-flight Hermes run for the whole process.
+ *
+ * The gateway interrupts a session run the moment its SSE client disconnects, so a stream that
+ * lives inside an Activity dies (and kills the run) as soon as the screen rotates, the user
+ * switches apps, or the assistant overlay closes. Streams live here instead, kept alive by
+ * {@link RunService} while any run is active, and screens attach as observers.
  */
 public final class RunManager {
+    /** Screens observe runs; every callback arrives on the main thread. */
+    public interface Observer { void onRunUpdate(LiveRun run, String kind); }
+
+    public static final String UPDATE_STARTED = "started", UPDATE_DELTA = "delta", UPDATE_REASONING = "reasoning",
+            UPDATE_TOOL = "tool", UPDATE_COMMENTARY = "commentary", UPDATE_APPROVAL = "approval",
+            UPDATE_FINISHED = "finished", UPDATE_ERROR = "error";
+
+    /** Everything a screen needs to redraw a run it did not start, or re-attach after rotation. */
+    public static final class LiveRun {
+        public final String sessionId, sessionTitle, userText;
+        public final long startedAt = System.currentTimeMillis();
+        public volatile String runId;
+        public final StringBuilder text = new StringBuilder(), reasoning = new StringBuilder();
+        public final List<HermesApi.ToolCall> tools = new ArrayList<>();
+        public final List<String> commentary = new ArrayList<>();
+        public volatile HermesApi.Approval approval;
+        public volatile HermesApi.RunOutcome outcome;
+        public volatile String error, lastToolLine = "";
+        /** Device actions found in the reply, executed once by whichever screen sees them first. */
+        public final List<DeviceActions.Action> pendingActions = new ArrayList<>();
+        public volatile boolean actionsHandled, spoken;
+        /** The prompt was spoken, so the reply should be read aloud. */
+        public volatile boolean voice;
+        final HermesApi.StreamHandle handle = new HermesApi.StreamHandle();
+        final HermesApi api;
+        LiveRun(HermesApi api, String sessionId, String sessionTitle, String userText) {
+            this.api = api; this.sessionId = sessionId; this.sessionTitle = sessionTitle == null ? "Hermes" : sessionTitle; this.userText = userText;
+        }
+        public boolean active() { return outcome == null && error == null; }
+        public String finalText() {
+            if (outcome != null && !outcome.finalText.isEmpty()) return outcome.finalText;
+            return text.toString();
+        }
+    }
+
     private static RunManager instance;
-    public static synchronized RunManager get(Context ctx) {
-        if (instance == null) instance = new RunManager(ctx.getApplicationContext());
+    public static synchronized RunManager get(Context c) {
+        if (instance == null) instance = new RunManager(c.getApplicationContext());
         return instance;
     }
 
-    public enum Outcome { RUNNING, DONE, ERROR, STOPPED }
-    public enum Kind { UPDATE_DELTA, TOOL, REASONING, APPROVAL, FINISHED, ERROR }
-
-    public interface Observer { void onRunUpdate(LiveRun run, Kind kind); }
-
-    /** Mutable, shared state for one run. All mutation happens on the main thread. */
-    public static final class LiveRun {
-        public final String sessionId, title;
-        public volatile String runId = "";
-        public final StringBuilder text = new StringBuilder();
-        public volatile String lastToolLine = "";
-        public volatile HermesApi.Approval approval;     // reserved: not emitted by the current gateway protocol
-        public volatile List<DeviceActions.Action> pendingActions = new ArrayList<>();
-        public volatile boolean actionsHandled;
-        public volatile boolean voice;                    // this prompt came from speech
-        public volatile boolean spoken;                    // the reply has already been read aloud (skip TTS elsewhere)
-        public volatile Outcome outcome = Outcome.RUNNING;
-        public volatile String error = "";
-        LiveRun(String sessionId, String title) { this.sessionId = sessionId; this.title = title == null ? "" : title; }
-        public String finalText() { return text.toString(); }
-    }
-
-    private final Context appCtx;
+    private final Context app;
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final ExecutorService network = Executors.newCachedThreadPool();
+    private final ExecutorService streams = Executors.newCachedThreadPool();
+    private final Map<String, LiveRun> bySession = new LinkedHashMap<>();
     private final List<Observer> observers = new CopyOnWriteArrayList<>();
-    private volatile LiveRun current;
+    /** The session a screen is currently showing; notifications are skipped for it. */
+    private volatile String visibleSession;
 
-    private RunManager(Context appCtx) { this.appCtx = appCtx; }
+    private RunManager(Context app) { this.app = app; }
 
-    public void addObserver(Observer o) { if (o != null) observers.add(o); }
+    public void addObserver(Observer o) { if (!observers.contains(o)) observers.add(o); }
     public void removeObserver(Observer o) { observers.remove(o); }
-    public LiveRun current() { return current; }
+    public void setVisibleSession(String sessionId) { visibleSession = sessionId; if (sessionId != null) Notifier.cancelResult(app, sessionId); }
+    public String visibleSession() { return visibleSession; }
 
-    /**
-     * Starts a new run and returns the {@link LiveRun} immediately; the caller may attach to it as
-     * an observer to watch progress. systemMessage (device/screen context) is folded into the
-     * outgoing payload since the gateway's /chat/stream endpoint takes a single input, not a
-     * separate system role.
-     */
+    public synchronized LiveRun run(String sessionId) { return sessionId == null ? null : bySession.get(sessionId); }
+    public synchronized LiveRun active(String sessionId) { LiveRun r = run(sessionId); return r != null && r.active() ? r : null; }
+    public synchronized List<LiveRun> activeRuns() {
+        List<LiveRun> out = new ArrayList<>();
+        for (LiveRun r : bySession.values()) if (r.active()) out.add(r);
+        return out;
+    }
+    public synchronized void forget(String sessionId) { LiveRun r = bySession.get(sessionId); if (r != null && !r.active()) bySession.remove(sessionId); }
+
+    /** Start a turn in {@code sessionId}. Returns null if that session already has a live run. */
     public LiveRun start(HermesApi api, String sessionId, String title, Object payload, String systemMessage, String userText) {
-        final LiveRun run = new LiveRun(sessionId, title);
-        current = run;
-        final Object sendPayload = withSystemMessage(payload, systemMessage);
-        network.submit(() -> api.streamChat(sessionId, sendPayload, new HermesApi.StreamListener() {
-            @Override public void onRunStarted(String runId) {
-                main.post(() -> { if (current != run) return; run.runId = runId == null ? "" : runId; notifyObservers(run, Kind.UPDATE_DELTA); });
+        final LiveRun run;
+        synchronized (this) {
+            LiveRun existing = bySession.get(sessionId);
+            if (existing != null && existing.active()) return null;
+            run = new LiveRun(api, sessionId, title, userText);
+            bySession.put(sessionId, run);
+        }
+        RunService.ensureRunning(app);
+        streams.submit(() -> api.streamChat(sessionId, payload, systemMessage, run.handle, new HermesApi.StreamListener() {
+            public void onRunStarted(String runId) { run.runId = runId; post(run, UPDATE_STARTED); }
+            public void onDelta(String delta) { synchronized (run) { run.text.append(delta); } post(run, UPDATE_DELTA); }
+            public void onTool(String state, String name, String preview) { onToolEvent(state, name, preview, ""); }
+            @Override public void onToolEvent(String state, String name, String preview, String argsJson) {
+                synchronized (run) {
+                    if ("started".equals(state)) {
+                        HermesApi.ToolCall call = HermesApi.ToolCall.live(name, argsJson == null || argsJson.isEmpty() ? "{}" : argsJson);
+                        if (argsJson == null || argsJson.isEmpty()) call.result = "";
+                        run.tools.add(call);
+                    } else {
+                        for (int i = run.tools.size() - 1; i >= 0; i--) {
+                            HermesApi.ToolCall t = run.tools.get(i);
+                            if (t.name.equals(name) && "running".equals(t.status)) {
+                                t.status = "failed".equals(state) ? "failed" : "completed";
+                                if (preview != null && !preview.isEmpty()) t.result = preview;
+                                break;
+                            }
+                        }
+                    }
+                    run.lastToolLine = Tools.label(name) + (preview == null || preview.isEmpty() ? "" : " · " + preview);
+                }
+                post(run, UPDATE_TOOL);
             }
-            @Override public void onDelta(String delta) {
-                main.post(() -> { if (current != run) return; run.text.append(delta == null ? "" : delta); notifyObservers(run, Kind.UPDATE_DELTA); });
+            @Override public void onReasoning(String delta) { synchronized (run) { run.reasoning.append(delta); } post(run, UPDATE_REASONING); }
+            @Override public void onCommentary(String text) { synchronized (run) { run.commentary.add(text); } post(run, UPDATE_COMMENTARY); }
+            @Override public void onApproval(HermesApi.Approval approval) { run.approval = approval; post(run, UPDATE_APPROVAL); }
+            @Override public void onRunFinished(HermesApi.RunOutcome outcome) {
+                DeviceActions.Parsed parsed = DeviceActions.parse(outcome.finalText);
+                outcome.finalText = parsed.cleanText;
+                synchronized (run) { run.pendingActions.addAll(parsed.actions); }
+                run.approval = null;
+                run.outcome = outcome;
             }
-            @Override public void onTool(String state, String name, String preview) {
-                main.post(() -> {
-                    if (current != run) return;
-                    run.lastToolLine = ("started".equals(state) ? "Using " : "completed".equals(state) ? "Used " : "")
-                            + friendlyToolName(name) + (preview == null || preview.isEmpty() ? "" : " · " + preview);
-                    DeviceActions.Action action = DeviceActions.parse(name, preview);
-                    if (action != null) run.pendingActions.add(action);
-                    notifyObservers(run, Kind.TOOL);
-                });
+            public void onComplete(String finalText) {
+                if (run.outcome == null) { HermesApi.RunOutcome o = new HermesApi.RunOutcome(); o.finalText = finalText; onRunFinished(o); }
+                post(run, UPDATE_FINISHED);
             }
-            @Override public void onComplete(String finalText) {
-                main.post(() -> {
-                    if (current != run) return;
-                    if (finalText != null && !finalText.isEmpty()) { run.text.setLength(0); run.text.append(finalText); }
-                    run.outcome = Outcome.DONE;
-                    notifyObservers(run, Kind.FINISHED);
-                });
-            }
-            @Override public void onError(String error) {
-                main.post(() -> {
-                    if (current != run) return;
-                    run.outcome = Outcome.ERROR; run.error = error == null ? "Run failed" : error;
-                    notifyObservers(run, Kind.ERROR);
-                });
-            }
+            public void onError(String error) { run.error = error == null ? "Run failed" : error; run.approval = null; post(run, UPDATE_ERROR); }
         }));
         return run;
     }
 
     public void stop(LiveRun run) {
-        if (run == null || run.runId.isEmpty()) return;
-        network.submit(() -> api(run).stopRun(run.runId));
-        run.outcome = Outcome.STOPPED;
-    }
-
-    public void approve(LiveRun run, String choice, java.util.function.Consumer<HermesApi.Result> cb) {
-        if (run == null || run.runId.isEmpty()) return;
-        network.submit(() -> {
-            HermesApi.Result r = api(run).approveRun(run.runId, choice);
-            if (cb != null) main.post(() -> cb.accept(r));
+        if (run == null) return;
+        String id = run.runId;
+        streams.submit(() -> {
+            HermesApi.Result r = id == null ? HermesApi.Result.error("not started") : run.api.stopRun(id);
+            // A run that never got an id (or a server that refused) is ended by dropping the socket.
+            if (!r.ok) run.handle.cancel();
         });
     }
 
-    /** approve()/stop() need an HermesApi but only carry a run; callers pass their own api into start(), so build a fresh one from settings for these follow-ups. */
-    private HermesApi api(LiveRun run) {
-        SettingsStore store = new SettingsStore(appCtx);
-        return new HermesApi(store.endpoint(), store.apiKey(), store.sessionId());
+    public void steer(LiveRun run, String text, java.util.function.Consumer<HermesApi.Result> done) {
+        streams.submit(() -> {
+            HermesApi.Result r = run.runId == null ? HermesApi.Result.error("The run is still starting") : run.api.steerRun(run.runId, text);
+            main.post(() -> { if (done != null) done.accept(r); });
+        });
     }
 
-    private void notifyObservers(LiveRun run, Kind kind) { for (Observer o : observers) o.onRunUpdate(run, kind); }
-
-    private static String friendlyToolName(String name) {
-        if (name == null || name.isEmpty()) return "a tool";
-        String x = name.replace('_', ' ');
-        return Character.toUpperCase(x.charAt(0)) + x.substring(1);
+    public void approve(LiveRun run, String choice, java.util.function.Consumer<HermesApi.Result> done) {
+        HermesApi.Approval a = run.approval;
+        String runId = a != null && !a.runId.isEmpty() ? a.runId : run.runId;
+        streams.submit(() -> {
+            HermesApi.Result r = runId == null ? HermesApi.Result.error("No run to approve") : run.api.approveRun(runId, choice, a == null ? null : a.requestId);
+            if (r.ok) run.approval = null;
+            main.post(() -> {
+                Notifier.cancelApproval(app, run.sessionId);
+                if (done != null) done.accept(r);
+                notifyObservers(run, UPDATE_TOOL);
+            });
+        });
     }
 
-    private static Object withSystemMessage(Object payload, String systemMessage) {
-        if (systemMessage == null || systemMessage.trim().isEmpty()) return payload;
-        String preamble = "[Context]\n" + systemMessage.trim() + "\n\n[User]\n";
-        try {
-            if (payload instanceof JSONArray) {
-                JSONArray parts = (JSONArray) payload;
-                JSONArray out = new JSONArray();
-                boolean prefixed = false;
-                for (int i = 0; i < parts.length(); i++) {
-                    JSONObject part = parts.optJSONObject(i);
-                    if (!prefixed && part != null && "text".equals(part.optString("type"))) {
-                        out.put(new JSONObject(part.toString()).put("text", preamble + part.optString("text", "")));
-                        prefixed = true;
-                    } else out.put(part);
-                }
-                return out;
-            }
-            return preamble + String.valueOf(payload);
-        } catch (Exception e) { return payload; }
+    private void post(LiveRun run, String kind) { main.post(() -> dispatch(run, kind)); }
+
+    private void dispatch(LiveRun run, String kind) {
+        notifyObservers(run, kind);
+        boolean watched = run.sessionId.equals(visibleSession) && !observers.isEmpty();
+        switch (kind) {
+            case UPDATE_APPROVAL:
+                if (!watched && run.approval != null) Notifier.approval(app, run);
+                break;
+            case UPDATE_FINISHED: case UPDATE_ERROR:
+                Notifier.cancelApproval(app, run.sessionId);
+                if (!watched) Notifier.result(app, run);
+                break;
+            default:
+        }
+        // Deltas arrive per token; the ongoing notification only needs status changes.
+        if (!UPDATE_DELTA.equals(kind) && !UPDATE_REASONING.equals(kind)) RunService.refresh(app);
     }
+
+    private void notifyObservers(LiveRun run, String kind) { for (Observer o : observers) try { o.onRunUpdate(run, kind); } catch (Throwable ignored) {} }
 }

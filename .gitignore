@@ -11,3 +11,6 @@ build/
 *.keystore
 .env
 .env.*
+
+# Local agent worktrees
+.claude/
