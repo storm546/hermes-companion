@@ -152,6 +152,8 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         runs.addObserver(this);
         runs.setVisibleSession(sessionId);
         attachLiveRun();
+        PushPoller.schedule(this);
+        PushPoller.pollOnce(this);
     }
 
     @Override protected void onPause() {

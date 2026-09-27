@@ -89,6 +89,29 @@ public final class SettingsStore {
     public String history() { return prefs.getString("history", "[]"); }
     public void history(String value) { prefs.edit().putString("history", value).apply(); }
 
+    /* ---- hermes-hub (push + ops) ---- */
+    /** Hub base URL; empty means "derive from endpoint() on port 8790". */
+    public String hubUrl() {
+        String v = prefs.getString("hub_url", "");
+        return v == null || v.trim().isEmpty() ? HubApi.defaultFor(endpoint()) : UrlUtils.normalize(v);
+    }
+    public void hubUrl(String v) { prefs.edit().putString("hub_url", UrlUtils.normalize(v)).apply(); }
+    public long lastEventId() { return prefs.getLong("last_event_id", 0); }
+    public void lastEventId(long v) { prefs.edit().putLong("last_event_id", v).apply(); }
+    /** The UnifiedPush endpoint URL last registered with the hub, or "" when not registered. */
+    public String pushEndpoint() { return prefs.getString("push_endpoint", ""); }
+    public void pushEndpoint(String v) { prefs.edit().putString("push_endpoint", v == null ? "" : v).apply(); }
+    /** The distributor package this device registered with (e.g. io.heckel.ntfy), or "" when polling only. */
+    public String pushDistributor() { return prefs.getString("push_distributor", ""); }
+    public void pushDistributor(String v) { prefs.edit().putString("push_distributor", v == null ? "" : v).apply(); }
+    public boolean pushEnabled() { return !pushEndpoint().isEmpty() && !pushDistributor().isEmpty(); }
+    /** Random per-install UnifiedPush registration token, created once. */
+    public String pushToken() {
+        String v = prefs.getString("push_token", "");
+        if (v == null || v.isEmpty()) { v = java.util.UUID.randomUUID().toString(); prefs.edit().putString("push_token", v).apply(); }
+        return v;
+    }
+
     public String apiKey() { return unseal("api_key", KEY_ALIAS); }
 
     public void apiKey(String value) {

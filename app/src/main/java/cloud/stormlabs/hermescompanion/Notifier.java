@@ -14,6 +14,7 @@ final class Notifier {
     private Notifier() {}
 
     static final String CH_RUNS = "runs", CH_RESULTS = "results", CH_APPROVALS = "approvals";
+    static final String CH_EVENTS = "hermes-events", CH_ALERTS = "alerts";
     static final int ID_RUNNING = 4100;
     static final String KEY_REPLY = "reply_text";
 
@@ -28,9 +29,15 @@ final class Notifier {
         results.setDescription("Hermes finished a reply while you were away");
         NotificationChannel approvals = new NotificationChannel(CH_APPROVALS, "Approvals", NotificationManager.IMPORTANCE_HIGH);
         approvals.setDescription("Hermes needs your permission to run a command");
+        NotificationChannel events = new NotificationChannel(CH_EVENTS, "Hub events", NotificationManager.IMPORTANCE_DEFAULT);
+        events.setDescription("Jobs, briefings and proposals pushed from the hub");
+        NotificationChannel alerts = new NotificationChannel(CH_ALERTS, "Alerts", NotificationManager.IMPORTANCE_HIGH);
+        alerts.setDescription("High-priority events pushed from the hub");
         nm.createNotificationChannel(runs);
         nm.createNotificationChannel(results);
         nm.createNotificationChannel(approvals);
+        nm.createNotificationChannel(events);
+        nm.createNotificationChannel(alerts);
     }
 
     private static NotificationManager nm(Context c) { return (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE); }
@@ -106,6 +113,38 @@ final class Notifier {
         b.addAction(new Notification.Action.Builder(null, "Reply", action(c, RunActionReceiver.ACTION_REPLY, run.sessionId, run.sessionTitle, true))
                 .addRemoteInput(input).build());
         post(c, resultId(run.sessionId), b.build());
+    }
+
+    private static int eventId(long id) { return 6000 + (int) (id & 0xfff); }
+
+    /** A hermes-hub event pushed or polled in: alerts, jobs, briefings, proposals. */
+    static void event(Context c, HubApi.Event e) {
+        boolean urgent = "5".equals(e.priority) || "high".equalsIgnoreCase(e.priority);
+        String title = e.title.isEmpty() ? "Hermes" : e.title;
+        Notification.Builder b = builder(c, urgent ? CH_ALERTS : CH_EVENTS)
+                .setContentTitle(title)
+                .setContentText(e.body)
+                .setStyle(new Notification.BigTextStyle().bigText(e.body))
+                .setAutoCancel(true)
+                .setCategory(Notification.CATEGORY_MESSAGE)
+                .setContentIntent(eventTarget(c, e, title));
+        if (!e.sessionId.isEmpty()) {
+            RemoteInput input = new RemoteInput.Builder(KEY_REPLY).setLabel("Reply to Hermes").build();
+            b.addAction(new Notification.Action.Builder(null, "Reply", action(c, RunActionReceiver.ACTION_REPLY, e.sessionId, title, true))
+                    .addRemoteInput(input).build());
+        }
+        post(c, eventId(e.id), b.build());
+    }
+
+    /** Where tapping the event notification lands: its session, its job, a linked URL, or just the app. */
+    private static PendingIntent eventTarget(Context c, HubApi.Event e, String title) {
+        if (!e.sessionId.isEmpty()) return openChat(c, e.sessionId, title);
+        Intent i;
+        if (!e.jobId.isEmpty()) i = new Intent(c, JobsActivity.class).putExtra(JobsActivity.EXTRA_JOB_ID, e.jobId);
+        else if (!e.url.isEmpty()) i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(e.url));
+        else i = new Intent(c, MainActivity.class);
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        return PendingIntent.getActivity(c, (int) e.id, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
     static void cancelResult(Context c, String sessionId) { try { nm(c).cancel(resultId(sessionId)); } catch (Throwable ignored) {} }
