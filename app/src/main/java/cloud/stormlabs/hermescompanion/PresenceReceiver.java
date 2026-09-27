@@ -1,0 +1,90 @@
+package cloud.stormlabs.hermescompanion;
+
+import android.Manifest;
+import android.app.PendingIntent;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.location.LocationManager;
+import android.net.Uri;
+import android.os.Build;
+
+import java.util.List;
+
+/** Framework proximity alerts survive process death; boot requires registration again. */
+public final class PresenceReceiver extends BroadcastReceiver {
+    private static final String ACTION = "cloud.stormlabs.hermescompanion.PRESENCE";
+
+    static void sync(Context context) {
+        for (HomeData.Place p : new SettingsStore(context).places()) register(context, p);
+    }
+
+    static void register(Context context, HomeData.Place p) {
+        LocationManager lm = (LocationManager) context.getSystemService(Context.LOCATION_SERVICE);
+        if (lm == null) return;
+        boolean fine = context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+        boolean background = Build.VERSION.SDK_INT < 29 || context.checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION) == PackageManager.PERMISSION_GRANTED;
+        PendingIntent pi = intent(context, p.id);
+        try { lm.removeProximityAlert(pi); } catch (SecurityException ignored) { }
+        if (p.enabled && fine && background) {
+            try { lm.addProximityAlert(p.latitude, p.longitude, p.radius, -1, pi); }
+            catch (SecurityException ignored) { }
+        }
+    }
+
+    static void remove(Context context, String id) {
+        LocationManager lm = (LocationManager) context.getSystemService(Context.LOCATION_SERVICE);
+        if (lm != null) try { lm.removeProximityAlert(intent(context, id)); } catch (SecurityException ignored) { }
+    }
+
+    private static PendingIntent intent(Context c, String id) {
+        Intent i = new Intent(c, PresenceReceiver.class).setAction(ACTION).setData(Uri.parse("hermes-presence:" + id));
+        return PendingIntent.getBroadcast(c, 0, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE);
+    }
+
+    @Override public void onReceive(Context context, Intent intent) {
+        if (Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction())) { sync(context); return; }
+        if (!ACTION.equals(intent.getAction()) || intent.getData() == null) return;
+        String id = intent.getData().getSchemeSpecificPart();
+        boolean entering = intent.getBooleanExtra(LocationManager.KEY_PROXIMITY_ENTERING, false);
+        HomeData.Place place = null;
+        List<HomeData.Place> places = new SettingsStore(context).places();
+        for (HomeData.Place p : places) if (p.id.equals(id) && p.enabled) { place = p; break; }
+        if (place == null) return;
+        String phrase = entering ? place.arrive : place.leave;
+        if (phrase.trim().isEmpty()) return;
+        String title = place.name + (entering ? " · arrived" : " · left");
+        Context app = context.getApplicationContext();
+        PendingResult pending = goAsync();
+        HomeData.Place target = place;
+        new Thread(() -> {
+            try {
+                SettingsStore store = new SettingsStore(app);
+                HermesApi api = new HermesApi(store.endpoint(), store.apiKey(), store.sessionId());
+                String sid = api.ensureSession("Home").id; store.homeSessionId(sid);
+                RunManager manager = RunManager.get(app);
+                RunManager.LiveRun run = manager.start(api, sid, "Home", phrase, DeviceContext.systemMessage(app, store), phrase, true);
+                if (run == null) {
+                    ActivityLog.log(app, "presence", title, "Home session busy", false, sid);
+                    Notifier.presence(app, title, "Home session busy", sid);
+                    return;
+                }
+                String session = sid;
+                RunManager.Observer observer = new RunManager.Observer() {
+                    @Override public void onRunUpdate(RunManager.LiveRun updated, String kind) {
+                        if (updated != run || (!RunManager.UPDATE_FINISHED.equals(kind) && !RunManager.UPDATE_ERROR.equals(kind))) return;
+                        manager.removeObserver(this);
+                        boolean ok = updated.error == null && updated.outcome != null && updated.outcome.completed();
+                        String reply = updated.error == null ? updated.finalText() : updated.error;
+                        ActivityLog.log(app, "presence", title, reply, ok, session);
+                        Notifier.presence(app, title, reply.isEmpty() ? "Done" : reply, session);
+                    }
+                };
+                manager.addObserver(observer);
+                if (!run.active()) observer.onRunUpdate(run, run.error == null ? RunManager.UPDATE_FINISHED : RunManager.UPDATE_ERROR);
+            } catch (Exception e) { ActivityLog.log(app, "presence", title, HermesApi.friendly(e), false, null); }
+            finally { pending.finish(); }
+        }, "presence-run").start();
+    }
+}

@@ -97,6 +97,12 @@ public final class SettingsActivity extends Activity {
                 "Side key, corner gesture and lock screen", true, v -> openAssistant());
         addRow(connection, R.drawable.ic_pulse, 0xff4d675f, "Server status",
                 "Capabilities, health and usage", true, v -> startActivity(new Intent(this, StatusActivity.class)));
+        addRow(connection, R.drawable.ic_pulse, 0xff916239, "Daily token budget",
+                store.dailyTokenBudget() == 0 ? "Off" : store.dailyTokenBudget() + " tokens · warning in Status", false,
+                v -> Sheets.input(this, "Daily token budget", "0 turns off the local Status warning", String.valueOf(store.dailyTokenBudget()), "Tokens", value -> {
+                    try { store.dailyTokenBudget(Integer.parseInt(value)); render(); }
+                    catch (NumberFormatException e) { Toast.makeText(this, "Enter a whole number", Toast.LENGTH_SHORT).show(); }
+                }));
         addRow(connection, R.drawable.ic_clock, 0xff916239, "Scheduled jobs",
                 "Cron-scheduled runs on your server", false, v -> startActivity(new Intent(this, JobsActivity.class)));
 

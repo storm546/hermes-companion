@@ -108,7 +108,7 @@ public final class StatusActivity extends Activity {
         overviewCard();
         if (health != null) {
             JSONObject metrics = health.optJSONObject("metrics_today");
-            if (metrics != null && HermesApi.keys(metrics).size() > 0) genericCard("METRICS TODAY", metrics);
+            if (metrics != null) usageCard(metrics);
             JSONObject platforms = health.optJSONObject("platforms");
             if (platforms != null && HermesApi.keys(platforms).size() > 0) platformsCard(platforms);
         }
@@ -148,16 +148,41 @@ public final class StatusActivity extends Activity {
         body.addView(card, match(-2));
     }
 
-    // ---------------------------------------------------------------- generic key/value card (metrics)
-
-    private void genericCard(String title, JSONObject o) {
-        LinearLayout card = section(title);
-        for (String key : HermesApi.keys(o)) {
-            Object v = o.opt(key);
-            if (v instanceof JSONObject) continue; // nested objects are summarized elsewhere, not dumped here
-            kv(card, TimeFmt.humanizeKey(key), String.valueOf(v));
+    private void usageCard(JSONObject metrics) {
+        double tokens = number(metrics, "tokens", "total_tokens", "tokens_total");
+        double requests = number(metrics, "requests", "total_requests", "request_count");
+        double latency = number(metrics, "latency_p95_ms", "latency_p95", "p95_latency_ms");
+        int budget = store.dailyTokenBudget();
+        if (budget > 0 && tokens > budget) {
+            TextView banner = Ui.text(this, String.format(Locale.US, "Daily token budget exceeded · %,.0f / %,d tokens", tokens, budget), 14, Ui.RED, true);
+            banner.setPadding(dp(16), dp(14), dp(16), dp(14));
+            banner.setBackground(Ui.stroke(this, 0xff2b2023, Ui.RED, 14));
+            LinearLayout.LayoutParams bp = match(-2); bp.topMargin = dp(12); body.addView(banner, bp);
         }
+        LinearLayout card = section("USAGE TODAY");
+        usageBar(card, "Tokens", String.format(Locale.US, "%,.0f", tokens), tokens, budget > 0 ? budget : 100_000);
+        usageBar(card, "Requests", String.format(Locale.US, "%,.0f", requests), requests, 100);
+        usageBar(card, "Latency p95", String.format(Locale.US, "%,.0f ms", latency), latency, 5_000);
         body.addView(card, match(-2));
+    }
+
+    private static double number(JSONObject metrics, String... keys) {
+        for (String key : keys) if (metrics.has(key)) return metrics.optDouble(key, 0);
+        return 0;
+    }
+
+    private void usageBar(LinearLayout card, String label, String value, double current, double scale) {
+        LinearLayout row = new LinearLayout(this); row.setOrientation(LinearLayout.VERTICAL);
+        row.setPadding(dp(14), dp(10), dp(14), dp(8));
+        LinearLayout line = new LinearLayout(this);
+        line.addView(Ui.text(this, label, 13, Ui.SUB, false), new LinearLayout.LayoutParams(0, -2, 1));
+        line.addView(Ui.text(this, value, 14, Ui.TEXT, true)); row.addView(line);
+        android.widget.ProgressBar bar = new android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        bar.setMax(1000); bar.setProgress((int) Math.min(1000, Math.max(0, current / scale * 1000)));
+        bar.setProgressTintList(ColorStateList.valueOf(label.equals("Tokens") && store.dailyTokenBudget() > 0 && current > store.dailyTokenBudget() ? Ui.RED : Ui.BLUE));
+        bar.setProgressBackgroundTintList(ColorStateList.valueOf(Ui.RAISED));
+        LinearLayout.LayoutParams p = match(5); p.topMargin = dp(8); row.addView(bar, p);
+        card.addView(row, match(-2));
     }
 
     // ---------------------------------------------------------------- platforms

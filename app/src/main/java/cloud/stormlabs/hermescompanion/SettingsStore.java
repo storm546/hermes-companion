@@ -102,6 +102,26 @@ public final class SettingsStore {
     public String history() { return prefs.getString("history", "[]"); }
     public void history(String value) { prefs.edit().putString("history", value).apply(); }
 
+    public java.util.List<HomeData.Tile> homeTiles() {
+        if (!prefs.contains("home_tiles")) {
+            java.util.List<HomeData.Tile> defaults = new java.util.ArrayList<>();
+            defaults.add(new HomeData.Tile("Lights off", "Turn off all the lights"));
+            defaults.add(new HomeData.Tile("Good night", "Run my good night routine in Home Assistant: lights off, check doors/windows, tell me anything left open"));
+            defaults.add(new HomeData.Tile("Leaving home", "I'm leaving home"));
+            defaults.add(new HomeData.Tile("I'm home", "I'm home"));
+            defaults.add(new HomeData.Tile("Shopping list", "Read my Home Assistant shopping list"));
+            return defaults;
+        }
+        return HomeData.tiles(prefs.getString("home_tiles", "[]"));
+    }
+    public void homeTiles(java.util.List<HomeData.Tile> tiles) { prefs.edit().putString("home_tiles", HomeData.tilesJson(tiles)).apply(); }
+    public java.util.List<HomeData.Place> places() { return HomeData.places(prefs.getString("places", "[]")); }
+    public void places(java.util.List<HomeData.Place> places) { prefs.edit().putString("places", HomeData.placesJson(places)).apply(); }
+    public int dailyTokenBudget() { return prefs.getInt("daily_token_budget", 0); }
+    public void dailyTokenBudget(int tokens) { prefs.edit().putInt("daily_token_budget", Math.max(0, tokens)).apply(); }
+    public String homeSessionId() { return prefs.getString("home_session", ""); }
+    public void homeSessionId(String id) { prefs.edit().putString("home_session", id).apply(); }
+
     /* ---- hermes-hub (push + ops) ---- */
     /** Hub base URL; empty means "derive from endpoint() on port 8791". */
     public String hubUrl() {

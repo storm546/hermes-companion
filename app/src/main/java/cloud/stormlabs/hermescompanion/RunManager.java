@@ -31,6 +31,7 @@ public final class RunManager {
     /** Everything a screen needs to redraw a run it did not start, or re-attach after rotation. */
     public static final class LiveRun {
         public final String sessionId, sessionTitle, userText;
+        public final boolean presence;
         public final long startedAt = System.currentTimeMillis();
         public volatile String runId;
         public final StringBuilder text = new StringBuilder(), reasoning = new StringBuilder();
@@ -46,8 +47,8 @@ public final class RunManager {
         public volatile boolean voice;
         final HermesApi.StreamHandle handle = new HermesApi.StreamHandle();
         final HermesApi api;
-        LiveRun(HermesApi api, String sessionId, String sessionTitle, String userText) {
-            this.api = api; this.sessionId = sessionId; this.sessionTitle = sessionTitle == null ? "Hermes" : sessionTitle; this.userText = userText;
+        LiveRun(HermesApi api, String sessionId, String sessionTitle, String userText, boolean presence) {
+            this.api = api; this.sessionId = sessionId; this.sessionTitle = sessionTitle == null ? "Hermes" : sessionTitle; this.userText = userText; this.presence = presence;
         }
         public boolean active() { return outcome == null && error == null; }
         public String finalText() {
@@ -88,11 +89,15 @@ public final class RunManager {
 
     /** Start a turn in {@code sessionId}. Returns null if that session already has a live run. */
     public LiveRun start(HermesApi api, String sessionId, String title, Object payload, String systemMessage, String userText) {
+        return start(api, sessionId, title, payload, systemMessage, userText, false);
+    }
+
+    public LiveRun start(HermesApi api, String sessionId, String title, Object payload, String systemMessage, String userText, boolean presence) {
         final LiveRun run;
         synchronized (this) {
             LiveRun existing = bySession.get(sessionId);
             if (existing != null && existing.active()) return null;
-            run = new LiveRun(api, sessionId, title, userText);
+            run = new LiveRun(api, sessionId, title, userText, presence);
             bySession.put(sessionId, run);
         }
         RunService.ensureRunning(app);
@@ -181,7 +186,7 @@ public final class RunManager {
                 break;
             case UPDATE_FINISHED: case UPDATE_ERROR:
                 Notifier.cancelApproval(app, run.sessionId);
-                if (!watched && !"Reply drafts".equals(run.sessionTitle)) Notifier.result(app, run);
+                if (!watched && !run.presence && !"Reply drafts".equals(run.sessionTitle)) Notifier.result(app, run);
                 break;
             default:
         }

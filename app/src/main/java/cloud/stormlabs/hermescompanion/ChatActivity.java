@@ -957,6 +957,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         shortcuts.addView(drawerTile(R.drawable.ic_skills, 0xff7658b6, "Skills", () -> startActivity(new Intent(this, CatalogActivity.class).putExtra(CatalogActivity.EXTRA_SKILLS, true))), new LinearLayout.LayoutParams(dp(68), dp(66)));
         shortcuts.addView(drawerTile(R.drawable.ic_pulse, 0xff318f88, "Status", () -> startActivity(new Intent(this, StatusActivity.class))), new LinearLayout.LayoutParams(dp(68), dp(66)));
         shortcuts.addView(drawerTile(R.drawable.ic_server, 0xff4d675f, "Homelab", () -> startActivity(new Intent(this, OpsActivity.class))), new LinearLayout.LayoutParams(dp(68), dp(66)));
+        shortcuts.addView(drawerTile(R.drawable.ic_home, 0xff318f88, "Home", () -> startActivity(new Intent(this, HomeActivity.class))), new LinearLayout.LayoutParams(dp(68), dp(66)));
         if (store.essentialsReady()) shortcuts.addView(drawerTile(R.drawable.ic_compose, 0xff4d675f, "Capture", this::openCaptureLane), new LinearLayout.LayoutParams(dp(68), dp(66)));
         shortcuts.addView(drawerTile(R.drawable.ic_settings, 0xff5d56a0, "Settings", () -> startActivity(new Intent(this, SettingsActivity.class))), new LinearLayout.LayoutParams(dp(68), dp(66)));
         shortcutsScroll.addView(shortcuts); root.addView(shortcutsScroll, match(-2));

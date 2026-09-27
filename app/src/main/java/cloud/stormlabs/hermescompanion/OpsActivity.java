@@ -96,14 +96,27 @@ public final class OpsActivity extends Activity {
 
     private void render(HubApi.Services result) {
         body.removeAllViews();
-        label("HOST");
         HubApi.Host h = result.host;
+        double ram = HostThresholds.ratio(h.memUsedMb, h.memTotalMb);
+        double disk = HostThresholds.ratio(h.diskUsedGb, h.diskTotalGb);
+        String warning = HostThresholds.percent(disk) == 2 ? String.format(Locale.US, "Disk %.0f%% full on %s", disk, h.hostname)
+                : HostThresholds.percent(ram) == 2 ? String.format(Locale.US, "RAM %.0f%% used on %s", ram, h.hostname)
+                : HostThresholds.percent(h.cpuPct) == 2 ? String.format(Locale.US, "CPU %.0f%% on %s", h.cpuPct, h.hostname) : "";
+        if (!warning.isEmpty()) {
+            TextView banner = Ui.text(this, warning, 14, Ui.RED, true);
+            banner.setPadding(dp(16), dp(14), dp(16), dp(14));
+            banner.setBackground(Ui.stroke(this, 0xff2b2023, Ui.RED, 14));
+            body.addView(banner, match(-2));
+        }
+        label("HOST");
         LinearLayout host = new LinearLayout(this);
         host.setOrientation(LinearLayout.VERTICAL);
         host.setPadding(dp(14), dp(8), dp(14), dp(8));
         host.setBackground(Ui.round(this, Ui.SURFACE, 16));
-        metricRow(host, "CPU", String.format(Locale.US, "%.1f%%", h.cpuPct), "LOAD", String.format(Locale.US, "%.2f", h.load1));
-        metricRow(host, "RAM", String.format(Locale.US, "%d / %d MB", h.memUsedMb, h.memTotalMb), "DISK", String.format(Locale.US, "%.1f / %.1f GB", h.diskUsedGb, h.diskTotalGb));
+        metricRow(host, "CPU", String.format(Locale.US, "%.1f%%", h.cpuPct), HostThresholds.percent(h.cpuPct),
+                "LOAD", String.format(Locale.US, "%.2f", h.load1), HostThresholds.load(h.load1, h.cores));
+        metricRow(host, "RAM", String.format(Locale.US, "%d / %d MB", h.memUsedMb, h.memTotalMb), HostThresholds.percent(ram),
+                "DISK", String.format(Locale.US, "%.1f / %.1f GB", h.diskUsedGb, h.diskTotalGb), HostThresholds.percent(disk));
         long days = h.uptimeS / 86400, hours = (h.uptimeS % 86400) / 3600;
         TextView uptime = Ui.text(this, "UPTIME  " + days + "d " + hours + "h", 11, Ui.SUB, true);
         uptime.setPadding(dp(4), dp(8), 0, dp(4));
@@ -122,21 +135,28 @@ public final class OpsActivity extends Activity {
         body.addView(label, p);
     }
 
-    private void metricRow(LinearLayout parent, String first, String value, String second, String other) {
+    private void metricRow(LinearLayout parent, String first, String value, int firstLevel, String second, String other, int secondLevel) {
         LinearLayout row = new LinearLayout(this);
-        row.addView(metric(first, value), new LinearLayout.LayoutParams(0, dp(64), 1));
-        row.addView(metric(second, other), new LinearLayout.LayoutParams(0, dp(64), 1));
+        LinearLayout.LayoutParams left = new LinearLayout.LayoutParams(0, dp(64), 1);
+        left.setMargins(0, dp(2), dp(3), dp(2));
+        row.addView(metric(first, value, firstLevel), left);
+        LinearLayout.LayoutParams right = new LinearLayout.LayoutParams(0, dp(64), 1);
+        right.setMargins(dp(3), dp(2), 0, dp(2));
+        row.addView(metric(second, other, secondLevel), right);
         parent.addView(row);
     }
 
-    private View metric(String name, String value) {
+    private View metric(String name, String value, int level) {
         LinearLayout tile = new LinearLayout(this);
         tile.setOrientation(LinearLayout.VERTICAL);
-        tile.setPadding(dp(4), dp(7), dp(4), 0);
-        TextView heading = Ui.text(this, name, 10, Ui.FAINT, true);
+        tile.setPadding(dp(9), dp(7), dp(4), 0);
+        int color = level == 2 ? Ui.RED : level == 1 ? Ui.AMBER : Ui.TEXT;
+        tile.setBackground(level == 0 ? Ui.round(this, Ui.SURFACE, 10)
+                : Ui.stroke(this, level == 2 ? 0xff2b2023 : 0xff2d281e, color, 10));
+        TextView heading = Ui.text(this, name, 10, level == 0 ? Ui.FAINT : color, true);
         heading.setLetterSpacing(.08f);
         tile.addView(heading);
-        tile.addView(Ui.text(this, value, 15, Ui.TEXT, true));
+        tile.addView(Ui.text(this, value, 15, color, true));
         return tile;
     }
 

@@ -8,6 +8,7 @@ import android.content.Intent;
 import android.content.ComponentName;
 import android.content.pm.PackageManager;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.text.format.DateUtils;
@@ -96,6 +97,19 @@ public final class PermissionCentreActivity extends Activity {
         permission(android, "Calendar", granted(Manifest.permission.READ_CALENDAR));
         permission(android, "Location", granted(Manifest.permission.ACCESS_COARSE_LOCATION)
                 || granted(Manifest.permission.ACCESS_FINE_LOCATION));
+        permission(android, "Background location", Build.VERSION.SDK_INT < 29
+                || granted(Manifest.permission.ACCESS_BACKGROUND_LOCATION));
+
+        if (!store.places().isEmpty()) {
+            LinearLayout places = section("PLACES");
+            for (HomeData.Place place : store.places()) toggle(places, place.name,
+                    Math.round(place.radius) + " m · arrival and departure commands", place.enabled, checked -> {
+                        List<HomeData.Place> all = store.places();
+                        HomeData.Place changed = place.enabled(checked);
+                        for (int i = 0; i < all.size(); i++) if (all.get(i).id.equals(place.id)) all.set(i, changed);
+                        store.places(all); PresenceReceiver.register(this, changed); render();
+                    });
+        }
 
         LinearLayout replies = section("REPLY DRAFTING");
         toggle(replies, "Draft replies from notifications", listenerAccess() ? "Hermes asks before reading; only Send sends a reply" : "Requires notification access in Android settings",

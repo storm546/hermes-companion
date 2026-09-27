@@ -119,6 +119,15 @@ final class Notifier {
         post(c, resultId(run.sessionId), b.build());
     }
 
+    static void presence(Context c, String title, String reply, String sessionId) {
+        String body = Markdown.plain(reply);
+        if (body.length() > 4000) body = body.substring(0, 4000) + "…";
+        post(c, 13000 + (title.hashCode() & 0xfff), builder(c, CH_RESULTS)
+                .setContentTitle("Home · " + title).setContentText(body)
+                .setStyle(new Notification.BigTextStyle().bigText(body))
+                .setAutoCancel(true).setContentIntent(openChat(c, sessionId, "Home")).build());
+    }
+
     private static int eventId(long id) { return 6000 + (int) (id & 0xfff); }
     private static final int ID_EVENT_SUMMARY = 5999;
 

@@ -75,6 +75,8 @@ public final class HubApi {
     public static final class Host {
         public final double cpuPct, load1, diskUsedGb, diskTotalGb;
         public final long memUsedMb, memTotalMb, uptimeS;
+        public final int cores;
+        public final String hostname;
         Host(JSONObject o) {
             cpuPct = o.optDouble("cpu_pct", 0);
             load1 = o.optDouble("load1", 0);
@@ -83,6 +85,8 @@ public final class HubApi {
             diskUsedGb = o.optDouble("disk_used_gb", 0);
             diskTotalGb = o.optDouble("disk_total_gb", 0);
             uptimeS = o.optLong("uptime_s", 0);
+            cores = o.optInt("cpu_cores", o.optInt("cores", 0));
+            hostname = o.optString("hostname", o.optString("name", "host"));
         }
     }
 
