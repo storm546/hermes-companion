@@ -398,7 +398,10 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
                 groupedWithPrevious = m.role.equals(lastRole);
                 addBubble(m, messages);
                 lastRole = m.role;
-                if (m == lastReply) messages.addView(replyActions(m), match(-2));
+                if (m == lastReply) {
+                    if (actionReport != null && sessionId.equals(actionReportSession)) messages.addView(actionChip(actionReport), toolParams());
+                    messages.addView(replyActions(m), match(-2));
+                }
             } else if (!m.toolCalls.isEmpty()) lastRole = "tool";
             for (HermesApi.ToolCall t : m.toolCalls) messages.addView(toolCard(t), toolParams());
         }
@@ -434,6 +437,9 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
 
     private MarkdownView.Fetcher fetcher() { return url -> api.fetchBytes(url, 8 * 1024 * 1024); }
 
+    /** What the last device actions did, shown under the reply that asked for them. */
+    private String actionReport, actionReportSession;
+
     /** Set while rendering history: a bubble right after one from the same sender sits tighter. */
     private boolean groupedWithPrevious;
 
@@ -446,6 +452,19 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         row.addView(miniAction(R.drawable.ic_share, "Share", () -> shareText(Markdown.plain(m.content))));
         row.addView(miniAction(R.drawable.ic_reply, "Reply", () -> beginReply(m)));
         return row;
+    }
+
+    /** "Done on this phone" card listing each device action and whether it worked. */
+    private View actionChip(String report) {
+        LinearLayout card = new LinearLayout(this); card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(12), dp(8), dp(12), dp(9));
+        boolean failed = report.contains("✕");
+        card.setBackground(Ui.stroke(this, failed ? 0x1aed6b72 : 0x1a38c992, failed ? 0x55ed6b72 : 0x5538c992, 12));
+        TextView h = Ui.text(this, "ON THIS PHONE", 10.5f, failed ? Ui.RED : Ui.GREEN, true); h.setLetterSpacing(.08f);
+        card.addView(h);
+        TextView body = Ui.text(this, report, 13.5f, Ui.TEXT, false); body.setPadding(0, dp(3), 0, 0); body.setLineSpacing(0, 1.15f);
+        card.addView(body);
+        return card;
     }
 
     private View miniAction(int icon, String label, Runnable action) {
@@ -712,7 +731,9 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
             run.actionsHandled = true;
             if (!run.pendingActions.isEmpty()) {
                 List<DeviceActionRunner.Outcome> results = DeviceActionRunner.runAll(this, run.pendingActions);
-                systemBubble(DeviceActionRunner.summary(results), Ui.GREEN);
+                // Kept past the transcript reload so the user sees what actually happened on the phone.
+                actionReport = DeviceActionRunner.summary(results);
+                actionReportSession = sessionId;
             }
         }
         if (run.voice && !run.spoken && store.speakReplies()) { run.spoken = true; speak(Markdown.speakable(run.finalText()), store.conversationMode()); }
