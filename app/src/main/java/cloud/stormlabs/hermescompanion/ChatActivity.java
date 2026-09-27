@@ -802,21 +802,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         if (!run.actionsHandled) {
             run.actionsHandled = true;
             if (!run.pendingActions.isEmpty()) {
-                List<DeviceActionRunner.Outcome> results = DeviceActionRunner.runAll(this, run.pendingActions,
-                        run.sessionId, replyKey(run.sessionId, run.finalText()));
-                // Agent loop: query results go straight back to Hermes so it can take the next step.
-                String followUp = DeviceActionRunner.resultsMessage(results);
-                if (followUp != null) {
-                    if (agentRound < store.agentRounds()) {
-                        agentRound++;
-                        final boolean voice = run.voice;
-                        ui.postDelayed(() -> sendText(followUp, voice, true), 400);
-                        loadMessages(false);
-                        runs.forget(sessionId);
-                        return;
-                    }
-                    systemBubble("Hermes wanted more phone data — paused after " + agentRound + " steps. Reply to let it continue.", Ui.AMBER);
-                }
+                runPendingActions(run, 0, new ArrayList<>());
             }
         }
         if (run.voice && !run.spoken && store.speakReplies()) { run.spoken = true; speak(Markdown.speakable(run.finalText()), store.conversationMode()); }
@@ -838,6 +824,36 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
 
     /** Automatic follow-ups in the current agent chain; reset whenever the user sends something. */
     private int agentRound;
+
+    private void runPendingActions(RunManager.LiveRun run, int index, List<DeviceActionRunner.Outcome> results) {
+        if (index == run.pendingActions.size()) {
+            String followUp = DeviceActionRunner.resultsMessage(results);
+            if (followUp != null) {
+                if (agentRound < store.agentRounds()) {
+                    agentRound++;
+                    ui.postDelayed(() -> sendText(followUp, run.voice, true), 400);
+                    loadMessages(false);
+                } else {
+                    systemBubble("Hermes wanted more phone data — paused after " + agentRound + " steps. Reply to let it continue.", Ui.AMBER);
+                }
+            }
+            return;
+        }
+        DeviceActions.Action action = run.pendingActions.get(index);
+        String key = replyKey(run.sessionId, run.finalText());
+        Runnable refused = () -> {
+            results.addAll(DeviceActionRunner.runAll(this, java.util.Collections.singletonList(action), run.sessionId, key));
+            runPendingActions(run, index + 1, results);
+        };
+        if (DeviceActions.tier(action.type) != DeviceActions.Tier.SENSITIVE || store.agentPaused()) {
+            refused.run();
+        } else {
+            Confirm.strong(this, action.describe(), () -> {
+                results.addAll(DeviceActionRunner.runAll(this, java.util.Collections.singletonList(action), run.sessionId, key, true));
+                runPendingActions(run, index + 1, results);
+            }, refused);
+        }
+    }
 
     private void sendText(String text, boolean voice) { sendText(text, voice, false); }
 

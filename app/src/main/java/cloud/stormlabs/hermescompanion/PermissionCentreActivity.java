@@ -82,6 +82,9 @@ public final class PermissionCentreActivity extends Activity {
 
         LinearLayout access = section("HERMES OPT-INS");
         toggle(access, "Device actions", "Timers, apps, navigation and phone controls", store.deviceActions(), store::deviceActions);
+        TextView tiers = Ui.text(this, "READ: phone lookups · LOCAL: reversible phone controls · SENSITIVE: calls, messages, sharing and capture require confirmation", 12, Ui.SUB, false);
+        tiers.setPadding(dp(16), dp(4), dp(16), dp(12));
+        access.addView(tiers);
         toggle(access, "Phone context", "Time, battery and network sent with a turn", store.shareDeviceContext(), store::shareDeviceContext);
         toggle(access, "Location", "Approximate location when available", store.shareLocation(), store::shareLocation);
         toggle(access, "Screen context", "Visible text when you invoke the assistant", store.useScreenContext(), store::useScreenContext);

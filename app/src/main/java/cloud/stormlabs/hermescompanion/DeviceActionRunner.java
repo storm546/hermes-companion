@@ -56,11 +56,16 @@ final class DeviceActionRunner {
         return runAll(c, actions, sessionId, null);
     }
     static List<Outcome> runAll(Context c, List<DeviceActions.Action> actions, String sessionId, String replyKey) {
+        return runAll(c, actions, sessionId, replyKey, false);
+    }
+    static List<Outcome> runAll(Context c, List<DeviceActions.Action> actions, String sessionId, String replyKey, boolean sensitiveApproved) {
         List<Outcome> out = new ArrayList<>();
         boolean paused = new SettingsStore(c).agentPaused();
         for (DeviceActions.Action a : actions) {
             Outcome result;
-            try { result = paused ? refused(a, "Paused in the permission centre") : run(c, a); }
+            try { result = paused ? refused(a, "Paused in the permission centre")
+                    : DeviceActions.tier(a.type) == DeviceActions.Tier.SENSITIVE && !sensitiveApproved
+                    ? refused(a, "Needs confirmation in chat") : run(c, a); }
             catch (Throwable t) { result = new Outcome(a, false, a.describe() + " failed: " + (t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage())); }
             out.add(result);
             ActivityLog.log(c, DeviceActions.isQuery(a.type) ? "query" : "action", a.describe(),

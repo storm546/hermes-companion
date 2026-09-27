@@ -4,7 +4,6 @@ import android.app.Activity;
 import android.app.Dialog;
 import android.content.Intent;
 import android.graphics.Typeface;
-import android.hardware.biometrics.BiometricPrompt;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -199,8 +198,7 @@ public final class OpsActivity extends Activity {
         scroll.addView(logs);
         Dialog sheet = Sheets.tall(this, service.name, service.kind + " · " + service.state, scroll,
                 Sheets.Item.of(R.drawable.ic_refresh, Ui.AMBER, "Restart", "Confirm and authenticate", () ->
-                        Sheets.confirm(this, "Restart " + service.name + "?", "This will briefly interrupt the service.", "Restart", true,
-                                () -> authenticateThenRestart(service.name))),
+                        authenticateThenRestart(service.name)),
                 Sheets.Item.of(R.drawable.ic_server, Ui.BLUE, "Diagnose with Hermes", "Send recent logs to chat", () -> diagnose(service)));
         network.submit(() -> {
             try {
@@ -217,18 +215,7 @@ public final class OpsActivity extends Activity {
     }
 
     private void authenticateThenRestart(String name) {
-        if (Build.VERSION.SDK_INT < 28) { restart(name); return; }
-        BiometricPrompt prompt = new BiometricPrompt.Builder(this)
-                .setTitle("Restart " + name)
-                .setSubtitle("Authenticate to restart this service")
-                .setNegativeButton("Cancel", getMainExecutor(), (dialog, which) -> {})
-                .build();
-        prompt.authenticate(new android.os.CancellationSignal(), getMainExecutor(), new BiometricPrompt.AuthenticationCallback() {
-            @Override public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result) { restart(name); }
-            @Override public void onAuthenticationError(int code, CharSequence message) {
-                toast(message.toString());
-            }
-        });
+        Confirm.strong(this, "Restart " + name, () -> restart(name));
     }
 
     private void restart(String name) {

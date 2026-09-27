@@ -87,6 +87,22 @@ public final class DeviceActions {
 
     public static boolean isQuery(String type) { for (String q : QUERIES) if (q.equals(type)) return true; return false; }
 
+    public enum Tier { READ, LOCAL, SENSITIVE }
+
+    public static Tier tier(String type) {
+        if (isQuery(type)) return Tier.READ;
+        switch (type) {
+            case "call": case "sms": case "email": case "share": case "capture":
+                return Tier.SENSITIVE;
+            case "set_timer": case "set_alarm": case "show_alarms": case "navigate": case "map_search":
+            case "open_url": case "web_search": case "open_app": case "calendar_event": case "play_music":
+            case "media": case "flashlight": case "volume": case "open_settings": case "copy": case "camera":
+                return Tier.LOCAL;
+            default:
+                return Tier.SENSITIVE;
+        }
+    }
+
     private static final Pattern FENCED = Pattern.compile("```\\s*(?:device|hermes-device)[^\\n]*\\n(.*?)```", Pattern.DOTALL | Pattern.CASE_INSENSITIVE);
     private static final Pattern TAGGED = Pattern.compile("<device>(.*?)</device>", Pattern.DOTALL | Pattern.CASE_INSENSITIVE);
 
@@ -148,7 +164,7 @@ public final class DeviceActions {
                 + "but the companion app executes actions you request. To act on the phone, add one fenced block per action "
                 + "at the END of your reply, exactly like:\n"
                 + "```device\n{\"action\":\"set_timer\",\"seconds\":300,\"label\":\"Tea\"}\n```\n"
-                + "Blocks are hidden from the user and run immediately, so also say in plain words what you did. Available actions:\n"
+                + "Blocks are hidden from the reply. Read/local actions run immediately; calls, messages, sharing and capture need user confirmation in chat and may be refused. Say what you requested, not that a sensitive action already ran. Available actions:\n"
                 + "- set_timer {seconds, label?}\n"
                 + "- set_alarm {hour 0-23, minute, label?, days? [1=Sun..7=Sat]}\n"
                 + "- show_alarms {}\n"

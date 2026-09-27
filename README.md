@@ -45,7 +45,10 @@ A native, mobile-first front end for a remote [Hermes Agent](https://hermes-agen
   alarms, showing alarms, calls, texts, email drafts, navigation, map search, opening a URL, web search,
   opening an app, calendar events, playing music, media transport, flashlight, volume, opening a settings
   page, clipboard copy, sharing text, camera, and filing a capture note. Calls, texts and email only
-  pre-fill the relevant app — the user always sends.
+  pre-fill the relevant app — the user always sends. READ queries return requested phone data to Hermes;
+  LOCAL actions run on the phone; SENSITIVE actions (calls, messages, sharing and capture) require
+  device authentication or a confirmation dialog before they run. The Permission centre's kill switch
+  pauses all actions and lookups.
 - Phone context (local time and zone, device model, language, battery, network, and optionally
   approximate location) is sent as an ephemeral, per-turn system message, never stored in the transcript
 - **Ask Hermes** from the Android text-selection menu and the share sheet (text and images)
@@ -60,11 +63,39 @@ A native, mobile-first front end for a remote [Hermes Agent](https://hermes-agen
 - Home-screen capture widget and quick-settings tiles: **Ask Hermes** and **Capture**
 - Share-sheet target that files anything shared from another app straight into the capture inbox
 
+### Hub, agents and everyday tools
+
+- Optional **hermes-hub** connection for event notifications, cross-session message search, document
+  uploads and Homelab host/service status, logs and authenticated restart. Hub jobs, briefings, alerts
+  and proposals can arrive through **UnifiedPush** with the ntfy distributor; Android JobScheduler
+  polls the hub when push is unavailable.
+- **Agents** opens scheduled Hermes jobs. Create or edit jobs with schedule presets, run now,
+  pause/resume or delete them. The **Needs you** drawer filter collects unread conversations and
+  active approval requests; approvals can also arrive as notifications. Hub proposals arrive as events.
+- Drawer search searches conversations and, with a hub, messages across sessions. **Recall** asks
+  Hermes to search past conversations. **Document** uploads a file to the hub for a chat prompt;
+  **Save for later** sends selected text to Hermes to append to its read-later file.
+- Composer shortcuts include **Dictate**, **Receipt** (take a photo for a prompt) and **Shopping**
+  (ask Hermes to update a Home Assistant shopping list).
+- **Home** tiles send configurable commands to Hermes. Optional **Places** detect arrival or departure
+  on the phone and run a chosen Home command; place coordinates stay on the device.
+- **Status** shows daily usage and a configurable token budget. The **Permission centre** groups
+  opt-ins, Android permissions, the action kill switch, risk tiers and an inspectable/exportable
+  local activity log.
+
 ### Voice
 
-- Android speech recognition for hands-free prompts
-- Spoken replies using the phone's TTS engine, with an adjustable playback rate
-- System voice-recognition sheet for reliable tap-to-talk input
+- Voice input and dictation record only when invoked and transcribe through your self-hosted Wyoming
+  Whisper server (default: Hermes host, port 10300)
+- Spoken replies use a selectable installed TTS engine and adjustable rate; the app prefers a
+  non-Google engine when one is installed
+- Hands-free conversation mode can listen for the next prompt after a spoken reply
+
+### Reply drafting
+
+- Optional Android NotificationListener access plus a per-app allow-list lets you request a draft
+  for a notification. Its text is sent to Hermes only after **Draft reply** is tapped. Review or edit
+  the result; nothing is sent through the notification reply action until you tap **Send**.
 
 ### Assistant overlay, screen context and shortcuts
 
