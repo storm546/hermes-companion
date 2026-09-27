@@ -85,4 +85,20 @@ public class MarkdownAndDeviceActionsTest {
         String text = DeviceActions.instructions();
         for (String a : DeviceActions.SUPPORTED) assertTrue(a, text.contains("- " + a + " "));
     }
+
+    @Test public void queryResultsBecomeAFollowUpOnlyForQueries() {
+        DeviceActions.Parsed p = DeviceActions.parse("Checking.\n```device\n{\"action\":\"get_battery\"}\n```\n```device\n{\"action\":\"flashlight\",\"on\":true}\n```");
+        assertEquals(2, p.actions.size());
+        assertTrue(DeviceActions.isQuery(p.actions.get(0).type));
+        assertFalse(DeviceActions.isQuery(p.actions.get(1).type));
+        java.util.List<DeviceActionRunner.Outcome> outcomes = new java.util.ArrayList<>();
+        outcomes.add(DeviceActionRunner.okResult(p.actions.get(0), "81%, charging"));
+        outcomes.add(new DeviceActionRunner.Outcome(p.actions.get(1), true, "Flashlight on"));
+        String msg = DeviceActionRunner.resultsMessage(outcomes);
+        assertTrue(msg, msg.startsWith(DeviceActionRunner.RESULTS_PREFIX));
+        assertTrue(msg, msg.contains("81%, charging"));
+        assertFalse(msg, msg.contains("Flashlight"));
+        outcomes.remove(0);
+        assertEquals(null, DeviceActionRunner.resultsMessage(outcomes));
+    }
 }

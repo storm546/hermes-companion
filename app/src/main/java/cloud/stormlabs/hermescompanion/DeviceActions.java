@@ -59,6 +59,13 @@ public final class DeviceActions {
                 case "share": return "Share text";
                 case "camera": return "Open camera";
                 case "capture": return "Save to inbox";
+                case "get_calendar": return "Read calendar · next " + Math.max(1, args.optInt("days", 1)) + " day(s)";
+                case "find_contact": return "Look up contact " + str("name");
+                case "list_apps": return "List apps" + (str("query").isEmpty() ? "" : " matching " + str("query"));
+                case "get_next_alarm": return "Check next alarm";
+                case "get_battery": return "Check battery";
+                case "get_location": return "Get approximate location";
+                case "get_clipboard": return "Read clipboard";
                 default: return type.replace('_', ' ');
             }
         }
@@ -72,7 +79,13 @@ public final class DeviceActions {
     static final String[] SUPPORTED = {
             "set_timer", "set_alarm", "show_alarms", "call", "sms", "email", "navigate", "map_search", "open_url",
             "web_search", "open_app", "calendar_event", "play_music", "media", "flashlight", "volume",
-            "open_settings", "copy", "share", "camera", "capture"};
+            "open_settings", "copy", "share", "camera", "capture",
+            "get_calendar", "find_contact", "list_apps", "get_next_alarm", "get_battery", "get_location", "get_clipboard"};
+
+    /** Read-only queries: their results are sent back to Hermes so it can take the next step. */
+    static final String[] QUERIES = {"get_calendar", "find_contact", "list_apps", "get_next_alarm", "get_battery", "get_location", "get_clipboard"};
+
+    public static boolean isQuery(String type) { for (String q : QUERIES) if (q.equals(type)) return true; return false; }
 
     private static final Pattern FENCED = Pattern.compile("```\\s*(?:device|hermes-device)[^\\n]*\\n(.*?)```", Pattern.DOTALL | Pattern.CASE_INSENSITIVE);
     private static final Pattern TAGGED = Pattern.compile("<device>(.*?)</device>", Pattern.DOTALL | Pattern.CASE_INSENSITIVE);
@@ -157,8 +170,20 @@ public final class DeviceActions {
                 + "- share {text}\n"
                 + "- camera {mode? photo|video}\n"
                 + "- capture {text}  (files a note into the user's capture inbox)\n"
+                + "\nPHONE QUERIES (read-only; the app runs them and sends the results back to you as the next message, "
+                + "starting with [PHONE RESULTS], so you can continue the task — e.g. read the calendar, then create an event in a free slot):\n"
+                + "- get_calendar {days? 1-14}\n"
+                + "- find_contact {name}  (returns matching names and numbers)\n"
+                + "- list_apps {query?}\n"
+                + "- get_next_alarm {}\n"
+                + "- get_battery {}\n"
+                + "- get_location {}  (approximate)\n"
+                + "- get_clipboard {}\n"
+                + "A query may be refused if the user hasn't allowed that data; then work with what you have or ask them. "
+                + "When you only need information, emit just the query blocks and a short line like \"Checking your calendar…\"; "
+                + "do the actions in your next reply once you have the results. Keep chains short (a few steps).\n"
                 + "Only emit a device block when the user wants something done on their phone. Never invent phone numbers; "
-                + "use contact names when you don't know the number.";
+                + "use find_contact or contact names when you don't know the number.";
     }
 
     static String duration(long seconds) {

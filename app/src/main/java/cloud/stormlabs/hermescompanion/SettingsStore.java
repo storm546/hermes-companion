@@ -75,6 +75,17 @@ public final class SettingsStore {
     public String ttsEngine() { return prefs.getString("tts_engine", ""); }
     public void ttsEngine(String v) { prefs.edit().putString("tts_engine", v == null ? "" : v).apply(); }
 
+    /* ---- phone data Hermes may read (each off until the user allows it) ---- */
+    public boolean allowCalendar() { return prefs.getBoolean("allow_calendar", false); }
+    public void allowCalendar(boolean v) { prefs.edit().putBoolean("allow_calendar", v).apply(); }
+    public boolean allowContacts() { return prefs.getBoolean("allow_contacts", false); }
+    public void allowContacts(boolean v) { prefs.edit().putBoolean("allow_contacts", v).apply(); }
+    public boolean allowClipboard() { return prefs.getBoolean("allow_clipboard", false); }
+    public void allowClipboard(boolean v) { prefs.edit().putBoolean("allow_clipboard", v).apply(); }
+    /** How many query → result rounds Hermes may chain on its own before waiting for the user. */
+    public int agentRounds() { return prefs.getInt("agent_rounds", 3); }
+    public void agentRounds(int v) { prefs.edit().putInt("agent_rounds", v).apply(); }
+
     public String history() { return prefs.getString("history", "[]"); }
     public void history(String value) { prefs.edit().putString("history", value).apply(); }
 

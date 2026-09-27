@@ -84,6 +84,8 @@ final class DeviceContext {
         } catch (Throwable t) { return ""; }
     }
 
+    static String locationLine(Context c) { return location(c); }
+
     private static String location(Context c) {
         try {
             if (c.checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED

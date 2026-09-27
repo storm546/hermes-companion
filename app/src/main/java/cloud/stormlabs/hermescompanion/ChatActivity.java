@@ -394,6 +394,11 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
             if ("tool".equals(m.role)) { for (HermesApi.ToolCall t : m.toolCalls) messages.addView(toolCard(t), toolParams()); continue; }
             if ("system".equals(m.role)) continue;
             if (!m.reasoning.isEmpty() && store.showReasoning() && !"user".equals(m.role)) messages.addView(reasoningBlock(m.reasoning, false), toolParams());
+            if ("user".equals(m.role) && m.content.startsWith(DeviceActionRunner.RESULTS_PREFIX)) {
+                messages.addView(resultsCard(m.content), toolParams());
+                lastRole = "tool";
+                continue;
+            }
             if (!m.content.isEmpty() || !m.images.isEmpty()) {
                 groupedWithPrevious = m.role.equals(lastRole);
                 addBubble(m, messages);
@@ -455,6 +460,23 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         row.addView(miniAction(R.drawable.ic_share, "Share", () -> shareText(Markdown.plain(m.content))));
         row.addView(miniAction(R.drawable.ic_reply, "Reply", () -> beginReply(m)));
         return row;
+    }
+
+    /** An automatic phone-results message: a folded card, not a bubble the user typed. */
+    private View resultsCard(String content) {
+        LinearLayout card = new LinearLayout(this); card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(12), dp(8), dp(12), dp(9));
+        card.setBackground(Ui.stroke(this, 0x145a9cf4, 0x445a9cf4, 12));
+        String body = content.substring(content.indexOf('\n') < 0 ? content.length() : content.indexOf('\n') + 1).trim();
+        int sections = body.split("\n## ").length;
+        TextView h = Ui.text(this, "▸  PHONE → HERMES · " + sections + " result" + (sections == 1 ? "" : "s"), 10.5f, Ui.BLUE, true); h.setLetterSpacing(.06f);
+        card.addView(h);
+        TextView b = Ui.text(this, body.replace("## ", ""), 12.5f, Ui.SUB, false);
+        b.setPadding(0, dp(4), 0, 0); b.setVisibility(View.GONE); b.setTextIsSelectable(true);
+        card.addView(b);
+        card.setOnClickListener(v -> { boolean open = b.getVisibility() != View.VISIBLE; b.setVisibility(open ? View.VISIBLE : View.GONE);
+            h.setText((open ? "▾" : "▸") + h.getText().toString().substring(1)); });
+        return card;
     }
 
     /** "Done on this phone" card listing each device action and whether it worked. */
@@ -626,7 +648,9 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
     private void renderLive(RunManager.LiveRun run) {
         boolean atBottom = isNearBottom();
         liveBox.removeAllViews();
-        if (run.userText != null && !run.userText.isEmpty() && !historyEndsWith(run.userText)) {
+        if (run.userText != null && run.userText.startsWith(DeviceActionRunner.RESULTS_PREFIX)) {
+            liveBox.addView(resultsCard(run.userText), toolParams());
+        } else if (run.userText != null && !run.userText.isEmpty() && !historyEndsWith(run.userText)) {
             HermesApi.Message u = new HermesApi.Message(0, "user", run.userText, null, run.startedAt / 1000.0);
             addBubble(u, liveBox);
         }
@@ -736,6 +760,19 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
                 List<DeviceActionRunner.Outcome> results = DeviceActionRunner.runAll(this, run.pendingActions);
                 // Kept past the transcript reload so the user sees what actually happened on the phone.
                 actionReports.put(replyKey(sessionId, run.finalText()), DeviceActionRunner.summary(results));
+                // Agent loop: query results go straight back to Hermes so it can take the next step.
+                String followUp = DeviceActionRunner.resultsMessage(results);
+                if (followUp != null) {
+                    if (agentRound < store.agentRounds()) {
+                        agentRound++;
+                        final boolean voice = run.voice;
+                        ui.postDelayed(() -> sendText(followUp, voice, true), 400);
+                        loadMessages(false);
+                        runs.forget(sessionId);
+                        return;
+                    }
+                    systemBubble("Hermes wanted more phone data — paused after " + agentRound + " steps. Reply to let it continue.", Ui.AMBER);
+                }
             }
         }
         if (run.voice && !run.spoken && store.speakReplies()) { run.spoken = true; speak(Markdown.speakable(run.finalText()), store.conversationMode()); }
@@ -755,7 +792,13 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         sendText(text, false);
     }
 
-    private void sendText(String text, boolean voice) {
+    /** Automatic follow-ups in the current agent chain; reset whenever the user sends something. */
+    private int agentRound;
+
+    private void sendText(String text, boolean voice) { sendText(text, voice, false); }
+
+    private void sendText(String text, boolean voice, boolean automatic) {
+        if (!automatic) agentRound = 0;
         RunManager.LiveRun live = runs.active(sessionId);
         if (live != null) {
             runs.steer(live, text, r -> toast(r.ok ? "Hermes will take that into account" : r.text));

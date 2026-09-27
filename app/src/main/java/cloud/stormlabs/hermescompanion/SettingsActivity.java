@@ -26,7 +26,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public final class SettingsActivity extends Activity {
-    private static final int LOCATION_REQ = 201, CONTACTS_REQ = 202;
+    private static final int LOCATION_REQ = 201, CONTACTS_REQ = 202, CALENDAR_REQ = 203;
 
     private SettingsStore store;
     private LinearLayout body;
@@ -110,8 +110,22 @@ public final class SettingsActivity extends Activity {
         addToggle(assistant, R.drawable.ic_session, 0xff7658b6, "Separate assistant conversation",
                 "Assistant gesture uses its own \"Assistant\" chat instead of the last one",
                 store.assistantOwnSession(), checked -> store.assistantOwnSession(checked));
-        addRow(assistant, R.drawable.ic_phone, 0xffc06868, "Contacts access", contactsSubtitle(), false,
-                v -> onContactsRowClicked());
+        addRow(assistant, R.drawable.ic_bolt, 0xff3f82d0, "Agent steps",
+                store.agentRounds() + " automatic phone lookups in a row before Hermes waits for you", false, v -> pickAgentRounds());
+
+        LinearLayout data = section("WHAT HERMES MAY READ ON THIS PHONE");
+        addToggle(data, R.drawable.ic_clock, 0xff916239, "Calendar",
+                "Upcoming events, so it can plan and find free slots", store.allowCalendar() && hasPermission(Manifest.permission.READ_CALENDAR),
+                checked -> gate(checked, Manifest.permission.READ_CALENDAR, CALENDAR_REQ, store::allowCalendar));
+        addToggle(data, R.drawable.ic_phone, 0xffc06868, "Contacts",
+                "Look up numbers so it can call or text people by name", store.allowContacts() && hasPermission(Manifest.permission.READ_CONTACTS),
+                checked -> gate(checked, Manifest.permission.READ_CONTACTS, CONTACTS_REQ, store::allowContacts));
+        addToggle(data, R.drawable.ic_copy, 0xff5d56a0, "Clipboard",
+                "Read what you copied when you ask about it", store.allowClipboard(),
+                checked -> store.allowClipboard(checked));
+        TextView note = Ui.text(this, "Apps list, battery and next alarm are always available. Everything read is shown in the chat as it happens.", 12, Ui.FAINT, false);
+        note.setPadding(dp(10), dp(8), dp(10), 0);
+        body.addView(note);
 
         LinearLayout voice = section("VOICE");
         addRow(voice, R.drawable.ic_mic, 0xff318f88, "Whisper server",
@@ -273,6 +287,22 @@ public final class SettingsActivity extends Activity {
         }
     }
 
+    /** Turning a data toggle on also asks Android for the matching permission; denial turns it back off. */
+    private void gate(boolean on, String permission, int request, java.util.function.Consumer<Boolean> setter) {
+        setter.accept(on);
+        if (on && !hasPermission(permission)) requestPermissions(new String[]{permission}, request);
+    }
+
+    private void pickAgentRounds() {
+        int current = store.agentRounds();
+        Sheets.actions(this, "Agent steps", "How many phone lookups Hermes may chain before waiting for you",
+                roundsItem(1, current), roundsItem(3, current), roundsItem(5, current), roundsItem(8, current));
+    }
+
+    private Sheets.Item roundsItem(int n, int current) {
+        return Sheets.Item.of(R.drawable.ic_bolt, 0xff3f82d0, n + (n == 1 ? " step" : " steps"), n == current ? "Current" : null, () -> { store.agentRounds(n); render(); });
+    }
+
     private void onContactsRowClicked() {
         if (!hasPermission(Manifest.permission.READ_CONTACTS)) {
             requestPermissions(new String[]{Manifest.permission.READ_CONTACTS}, CONTACTS_REQ);
@@ -292,6 +322,8 @@ public final class SettingsActivity extends Activity {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         boolean granted = grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
         if (requestCode == LOCATION_REQ) store.shareLocation(granted);
+        if (requestCode == CALENDAR_REQ && !granted) store.allowCalendar(false);
+        if (requestCode == CONTACTS_REQ && !granted) store.allowContacts(false);
         if (body != null) render();
     }
 

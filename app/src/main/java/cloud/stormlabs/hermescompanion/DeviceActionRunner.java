@@ -42,7 +42,10 @@ final class DeviceActionRunner {
 
     static final class Outcome {
         final DeviceActions.Action action; final boolean ok; final String message;
+        /** For queries: the data read, sent back to Hermes. */
+        String result = "";
         Outcome(DeviceActions.Action action, boolean ok, String message) { this.action = action; this.ok = ok; this.message = message; }
+        Outcome withResult(String r) { result = r == null ? "" : r; return this; }
     }
 
     /** Run every action in order; at most one of them should bring another app to the front. */
@@ -53,6 +56,21 @@ final class DeviceActionRunner {
             catch (Throwable t) { out.add(new Outcome(a, false, a.describe() + " failed: " + (t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage()))); }
         }
         return out;
+    }
+
+    /** Prefix of the automatic follow-up that carries query results back to Hermes. */
+    static final String RESULTS_PREFIX = "[PHONE RESULTS]";
+
+    /** The follow-up message for any queries among {@code outcomes}, or null when there were none. */
+    static String resultsMessage(List<Outcome> outcomes) {
+        StringBuilder b = new StringBuilder();
+        for (Outcome o : outcomes) {
+            if (!DeviceActions.isQuery(o.action.type)) continue;
+            b.append("\n## ").append(o.action.describe()).append('\n').append(o.result.isEmpty() ? (o.ok ? "(no data)" : o.message) : o.result).append('\n');
+        }
+        if (b.length() == 0) return null;
+        return RESULTS_PREFIX + " Results of the phone queries you requested. Continue the user's task with them "
+                + "(do not repeat the same queries).\n" + b.toString().trim();
     }
 
     static String summary(List<Outcome> outcomes) {
@@ -175,6 +193,9 @@ final class DeviceActionRunner {
                 });
                 return ok(a);
             }
+            case "get_calendar": case "find_contact": case "list_apps": case "get_next_alarm":
+            case "get_battery": case "get_location": case "get_clipboard":
+                return PhoneQueries.run(c, a);
             default: return fail(a, "Unsupported action");
         }
     }
@@ -271,6 +292,9 @@ final class DeviceActionRunner {
         catch (SecurityException e) { return fail(a, "Android blocked it: " + e.getMessage()); }
     }
 
+    static Outcome okResult(DeviceActions.Action a, String result) { return new Outcome(a, true, a.describe()).withResult(result); }
+    static Outcome refused(DeviceActions.Action a, String why) { return new Outcome(a, false, a.describe() + " — " + why).withResult("REFUSED: " + why); }
+
     private static Outcome ok(DeviceActions.Action a) { return new Outcome(a, true, a.describe()); }
-    private static Outcome fail(DeviceActions.Action a, String why) { return new Outcome(a, false, a.describe() + " — " + why); }
+    static Outcome fail(DeviceActions.Action a, String why) { return new Outcome(a, false, a.describe() + " — " + why); }
 }
