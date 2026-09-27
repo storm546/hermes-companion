@@ -23,6 +23,7 @@ public class CaptureTileService extends TileService {
         }
     }
 
+    @android.annotation.SuppressLint("StartActivityAndCollapseDeprecated") // pre-34 path only
     @Override public void onClick() {
         super.onClick();
         try {

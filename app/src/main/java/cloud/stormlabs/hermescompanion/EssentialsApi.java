@@ -243,7 +243,11 @@ public final class EssentialsApi {
         return trim.isEmpty() ? new JSONObject() : new JSONObject(trim);
     }
 
-    private static String path(String raw) { return URLEncoder.encode(raw == null ? "" : raw, StandardCharsets.UTF_8).replace("+", "%20"); }
+    /** The Charset overload of URLEncoder.encode is API 33+; the String overload works on every supported release. */
+    private static String path(String raw) {
+        try { return URLEncoder.encode(raw == null ? "" : raw, StandardCharsets.UTF_8.name()).replace("+", "%20"); }
+        catch (java.io.UnsupportedEncodingException e) { throw new IllegalStateException(e); }
+    }
 
     private static String number(double value) {
         String text = Double.toString(value);
