@@ -50,10 +50,21 @@ final class DeviceActionRunner {
 
     /** Run every action in order; at most one of them should bring another app to the front. */
     static List<Outcome> runAll(Context c, List<DeviceActions.Action> actions) {
+        return runAll(c, actions, null, null);
+    }
+    static List<Outcome> runAll(Context c, List<DeviceActions.Action> actions, String sessionId) {
+        return runAll(c, actions, sessionId, null);
+    }
+    static List<Outcome> runAll(Context c, List<DeviceActions.Action> actions, String sessionId, String replyKey) {
         List<Outcome> out = new ArrayList<>();
+        boolean paused = new SettingsStore(c).agentPaused();
         for (DeviceActions.Action a : actions) {
-            try { out.add(run(c, a)); }
-            catch (Throwable t) { out.add(new Outcome(a, false, a.describe() + " failed: " + (t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage()))); }
+            Outcome result;
+            try { result = paused ? refused(a, "Paused in the permission centre") : run(c, a); }
+            catch (Throwable t) { result = new Outcome(a, false, a.describe() + " failed: " + (t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage())); }
+            out.add(result);
+            ActivityLog.log(c, DeviceActions.isQuery(a.type) ? "query" : "action", a.describe(),
+                    result.message + (result.result.isEmpty() ? "" : "\n" + result.result), result.ok, sessionId, replyKey);
         }
         return out;
     }

@@ -481,7 +481,7 @@ public final class HermesVoiceSession extends VoiceInteractionSession implements
         if (!run.actionsHandled) {
             run.actionsHandled = true;
             if (!run.pendingActions.isEmpty()) {
-                List<DeviceActionRunner.Outcome> results = DeviceActionRunner.runAll(getContext(), run.pendingActions);
+                List<DeviceActionRunner.Outcome> results = DeviceActionRunner.runAll(getContext(), run.pendingActions, run.sessionId);
                 String summary = DeviceActionRunner.summary(results);
                 if (!summary.isEmpty()) toolLine.setText(summary);
             }

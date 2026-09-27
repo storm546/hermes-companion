@@ -381,6 +381,15 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
 
     private void renderMessages(boolean toBottom) {
         messages.removeAllViews();
+        java.util.Map<String, StringBuilder> reports = new java.util.HashMap<>();
+        List<ActivityLog.Entry> entries = ActivityLog.forSession(this, sessionId, Integer.MAX_VALUE);
+        for (int i = entries.size() - 1; i >= 0; i--) {
+            ActivityLog.Entry e = entries.get(i);
+            if (e.replyKey == null) continue;
+            StringBuilder report = reports.computeIfAbsent(e.replyKey, key -> new StringBuilder());
+            if (report.length() > 0) report.append('\n');
+            report.append(e.ok ? "✓ " : "✕ ").append(e.detail.split("\n", 2)[0]);
+        }
         if (history.isEmpty() && runs.run(sessionId) == null) { renderEmptyState(); return; }
         if (hasMore) {
             TextView more = pill("Load earlier messages", Ui.BLUE);
@@ -405,8 +414,8 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
                 groupedWithPrevious = m.role.equals(lastRole);
                 addBubble(m, messages);
                 lastRole = m.role;
-                String report = "assistant".equals(m.role) ? actionReports.get(replyKey(sessionId, m.content)) : null;
-                if (report != null) messages.addView(actionChip(report), toolParams());
+                StringBuilder report = "assistant".equals(m.role) ? reports.get(replyKey(sessionId, m.content)) : null;
+                if (report != null) messages.addView(actionChip(report.toString()), toolParams());
                 if (m == lastReply) messages.addView(replyActions(m), match(-2));
             } else if (!m.toolCalls.isEmpty()) lastRole = "tool";
             for (HermesApi.ToolCall t : m.toolCalls) messages.addView(toolCard(t), toolParams());
@@ -443,11 +452,8 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
 
     private MarkdownView.Fetcher fetcher() { return url -> api.fetchBytes(url, 8 * 1024 * 1024); }
 
-    /** What device actions did, keyed by the reply that asked for them (session + reply text). */
-    private static final java.util.Map<String, String> actionReports = new java.util.HashMap<>();
-
     private static String replyKey(String session, String reply) {
-        return session + "\u0000" + DeviceActions.parse(reply == null ? "" : reply).cleanText.trim();
+        return ReplyKeys.key(session, DeviceActions.parse(reply == null ? "" : reply).cleanText);
     }
 
     /** Set while rendering history: a bubble right after one from the same sender sits tighter. */
@@ -764,9 +770,8 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         if (!run.actionsHandled) {
             run.actionsHandled = true;
             if (!run.pendingActions.isEmpty()) {
-                List<DeviceActionRunner.Outcome> results = DeviceActionRunner.runAll(this, run.pendingActions);
-                // Kept past the transcript reload so the user sees what actually happened on the phone.
-                actionReports.put(replyKey(sessionId, run.finalText()), DeviceActionRunner.summary(results));
+                List<DeviceActionRunner.Outcome> results = DeviceActionRunner.runAll(this, run.pendingActions,
+                        run.sessionId, replyKey(run.sessionId, run.finalText()));
                 // Agent loop: query results go straight back to Hermes so it can take the next step.
                 String followUp = DeviceActionRunner.resultsMessage(results);
                 if (followUp != null) {

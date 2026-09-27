@@ -1,0 +1,205 @@
+package cloud.stormlabs.hermescompanion;
+
+import android.Manifest;
+import android.app.Activity;
+import android.app.NotificationManager;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.net.Uri;
+import android.os.Bundle;
+import android.provider.Settings;
+import android.text.format.DateUtils;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.ImageButton;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import java.text.DateFormat;
+import java.util.Date;
+import java.util.List;
+import java.util.function.Consumer;
+
+/** One place to pause phone actions, manage opt-ins and inspect their local history. */
+public final class PermissionCentreActivity extends Activity {
+    private SettingsStore store;
+    private LinearLayout body;
+
+    private int dp(int n) { return Ui.dp(this, n); }
+    private LinearLayout.LayoutParams match(int h) { return new LinearLayout.LayoutParams(-1, h < 0 ? h : dp(h)); }
+
+    @Override public void onCreate(Bundle state) {
+        super.onCreate(state);
+        Ui.legacyWindowInsets(this);
+        store = new SettingsStore(this);
+        getWindow().setStatusBarColor(Ui.BAR);
+        getWindow().setNavigationBarColor(Ui.BG);
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(Ui.BG);
+        LinearLayout bar = new LinearLayout(this);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setBackgroundColor(Ui.BAR);
+        ImageButton back = Ui.icon(this, R.drawable.ic_back, "Back");
+        back.setOnClickListener(v -> finish());
+        bar.addView(back, new LinearLayout.LayoutParams(dp(52), dp(56)));
+        bar.addView(Ui.text(this, "Permission centre", 19, Ui.TEXT, true));
+        root.addView(bar, match(56));
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(dp(12), dp(16), dp(12), dp(28));
+        scroll.addView(body);
+        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        setContentView(root);
+        Ui.fitInsets(root, root);
+    }
+
+    @Override protected void onResume() { super.onResume(); if (body != null) render(); }
+
+    private void render() {
+        body.removeAllViews();
+        LinearLayout master = new LinearLayout(this);
+        master.setOrientation(LinearLayout.VERTICAL);
+        master.setPadding(dp(16), dp(16), dp(16), dp(12));
+        master.setBackground(Ui.stroke(this, store.agentPaused() ? 0xff2b2023 : 0xff1b2a29,
+                store.agentPaused() ? Ui.RED : Ui.GREEN, 16));
+        TextView eyebrow = Ui.text(this, store.agentPaused() ? "PAUSED" : "READY", 11,
+                store.agentPaused() ? Ui.RED : Ui.GREEN, true);
+        eyebrow.setLetterSpacing(.1f);
+        master.addView(eyebrow);
+        toggle(master, "Hermes can act on this phone", "Pause all phone actions and lookups at once",
+                !store.agentPaused(), checked -> { store.agentPaused(!checked); render(); });
+        body.addView(master, match(-2));
+
+        LinearLayout access = section("HERMES OPT-INS");
+        toggle(access, "Device actions", "Timers, apps, navigation and phone controls", store.deviceActions(), store::deviceActions);
+        toggle(access, "Phone context", "Time, battery and network sent with a turn", store.shareDeviceContext(), store::shareDeviceContext);
+        toggle(access, "Location", "Approximate location when available", store.shareLocation(), store::shareLocation);
+        toggle(access, "Screen context", "Visible text when you invoke the assistant", store.useScreenContext(), store::useScreenContext);
+        toggle(access, "Calendar", "Read upcoming events", store.allowCalendar(), store::allowCalendar);
+        toggle(access, "Contacts", "Find people to call or message", store.allowContacts(), store::allowContacts);
+        toggle(access, "Clipboard", "Read copied text when asked", store.allowClipboard(), store::allowClipboard);
+
+        LinearLayout android = section("ANDROID PERMISSIONS");
+        permission(android, "Microphone", granted(Manifest.permission.RECORD_AUDIO));
+        NotificationManager notifications = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+        permission(android, "Notifications", notifications != null && notifications.areNotificationsEnabled());
+        permission(android, "Contacts", granted(Manifest.permission.READ_CONTACTS));
+        permission(android, "Calendar", granted(Manifest.permission.READ_CALENDAR));
+        permission(android, "Location", granted(Manifest.permission.ACCESS_COARSE_LOCATION)
+                || granted(Manifest.permission.ACCESS_FINE_LOCATION));
+
+        LinearLayout activity = section("ACTIVITY");
+        LinearLayout actions = new LinearLayout(this);
+        actions.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        actions.addView(button("EXPORT", () -> export()), new LinearLayout.LayoutParams(dp(82), dp(48)));
+        actions.addView(button("CLEAR", () -> Sheets.confirm(this, "Clear activity?",
+                "This removes the local log and the action cards in chat.", "Clear", true,
+                () -> { ActivityLog.clear(this); render(); })), new LinearLayout.LayoutParams(dp(72), dp(48)));
+        activity.addView(actions, match(48));
+        List<ActivityLog.Entry> entries = ActivityLog.recent(this, 100);
+        if (entries.isEmpty()) {
+            TextView empty = Ui.text(this, "No phone activity yet", 14, Ui.SUB, false);
+            empty.setPadding(dp(16), dp(16), dp(16), dp(20));
+            activity.addView(empty);
+        }
+        for (ActivityLog.Entry entry : entries) activity.addView(activityRow(entry), match(-2));
+    }
+
+    private LinearLayout section(String name) {
+        TextView label = Ui.text(this, name, 11, Ui.BLUE, true);
+        label.setLetterSpacing(.09f);
+        label.setPadding(dp(10), dp(22), 0, dp(8));
+        body.addView(label);
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(Ui.round(this, Ui.SURFACE, 16));
+        body.addView(card, match(-2));
+        return card;
+    }
+
+    private void toggle(LinearLayout parent, String title, String subtitle, boolean checked, Consumer<Boolean> save) {
+        LinearLayout row = row(title, subtitle);
+        HermesSwitch sw = new HermesSwitch(this);
+        sw.setContentDescription(title);
+        sw.setChecked(checked);
+        sw.setListener(on -> save.accept(on));
+        row.addView(sw, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        row.setOnClickListener(v -> sw.performClick());
+        parent.addView(row, match(72));
+    }
+
+    private void permission(LinearLayout parent, String title, boolean granted) {
+        LinearLayout row = row(title, granted ? "Granted · manage in Android settings" : "Not granted · open Android settings");
+        TextView arrow = Ui.text(this, "›", 25, Ui.FAINT, false);
+        row.addView(arrow);
+        row.setBackground(Ui.ripple(this, Ui.SURFACE, 12));
+        row.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.parse("package:" + getPackageName()))));
+        parent.addView(row, match(68));
+    }
+
+    private LinearLayout row(String title, String subtitle) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(16), dp(5), dp(16), dp(5));
+        LinearLayout copy = new LinearLayout(this);
+        copy.setOrientation(LinearLayout.VERTICAL);
+        copy.addView(Ui.text(this, title, 15, Ui.TEXT, false));
+        TextView sub = Ui.text(this, subtitle, 12, Ui.SUB, false);
+        sub.setMaxLines(2);
+        copy.addView(sub);
+        row.addView(copy, new LinearLayout.LayoutParams(0, -2, 1));
+        return row;
+    }
+
+    private View activityRow(ActivityLog.Entry entry) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(16), dp(10), dp(16), dp(10));
+        card.setBackground(Ui.ripple(this, Ui.SURFACE, 0));
+        String icon = "query".equals(entry.kind) ? "⌕" : "push".equals(entry.kind) ? "↑"
+                : "approval".equals(entry.kind) ? "✓" : "restart".equals(entry.kind) ? "↻" : "⚡";
+        String relative = DateUtils.getRelativeTimeSpanString(entry.ts, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString();
+        TextView line = Ui.text(this, icon + "  " + entry.title, 14, entry.ok ? Ui.TEXT : Ui.RED, false);
+        line.setMaxLines(2);
+        card.addView(line);
+        TextView meta = Ui.text(this, relative + "  ·  " + (entry.ok ? "OK" : "FAILED"), 11,
+                entry.ok ? Ui.GREEN : Ui.RED, true);
+        meta.setPadding(dp(26), dp(3), 0, 0);
+        card.addView(meta);
+        TextView detail = Ui.text(this, entry.detail, 12, Ui.SUB, false);
+        detail.setTextIsSelectable(true);
+        detail.setPadding(dp(26), dp(8), 0, dp(3));
+        detail.setVisibility(View.GONE);
+        card.addView(detail);
+        card.setOnClickListener(v -> detail.setVisibility(detail.getVisibility() == View.GONE ? View.VISIBLE : View.GONE));
+        return card;
+    }
+
+    private TextView button(String title, Runnable action) {
+        TextView button = Ui.text(this, title, 12, Ui.BLUE, true);
+        button.setGravity(Gravity.CENTER);
+        button.setBackground(Ui.ripple(this, Ui.SURFACE, 10));
+        button.setOnClickListener(v -> action.run());
+        return button;
+    }
+
+    private boolean granted(String permission) { return checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED; }
+
+    private void export() {
+        StringBuilder text = new StringBuilder("Hermes Companion activity\n\n");
+        for (ActivityLog.Entry entry : ActivityLog.recent(this, 100)) {
+            text.append(DateFormat.getDateTimeInstance().format(new Date(entry.ts))).append(" · ")
+                    .append(entry.kind).append(" · ").append(entry.ok ? "OK" : "FAILED").append(" · ")
+                    .append(entry.title).append('\n').append(entry.detail).append("\n\n");
+        }
+        startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain")
+                .putExtra(Intent.EXTRA_TEXT, text.toString()), "Export activity"));
+    }
+}

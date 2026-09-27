@@ -50,7 +50,7 @@ final class DeviceContext {
             b.append("\nSCREEN CONTEXT: the user invoked you from another app. Visible text on their screen:\n\"\"\"\n").append(s).append("\n\"\"\"\n"
                     + "If they say \"this\", \"that\" or \"here\" they probably mean what is on screen.\n");
         }
-        if (store.deviceActions()) b.append('\n').append(DeviceActions.instructions());
+        if (store.deviceActions() && !store.agentPaused()) b.append('\n').append(DeviceActions.instructions());
         String out = b.toString().trim();
         return out.isEmpty() ? null : out;
     }

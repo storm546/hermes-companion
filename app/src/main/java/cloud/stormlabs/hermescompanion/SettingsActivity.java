@@ -81,6 +81,11 @@ public final class SettingsActivity extends Activity {
         body.removeAllViews();
         body.addView(hero(), match(-2));
 
+        LinearLayout trust = section("TRUST & CONTROL");
+        addRow(trust, R.drawable.ic_info, 0xff416f9f, "Permission centre",
+                "Pause actions, review access and activity", false,
+                v -> startActivity(new Intent(this, PermissionCentreActivity.class)));
+
         LinearLayout connection = section("CONNECTION");
         addRow(connection, R.drawable.ic_link, 0xff3f82d0, "Hermes server",
                 host(store.endpoint()), true, v -> startActivity(new Intent(this, ConnectionActivity.class)));
