@@ -20,9 +20,6 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
-import android.speech.RecognizerIntent;
-import android.speech.tts.TextToSpeech;
-import android.speech.tts.UtteranceProgressListener;
 import android.text.Editable;
 import android.text.TextUtils;
 import android.text.TextWatcher;
@@ -68,7 +65,7 @@ import java.util.concurrent.Executors;
 public final class ChatActivity extends Activity implements RunManager.Observer {
     public static final String EXTRA_SESSION_ID = "session_id", EXTRA_TITLE = "title", EXTRA_MODEL = "model", EXTRA_PROMPT = "prompt",
             EXTRA_VOICE = "voice", EXTRA_IMAGES = "images", EXTRA_AUTOSEND = "autosend";
-    private static final int VOICE_REQ = 91, MIC_REQ = 92, CAMERA_REQ = 81, GALLERY_REQ = 82, FILE_REQ = 83, NOTIFY_REQ = 93;
+    private static final int MIC_REQ = 92, CAMERA_REQ = 81, GALLERY_REQ = 82, FILE_REQ = 83, NOTIFY_REQ = 93;
     private static final int PAGE = 60, MAX_IMAGES = 6;
     private static final String[][] COMMANDS = {
             {"new", "Start a fresh conversation"}, {"sessions", "Switch conversation"}, {"stop", "Stop the active run"},
@@ -90,7 +87,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
     private TextView titleView, subView, runStrip, replyText, attachLabel;
     private LinearLayout messages, liveBox, replyBar, commandPanel, attachBar, attachThumbs;
     private ScrollView scroller; private EditText composer; private ImageButton sendMic;
-    private HermesApi.Message replyTarget; private TextToSpeech tts; private boolean ttsReady;
+    private HermesApi.Message replyTarget; private Speaker speaker;
     private final List<HermesApi.Message> history = new ArrayList<>();
     private final List<String> pendingImages = new ArrayList<>();
     /** Text files ride inline as fenced blocks: the gateway rejects file parts on this endpoint. */
@@ -168,7 +165,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
     @Override protected void onDestroy() {
         super.onDestroy();
         network.shutdownNow();
-        if (tts != null) tts.shutdown();
+        if (speaker != null) speaker.shutdown();
     }
 
     private HermesApi client() { return new HermesApi(store.endpoint(), store.apiKey(), store.sessionId()); }
@@ -1245,31 +1242,20 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
                 Sheets.Item.of(R.drawable.ic_new, Ui.BLUE, "New conversation", "Start with clean context", () -> createSession("New conversation")));
     }
 
-    /** Skill picked in the catalog: prime the composer. */
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
         handleAttachmentResult(request, result, data);
-        if (request == VOICE_REQ && result == RESULT_OK && data != null) {
-            ArrayList<String> r = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
-            if (r != null && !r.isEmpty()) {
-                String spoken = r.get(0);
-                CompanionCommand c = CompanionCommand.parse(spoken);
-                if (c != null) executeCommand(c); else sendText(spoken, true);
-            }
-        }
     }
 
     // ── voice ───────────────────────────────────────────────────────────────────────────────────
 
+    /** Self-hosted voice: record, transcribe on the user's Whisper server, send. */
     private void startVoice() {
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, MIC_REQ); return; }
-        if (tts != null) tts.stop();
-        try {
-            Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag()).putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to Hermes")
-                    .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3);
-            startActivityForResult(i, VOICE_REQ);
-        } catch (Exception e) { toast("No speech recognizer installed"); }
+        if (speaker != null) speaker.stop();
+        VoiceSheet.show(this, store, text -> {
+            CompanionCommand c = CompanionCommand.parse(text);
+            if (c != null) executeCommand(c); else sendText(text, true);
+        });
     }
 
     @Override public void onRequestPermissionsResult(int request, String[] p, int[] g) {
@@ -1283,27 +1269,14 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
     }
 
     private void initTts() {
-        tts = new TextToSpeech(this, status -> {
-            if (status != TextToSpeech.SUCCESS) return;
-            ttsReady = true;
-            tts.setLanguage(Locale.getDefault());
-            tts.setSpeechRate(store.speechRate());
-            tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
-                public void onStart(String id) {}
-                public void onError(String id) {}
-                public void onDone(String id) {
-                    // Hands-free: when a spoken reply finishes, listen for the follow-up.
-                    if ("converse".equals(id)) runOnUiThread(() -> { if (resumed && !busy()) startVoice(); });
-                }
-            });
-        });
+        speaker = new Speaker(this, store);
+        // Hands-free: when a spoken reply finishes, listen for the follow-up.
+        speaker.onDone(id -> { if ("converse".equals(id)) runOnUiThread(() -> { if (resumed && !busy()) startVoice(); }); });
     }
 
     private void speak(String text, boolean thenListen) {
-        if (tts == null || !ttsReady) { toast("Voice not ready yet"); return; }
-        if (text == null || text.trim().isEmpty()) return;
-        tts.setSpeechRate(store.speechRate());
-        tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, thenListen ? "converse" : "hermes");
+        if (speaker == null || text == null || text.trim().isEmpty()) return;
+        speaker.speak(text, thenListen ? "converse" : "hermes");
     }
 
     // ── small helpers ───────────────────────────────────────────────────────────────────────────

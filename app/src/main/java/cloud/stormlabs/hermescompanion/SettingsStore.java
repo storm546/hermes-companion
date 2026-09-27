@@ -61,6 +61,20 @@ public final class SettingsStore {
     public String assistantSessionId() { return prefs.getString("assistant_session", ""); }
     public void assistantSessionId(String v) { prefs.edit().putString("assistant_session", v == null ? "" : v).apply(); }
 
+    /* ---- self-hosted voice ---- */
+    /** Wyoming Whisper server "host:port"; empty means the Hermes host on port 10300. */
+    public String whisperAddress() {
+        String v = prefs.getString("whisper", "");
+        return v == null || v.trim().isEmpty() ? WhisperClient.defaultFor(endpoint()) : v.trim();
+    }
+    public void whisperAddress(String v) { prefs.edit().putString("whisper", v == null ? "" : v.trim()).apply(); }
+    /** Whisper language: "auto" leaves it to the server. */
+    public String speechLanguage() { return prefs.getString("speech_lang", "auto"); }
+    public void speechLanguage(String v) { prefs.edit().putString("speech_lang", v).apply(); }
+    /** Text-to-speech engine package; empty picks the first non-Google engine installed. */
+    public String ttsEngine() { return prefs.getString("tts_engine", ""); }
+    public void ttsEngine(String v) { prefs.edit().putString("tts_engine", v == null ? "" : v).apply(); }
+
     public String history() { return prefs.getString("history", "[]"); }
     public void history(String value) { prefs.edit().putString("history", value).apply(); }
 

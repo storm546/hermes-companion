@@ -20,6 +20,7 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -113,8 +114,12 @@ public final class SettingsActivity extends Activity {
                 v -> onContactsRowClicked());
 
         LinearLayout voice = section("VOICE");
-        addRow(voice, R.drawable.ic_voice, 0xff318f88, "Speech recognition",
-                "System recognizer · push to talk", true, v -> openVoiceSettings());
+        addRow(voice, R.drawable.ic_mic, 0xff318f88, "Whisper server",
+                store.whisperAddress() + " · self-hosted speech-to-text", true, v -> editWhisper());
+        addRow(voice, R.drawable.ic_voice, 0xff3f82d0, "Speech language",
+                languageLabel(store.speechLanguage()), true, v -> pickLanguage());
+        addRow(voice, R.drawable.ic_voice, 0xff7658b6, "Voice engine",
+                engineLabel(), true, v -> pickEngine());
         addToggle(voice, R.drawable.ic_voice, 0xff416f9f, "Speak replies",
                 "Read answers aloud when you ask by voice", store.speakReplies(),
                 checked -> store.speakReplies(checked));
@@ -298,13 +303,60 @@ public final class SettingsActivity extends Activity {
         float current = store.speechRate();
         Sheets.actions(this, "Speech rate", "Playback speed for spoken replies",
                 speechRateItem(0.8f, current), speechRateItem(1.0f, current),
-                speechRateItem(1.2f, current), speechRateItem(1.5f, current));
+                speechRateItem(1.2f, current), speechRateItem(1.5f, current), speechRateItem(1.8f, current));
     }
 
     private Sheets.Item speechRateItem(float rate, float current) {
         String label = String.format(java.util.Locale.US, "%.1fx", rate);
         String subtitle = rate == current ? "Current" : null;
-        return Sheets.Item.of(R.drawable.ic_voice, 0xff416f9f, label, subtitle, () -> store.speechRate(rate));
+        return Sheets.Item.of(R.drawable.ic_voice, 0xff416f9f, label, subtitle, () -> { store.speechRate(rate); render(); });
+    }
+
+    /** Test the Wyoming Whisper server with a short silent clip before saving the address. */
+    private void editWhisper() {
+        Sheets.input(this, "Whisper server", "host:port of a Wyoming faster-whisper server (e.g. openclaw:10300). Voice never uses Google.",
+                store.whisperAddress(), "host:10300", value -> {
+                    store.whisperAddress(value);
+                    render();
+                    Toast.makeText(this, "Testing " + value + "…", Toast.LENGTH_SHORT).show();
+                    network.submit(() -> {
+                        String result;
+                        try { WhisperClient.parse(value).transcribe(new byte[WhisperClient.RATE], null); result = "Whisper is reachable"; }
+                        catch (Exception e) { result = "Can't reach Whisper: " + HermesApi.friendly(e); }
+                        String r = result;
+                        runOnUiThread(() -> Toast.makeText(this, r, Toast.LENGTH_LONG).show());
+                    });
+                });
+    }
+
+    private static final String[][] LANGUAGES = {{"auto", "Server default"}, {"en", "English"}, {"de", "German"}, {"bg", "Bulgarian"},
+            {"fr", "French"}, {"es", "Spanish"}, {"it", "Italian"}, {"nl", "Dutch"}, {"pl", "Polish"}, {"ru", "Russian"}, {"tr", "Turkish"}};
+
+    private static String languageLabel(String code) {
+        for (String[] l : LANGUAGES) if (l[0].equals(code)) return l[1];
+        return code;
+    }
+
+    private void pickLanguage() {
+        java.util.List<Sheets.Choice> choices = new java.util.ArrayList<>();
+        for (String[] l : LANGUAGES) choices.add(new Sheets.Choice(l[1], l[0], l[0].equals(store.speechLanguage())));
+        Sheets.picker(this, "Speech language", "What you speak to Whisper in", choices, c -> { store.speechLanguage(c.subtitle); render(); });
+    }
+
+    private String engineLabel() {
+        String picked = Speaker.pickEngine(this, store.ttsEngine());
+        if (picked == null) return "System default";
+        for (android.speech.tts.TextToSpeech.EngineInfo e : Speaker.engines(this)) if (e.name.equals(picked)) return e.label + (Speaker.GOOGLE.equals(e.name) ? "" : " · not Google");
+        return picked;
+    }
+
+    private void pickEngine() {
+        java.util.List<Sheets.Choice> choices = new java.util.ArrayList<>();
+        String current = Speaker.pickEngine(this, store.ttsEngine());
+        for (android.speech.tts.TextToSpeech.EngineInfo e : Speaker.engines(this))
+            choices.add(new Sheets.Choice(e.label, e.name, e.name.equals(current)));
+        if (choices.isEmpty()) { Toast.makeText(this, "No text-to-speech engines installed", Toast.LENGTH_SHORT).show(); return; }
+        Sheets.picker(this, "Voice engine", "Used to read replies aloud", choices, c -> { store.ttsEngine(c.subtitle); render(); });
     }
 
     private void openNotificationSettings() {

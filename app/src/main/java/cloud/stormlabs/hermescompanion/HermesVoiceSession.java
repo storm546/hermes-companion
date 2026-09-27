@@ -12,11 +12,6 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.service.voice.VoiceInteractionSession;
-import android.speech.RecognitionListener;
-import android.speech.RecognizerIntent;
-import android.speech.SpeechRecognizer;
-import android.speech.tts.TextToSpeech;
-import android.speech.tts.UtteranceProgressListener;
 import android.text.TextUtils;
 import android.util.Base64;
 import android.view.Gravity;
@@ -55,10 +50,9 @@ public final class HermesVoiceSession extends VoiceInteractionSession implements
     private String sessionId, sessionTitle = "Hermes";
 
     private RunManager.LiveRun currentRun;
-    private SpeechRecognizer recognizer;
+    private VoiceRecorder recorder;
     private boolean listening;
-    private TextToSpeech tts;
-    private boolean ttsReady;
+    private Speaker speaker;
 
     // Screen context captured by the framework for this invocation only.
     private String screenText;
@@ -267,8 +261,8 @@ public final class HermesVoiceSession extends VoiceInteractionSession implements
     @Override public void onHide() {
         super.onHide();
         stopListening();
-        if (recognizer != null) { try { recognizer.destroy(); } catch (Throwable ignored) { } recognizer = null; }
-        if (tts != null) { try { tts.stop(); tts.shutdown(); } catch (Throwable ignored) { } tts = null; ttsReady = false; }
+        if (recorder != null) { recorder.cancel(); recorder = null; }
+        if (speaker != null) { speaker.shutdown(); speaker = null; }
         runs.removeObserver(this);
         if (currentRun != null && currentRun.sessionId.equals(runs.visibleSession())) runs.setVisibleSession(null);
         currentRun = null;
@@ -362,58 +356,42 @@ public final class HermesVoiceSession extends VoiceInteractionSession implements
 
     // ── speech recognition ──────────────────────────────────────────────────────────────────────
 
+    /** Self-hosted: record with end-of-speech detection, transcribe on the user's Whisper server. */
     private void startListening() {
         if (getContext().checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             permissionRow.setVisibility(View.VISIBLE); micButton.setVisibility(View.GONE);
             return;
         }
         if (currentRun != null && currentRun.active()) return;
-        if (tts != null) try { tts.stop(); } catch (Throwable ignored) { }
-        try {
-            if (recognizer == null) {
-                recognizer = SpeechRecognizer.createSpeechRecognizer(getContext());
-                recognizer.setRecognitionListener(new RecognitionListener() {
-                    @Override public void onReadyForSpeech(Bundle params) { statusLine.setText("Listening…"); }
-                    @Override public void onBeginningOfSpeech() { }
-                    @Override public void onRmsChanged(float rmsdB) { }
-                    @Override public void onBufferReceived(byte[] buffer) { }
-                    @Override public void onEndOfSpeech() { statusLine.setText("Thinking…"); }
-                    @Override public void onError(int error) {
-                        listening = false;
-                        if (error != SpeechRecognizer.ERROR_NO_MATCH && error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT) statusLine.setText("Didn't catch that · tap the mic to try again");
-                        else statusLine.setText("Tap the mic, or type below");
-                    }
-                    @Override public void onResults(Bundle results) {
-                        listening = false;
-                        List<String> matches = results == null ? null : results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-                        if (matches != null && !matches.isEmpty() && !matches.get(0).trim().isEmpty()) submit(matches.get(0).trim(), true);
-                        else statusLine.setText("Tap the mic, or type below");
-                    }
-                    @Override public void onPartialResults(Bundle partialResults) {
-                        List<String> matches = partialResults == null ? null : partialResults.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-                        if (matches != null && !matches.isEmpty()) transcriptLine.setText(matches.get(0));
-                    }
-                    @Override public void onEvent(int eventType, Bundle params) { }
-                });
+        if (speaker != null) speaker.stop();
+        if (recorder != null && recorder.running()) return;
+        listening = true;
+        transcriptLine.setText("");
+        statusLine.setText("Listening…");
+        recorder = new VoiceRecorder(true);
+        recorder.start(new VoiceRecorder.Listener() {
+            public void onLevel(float level) {
+                main.post(() -> { int dots = 1 + (int) (level * 12); StringBuilder b = new StringBuilder("Listening "); for (int i = 0; i < Math.min(8, dots); i++) b.append('•'); statusLine.setText(b); });
             }
-            Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
-                    .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                    .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getContext().getPackageName());
-            listening = true;
-            transcriptLine.setText("");
-            statusLine.setText("Listening…");
-            recognizer.startListening(i);
-        } catch (Throwable t) {
-            listening = false;
-            statusLine.setText("Speech recognition isn't available · type below");
-        }
+            public void onError(String message) { main.post(() -> { listening = false; statusLine.setText("Microphone problem · " + message); }); }
+            public void onDone(byte[] pcm, boolean heardSpeech) {
+                main.post(() -> { listening = false; statusLine.setText(heardSpeech ? "Transcribing…" : "Didn't catch that · tap the mic, or type below"); });
+                if (!heardSpeech) return;
+                new Thread(() -> {
+                    try {
+                        String text = WhisperClient.parse(store.whisperAddress()).transcribe(pcm, store.speechLanguage());
+                        main.post(() -> { if (text.isEmpty()) statusLine.setText("Nothing recognised · tap the mic to retry"); else submit(text, true); });
+                    } catch (Exception e) {
+                        main.post(() -> statusLine.setText("Whisper unreachable (" + store.whisperAddress() + ") · type below"));
+                    }
+                }, "whisper").start();
+            }
+        });
     }
 
     private void stopListening() {
         listening = false;
-        if (recognizer != null) try { recognizer.stopListening(); } catch (Throwable ignored) { }
+        if (recorder != null) recorder.stop();
     }
 
     private void submitTyped() {
@@ -517,30 +495,13 @@ public final class HermesVoiceSession extends VoiceInteractionSession implements
 
     // ── text to speech ──────────────────────────────────────────────────────────────────────────
 
-    private void ensureTts(Runnable whenReady) {
-        if (tts != null) { if (ttsReady) whenReady.run(); return; }
-        tts = new TextToSpeech(getContext(), status -> {
-            if (status != TextToSpeech.SUCCESS) return;
-            ttsReady = true;
-            tts.setLanguage(Locale.getDefault());
-            tts.setSpeechRate(store.speechRate());
-            tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
-                @Override public void onStart(String utteranceId) { }
-                @Override public void onDone(String utteranceId) {
-                    if ("converse".equals(utteranceId) && store.conversationMode()) main.post(HermesVoiceSession.this::startListening);
-                }
-                @Override public void onError(String utteranceId) { }
-            });
-            whenReady.run();
-        });
-    }
-
     private void speak(String text) {
         if (text == null || text.trim().isEmpty()) return;
-        ensureTts(() -> {
-            tts.setSpeechRate(store.speechRate());
-            tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, store.conversationMode() ? "converse" : "hermes");
-        });
+        if (speaker == null) {
+            speaker = new Speaker(getContext(), store);
+            speaker.onDone(id -> { if ("converse".equals(id) && store.conversationMode()) main.post(HermesVoiceSession.this::startListening); });
+        }
+        speaker.speak(text, store.conversationMode() ? "converse" : "hermes");
     }
 
     // ── open in app / close ─────────────────────────────────────────────────────────────────────
