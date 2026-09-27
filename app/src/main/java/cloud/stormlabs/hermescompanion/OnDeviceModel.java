@@ -52,9 +52,9 @@ final class OnDeviceModel {
                 for (byte b : digest.digest()) hash.append(String.format(java.util.Locale.US, "%02x", b & 255));
                 if (!SHA256.equals(hash.toString())) throw new IllegalStateException("Model checksum mismatch");
             } finally { conn.disconnect(); }
-            try (TarArchiveInputStream tar = new TarArchiveInputStream(new BZip2CompressorInputStream(new FileInputStream(archive)))) {
-                TarArchiveEntry entry;
-                while ((entry = tar.getNextTarEntry()) != null) {
+            try (TarArchiveInputStream tar = new TarArchiveInputStream(new BZip2CompressorInputStream(new java.io.BufferedInputStream(new FileInputStream(archive), 1 << 16)))) {
+                TarArchiveEntry entry; int found = 0;
+                while (found < FILES.length && (entry = tar.getNextTarEntry()) != null) {
                     String name = entry.getName();
                     for (String expected : FILES) if (name.equals(expected) || name.endsWith("/" + expected)) {
                         if (!entry.isFile()) throw new IllegalStateException("Invalid model file");
@@ -62,6 +62,7 @@ final class OnDeviceModel {
                             byte[] buffer = new byte[65536]; int n;
                             while ((n = tar.read(buffer)) != -1) out.write(buffer, 0, n);
                         }
+                        found++;
                     }
                 }
             }
