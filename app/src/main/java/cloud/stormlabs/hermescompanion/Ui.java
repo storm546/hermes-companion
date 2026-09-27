@@ -32,6 +32,11 @@ public final class Ui {
     public static GradientDrawable circle(int fill){GradientDrawable d=new GradientDrawable();d.setShape(GradientDrawable.OVAL);d.setColor(fill);return d;}
     public static ImageButton icon(Context c,int res,String description){ImageButton b=new ImageButton(c);b.setImageResource(res);b.setContentDescription(description);b.setBackgroundColor(Color.TRANSPARENT);b.setImageTintList(ColorStateList.valueOf(SUB));b.setPadding(dp(c,10),dp(c,10),dp(c,10),dp(c,10));return b;}
     public static TextView avatar(Context c,String title,int color,int size){String clean=title==null?"H":title.trim();String initial=clean.isEmpty()?"H":clean.substring(0,1).toUpperCase();TextView v=text(c,initial,size*.34f,Color.WHITE,true);v.setGravity(Gravity.CENTER);v.setBackground(circle(color));return v;}
+    /** Lighten a colour per channel (adding to the packed int overflows one channel into the next). */
+    public static int lighten(int c, int amount) {
+        int r = Math.min(255, ((c >> 16) & 255) + amount), g = Math.min(255, ((c >> 8) & 255) + amount), b = Math.min(255, (c & 255) + amount);
+        return (c & 0xff000000) | (r << 16) | (g << 8) | b;
+    }
     public static int avatarColor(String id){int[] colors={0xff4f86c6,0xff6f64c2,0xffc06868,0xff4f9a83,0xffb07a47,0xff8b6aae};int h=id==null?0:id.hashCode();return colors[(h&0x7fffffff)%colors.length];}
 
     /**

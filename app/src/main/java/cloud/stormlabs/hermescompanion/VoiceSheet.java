@@ -95,7 +95,7 @@ final class VoiceSheet {
             }
             public void onDone(byte[] pcm, boolean heardSpeech) {
                 a.runOnUiThread(() -> {
-                    if (!heardSpeech) { status.setText("I didn't catch that"); hint.setText("Tap Done to try again, or Cancel"); orb.idle();
+                    if (!heardSpeech) { status.setText("I didn't catch that"); hint.setText("Tap Retry to try again"); orb.idle();
                         done.setText("Retry"); done.setOnClickListener(v -> { d.dismiss(); show(a, store, cb); }); return; }
                     status.setText("Transcribing…"); hint.setText("On your Whisper server"); orb.thinking();
                     done.setEnabled(false); done.setAlpha(.5f);

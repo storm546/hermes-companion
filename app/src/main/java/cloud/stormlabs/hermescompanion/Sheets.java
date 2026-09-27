@@ -35,6 +35,48 @@ public final class Sheets {
     public static void info(Activity a,String title,String subtitle,String[][] rows){Dialog d=dialog(a);LinearLayout box=sheet(a,title,subtitle);for(String[] row:rows){LinearLayout r=new LinearLayout(a);r.setOrientation(LinearLayout.VERTICAL);r.setPadding(dp(a,18),dp(a,10),dp(a,18),dp(a,10));TextView label=text(a,row[0].toUpperCase(),11,Ui.FAINT,true);label.setLetterSpacing(.08f);r.addView(label);TextView value=text(a,row[1],14,Ui.TEXT,false);value.setTextIsSelectable(true);value.setPadding(0,dp(a,3),0,0);r.addView(value);box.addView(r,lp(a,-1,-2));}TextView done=button(a,"DONE",Ui.BLUE,true);done.setGravity(Gravity.CENTER);done.setOnClickListener(v->d.dismiss());LinearLayout.LayoutParams p=lp(a,-1,50);p.setMargins(dp(a,12),dp(a,6),dp(a,12),dp(a,12));box.addView(done,p);present(a,d,box,false);}
     public static void list(Activity a,String title,String subtitle,List<String> items){Dialog d=dialog(a);LinearLayout box=sheet(a,title,subtitle);ScrollView scroll=new ScrollView(a);LinearLayout list=new LinearLayout(a);list.setOrientation(LinearLayout.VERTICAL);for(String raw:items){String[] bits=raw.split("\\|",2);LinearLayout row=new LinearLayout(a);row.setOrientation(LinearLayout.VERTICAL);row.setPadding(dp(a,18),dp(a,10),dp(a,18),dp(a,10));row.setBackground(Ui.ripple(a,Ui.BAR,0));row.addView(text(a,bits[0],15,Ui.TEXT,false));if(bits.length>1)row.addView(text(a,bits[1],12,Ui.SUB,false));list.addView(row,lp(a,-1,-2));}scroll.addView(list);box.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));present(a,d,box,true);}
 
+    /**
+     * A grid of big tiles on top and optional list rows below: the composer's "+" menu, where the
+     * common actions (camera, photos, files, voice) must be one tap and easy to hit.
+     */
+    public static void grid(Activity a, String title, Item[] tiles, Item... rows) {
+        Dialog d = dialog(a);
+        LinearLayout box = sheet(a, title, null);
+        android.widget.GridLayout grid = new android.widget.GridLayout(a);
+        grid.setColumnCount(4);
+        grid.setPadding(dp(a, 8), 0, dp(a, 8), dp(a, 6));
+        int cell = (a.getResources().getDisplayMetrics().widthPixels - dp(a, 32)) / 4;
+        for (Item item : tiles) {
+            LinearLayout t = new LinearLayout(a);
+            t.setOrientation(LinearLayout.VERTICAL);
+            t.setGravity(Gravity.CENTER);
+            t.setPadding(0, dp(a, 8), 0, dp(a, 8));
+            t.setBackground(Ui.ripple(a, Color.TRANSPARENT, 16));
+            ImageView icon = new ImageView(a);
+            icon.setImageResource(item.icon);
+            icon.setImageTintList(ColorStateList.valueOf(Color.WHITE));
+            icon.setPadding(dp(a, 13), dp(a, 13), dp(a, 13), dp(a, 13));
+            icon.setBackground(Ui.gradient(a, light(item.color), item.color, 18));
+            t.addView(icon, lp(a, 54, 54));
+            TextView label = text(a, item.title, 12, Ui.SUB, false);
+            label.setGravity(Gravity.CENTER);
+            label.setPadding(0, dp(a, 6), 0, 0);
+            label.setMaxLines(1);
+            t.addView(label, new LinearLayout.LayoutParams(-2, -2));
+            t.setContentDescription(item.title);
+            t.setOnClickListener(v -> { d.dismiss(); if (item.action != null) item.action.run(); });
+            grid.addView(t, new android.widget.GridLayout.LayoutParams(new android.view.ViewGroup.LayoutParams(cell, -2)));
+        }
+        box.addView(grid, lp(a, -1, -2));
+        if (rows.length > 0) {
+            View line = new View(a); line.setBackgroundColor(Ui.LINE);
+            LinearLayout.LayoutParams lpl = lp(a, -1, 1); lpl.setMargins(dp(a, 18), dp(a, 4), dp(a, 18), dp(a, 4));
+            box.addView(line, lpl);
+            for (Item item : rows) box.addView(actionRow(a, d, item), lp(a, -1, 60));
+        }
+        present(a, d, box, false);
+    }
+
     /** A row in a picker sheet. */
     public static final class Choice {
         public final String title, subtitle;

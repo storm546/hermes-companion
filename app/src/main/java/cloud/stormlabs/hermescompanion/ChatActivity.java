@@ -84,7 +84,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
     private boolean pinned, resumed, lastInputVoice, notifyAsked, liveDirty, hasMore;
     private int loadedCount;
 
-    private TextView titleView, subView, runStrip, replyText, attachLabel;
+    private TextView titleView, subView, runStrip, replyText, attachLabel, jumpButton;
     private LinearLayout messages, liveBox, replyBar, commandPanel, attachBar, attachThumbs;
     private ScrollView scroller; private EditText composer; private ImageButton sendMic;
     private HermesApi.Message replyTarget; private Speaker speaker;
@@ -194,6 +194,14 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         content.addView(messages, match(-2)); content.addView(liveBox, match(-2));
         scroller.addView(content);
         chatLayer.addView(scroller, new FrameLayout.LayoutParams(-1, -1));
+        jumpButton = Ui.text(this, "↓", 20, Ui.TEXT, true);
+        jumpButton.setGravity(Gravity.CENTER); jumpButton.setBackground(Ui.stroke(this, Ui.RAISED, Ui.LINE, 99));
+        jumpButton.setElevation(dp(6)); jumpButton.setContentDescription("Jump to latest");
+        jumpButton.setVisibility(View.GONE);
+        jumpButton.setOnClickListener(v -> { scroller.smoothScrollTo(0, scroller.getChildAt(0).getBottom()); jumpButton.setVisibility(View.GONE); });
+        FrameLayout.LayoutParams jp = new FrameLayout.LayoutParams(dp(44), dp(44), Gravity.BOTTOM | Gravity.END); jp.setMargins(0, 0, dp(14), dp(14));
+        chatLayer.addView(jumpButton, jp);
+        scroller.setOnScrollChangeListener((v, x, y, ox, oy) -> jumpButton.setVisibility(isNearBottom() ? View.GONE : View.VISIBLE));
         column.addView(chatLayer, new LinearLayout.LayoutParams(-1, 0, 1));
 
         replyBar = new LinearLayout(this); replyBar.setGravity(Gravity.CENTER_VERTICAL);
@@ -252,15 +260,13 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         LinearLayout outer = new LinearLayout(this); outer.setGravity(Gravity.BOTTOM);
         outer.setPadding(dp(6), dp(6), dp(6), dp(8)); outer.setBackgroundColor(Ui.BG);
         LinearLayout pill = new LinearLayout(this); pill.setGravity(Gravity.BOTTOM);
-        pill.setBackground(Ui.stroke(this, Ui.SURFACE, Ui.LINE, 22));
-        ImageButton quick = Ui.icon(this, R.drawable.ic_bolt, "Quick actions"); quick.setOnClickListener(v -> showActionSheet());
-        pill.addView(quick, new LinearLayout.LayoutParams(dp(44), dp(46)));
-        ImageButton clip = Ui.icon(this, R.drawable.ic_attach, "Attach photo or file"); clip.setOnClickListener(v -> showAttachSheet());
-        pill.addView(clip, new LinearLayout.LayoutParams(dp(42), dp(46)));
+        pill.setBackground(Ui.stroke(this, Ui.SURFACE, Ui.LINE, 24));
+        ImageButton plus = Ui.icon(this, R.drawable.ic_new, "Attach, skills and quick actions"); plus.setOnClickListener(v -> showPlusSheet());
+        pill.addView(plus, new LinearLayout.LayoutParams(dp(48), dp(48)));
         composer = new EditText(this);
         composer.setTextColor(Ui.TEXT); composer.setHintTextColor(Ui.FAINT); composer.setHint("Message Hermes");
         composer.setTextSize(16); composer.setBackgroundColor(Color.TRANSPARENT);
-        composer.setPadding(0, dp(11), dp(6), dp(10)); composer.setMinLines(1); composer.setMaxLines(6);
+        composer.setPadding(dp(2), dp(12), dp(14), dp(12)); composer.setMinLines(1); composer.setMaxLines(6);
         composer.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE | android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         composer.setImeOptions(EditorInfo.IME_ACTION_SEND);
         composer.setOnEditorActionListener((v, a, e) -> { if (a == EditorInfo.IME_ACTION_SEND) { sendComposer(); return true; } return false; });
@@ -280,7 +286,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
             else startVoice();
         });
         sendMic.setOnLongClickListener(v -> { if (busy()) { stopRun(); return true; } return false; });
-        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(dp(46), dp(46)); sp.setMargins(dp(6), 0, 0, 0);
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(dp(48), dp(48)); sp.setMargins(dp(6), 0, 0, 0);
         outer.addView(sendMic, sp);
         return outer;
     }
@@ -378,7 +384,9 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
             TextView more = pill("Load earlier messages", Ui.BLUE);
             more.setOnClickListener(v -> loadEarlier(more));
         }
-        String lastDay = "";
+        String lastDay = "", lastRole = "";
+        HermesApi.Message lastReply = null;
+        for (HermesApi.Message m : history) if ("assistant".equals(m.role) && !m.content.trim().isEmpty()) lastReply = m;
         for (HermesApi.Message m : history) {
             String day = day(m.timestamp);
             if (!day.equals(lastDay)) { datePill(day); lastDay = day; }
@@ -386,7 +394,12 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
             if ("tool".equals(m.role)) { for (HermesApi.ToolCall t : m.toolCalls) messages.addView(toolCard(t), toolParams()); continue; }
             if ("system".equals(m.role)) continue;
             if (!m.reasoning.isEmpty() && store.showReasoning() && !"user".equals(m.role)) messages.addView(reasoningBlock(m.reasoning, false), toolParams());
-            if (!m.content.isEmpty() || !m.images.isEmpty()) addBubble(m, messages);
+            if (!m.content.isEmpty() || !m.images.isEmpty()) {
+                groupedWithPrevious = m.role.equals(lastRole);
+                addBubble(m, messages);
+                lastRole = m.role;
+                if (m == lastReply) messages.addView(replyActions(m), match(-2));
+            } else if (!m.toolCalls.isEmpty()) lastRole = "tool";
             for (HermesApi.ToolCall t : m.toolCalls) messages.addView(toolCard(t), toolParams());
         }
         if (toBottom) scrollBottom();
@@ -421,6 +434,30 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
 
     private MarkdownView.Fetcher fetcher() { return url -> api.fetchBytes(url, 8 * 1024 * 1024); }
 
+    /** Set while rendering history: a bubble right after one from the same sender sits tighter. */
+    private boolean groupedWithPrevious;
+
+    /** Copy / read aloud / share / retry under Hermes' latest answer, without a long-press. */
+    private View replyActions(HermesApi.Message m) {
+        LinearLayout row = new LinearLayout(this); row.setPadding(dp(6), 0, 0, dp(4));
+        String clean = DeviceActions.parse(m.content).cleanText;
+        row.addView(miniAction(R.drawable.ic_copy, "Copy", () -> copy(clean)));
+        row.addView(miniAction(R.drawable.ic_voice, "Read aloud", () -> speak(Markdown.speakable(m.content), false)));
+        row.addView(miniAction(R.drawable.ic_share, "Share", () -> shareText(Markdown.plain(m.content))));
+        row.addView(miniAction(R.drawable.ic_reply, "Reply", () -> beginReply(m)));
+        return row;
+    }
+
+    private View miniAction(int icon, String label, Runnable action) {
+        ImageButton b = Ui.icon(this, icon, label);
+        b.setImageTintList(ColorStateList.valueOf(Ui.FAINT));
+        b.setPadding(dp(9), dp(9), dp(9), dp(9));
+        b.setBackground(Ui.ripple(this, Color.TRANSPARENT, 99));
+        b.setOnClickListener(v -> { v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); action.run(); });
+        b.setLayoutParams(new LinearLayout.LayoutParams(dp(36), dp(36)));
+        return b;
+    }
+
     private View addBubble(HermesApi.Message m, LinearLayout into) {
         boolean mine = "user".equals(m.role);
         LinearLayout wrap = new LinearLayout(this); wrap.setGravity(mine ? Gravity.END : Gravity.START);
@@ -443,10 +480,40 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         bubble.addView(time);
         bubble.setOnLongClickListener(lc);
         LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-2, -2);
-        bp.setMargins(mine ? dp(48) : 0, dp(2), mine ? 0 : dp(28), dp(2));
+        bp.setMargins(mine ? dp(48) : 0, groupedWithPrevious ? dp(1) : dp(5), mine ? 0 : dp(28), dp(1));
+        bubble.setBackground(mine ? Ui.gradient(this, 0xff4a7ae8, 0xff3b61c2, 18) : Ui.round(this, Ui.SURFACE, 18));
         wrap.addView(bubble, bp);
         into.addView(wrap, match(-2));
+        enableSwipeToReply(wrap, m);
+        groupedWithPrevious = false;
         return bubble;
+    }
+
+    /** Swipe a message to the right to reply to it, like a messaging app. Taps and long-presses still work. */
+    private void enableSwipeToReply(View row, HermesApi.Message m) {
+        final float threshold = dp(72), start = dp(18);
+        final float[] down = new float[2];
+        final boolean[] swiping = {false};
+        row.setOnTouchListener((v, e) -> {
+            switch (e.getActionMasked()) {
+                case android.view.MotionEvent.ACTION_DOWN: down[0] = e.getRawX(); down[1] = e.getRawY(); swiping[0] = false; return false;
+                case android.view.MotionEvent.ACTION_MOVE: {
+                    float dx = e.getRawX() - down[0], dy = Math.abs(e.getRawY() - down[1]);
+                    if (!swiping[0] && dx > start && dx > dy * 2) { swiping[0] = true; v.getParent().requestDisallowInterceptTouchEvent(true); }
+                    if (swiping[0]) { v.setTranslationX(Math.min(dx, threshold * 1.4f) * .7f); return true; }
+                    return false;
+                }
+                case android.view.MotionEvent.ACTION_UP: case android.view.MotionEvent.ACTION_CANCEL: {
+                    if (!swiping[0]) return false;
+                    boolean reply = e.getActionMasked() == android.view.MotionEvent.ACTION_UP && e.getRawX() - down[0] > threshold;
+                    v.animate().translationX(0).setDuration(160).start();
+                    if (reply) { v.performHapticFeedback(HapticFeedbackConstants.CONFIRM); beginReply(m); }
+                    swiping[0] = false;
+                    return true;
+                }
+                default: return false;
+            }
+        });
     }
 
     private View toolCard(HermesApi.ToolCall t) {
@@ -559,8 +626,14 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         bubble.setPadding(dp(12), dp(9), dp(12), dp(9)); bubble.setBackground(Ui.round(this, Ui.SURFACE, 18));
         if (shown.trim().isEmpty()) {
             String status = run.approval != null ? "Waiting for your approval…" : !run.lastToolLine.isEmpty() ? "Working · " + run.lastToolLine : run.runId == null ? "Connecting…" : "Thinking…";
-            TextView t = Ui.text(this, status, 14, Ui.SUB, false); t.setSingleLine(true); t.setEllipsize(TextUtils.TruncateAt.END);
-            bubble.addView(t);
+            LinearLayout row = new LinearLayout(this); row.setGravity(Gravity.CENTER_VERTICAL);
+            row.addView(new TypingDots(this));
+            if (run.approval != null || !run.lastToolLine.isEmpty() || run.runId == null) {
+                TextView t = Ui.text(this, status, 13, Ui.SUB, false); t.setSingleLine(true); t.setEllipsize(TextUtils.TruncateAt.END);
+                t.setPadding(dp(6), 0, 0, 0);
+                row.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
+            }
+            bubble.addView(row);
         } else {
             bubble.addView(MarkdownView.render(this, shown + " ▍", Ui.TEXT, 15, null, fetcher()));
         }
@@ -611,7 +684,10 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
     }
 
     private void updateRunStrip(RunManager.LiveRun run) {
-        if (run == null || !run.active()) { runStrip.setVisibility(View.GONE); return; }
+        boolean working = run != null && run.active();
+        subView.setText(working ? (run.approval != null ? "waiting for approval" : "working…") : modelLine());
+        subView.setTextColor(working ? Ui.AMBER : Ui.BLUE);
+        if (!working) { runStrip.setVisibility(View.GONE); return; }
         runStrip.setVisibility(View.VISIBLE);
         if (run.approval != null) { runStrip.setText("⚠  Waiting for your approval"); runStrip.setTextColor(Ui.AMBER); return; }
         runStrip.setText("●  " + (run.lastToolLine.isEmpty() ? "Hermes is working" : run.lastToolLine) + " · tap to stop");
@@ -784,6 +860,9 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         FrameLayout searchWrap = new FrameLayout(this); searchWrap.setPadding(dp(16), dp(6), dp(16), dp(4));
         searchWrap.addView(drawerSearch, new FrameLayout.LayoutParams(-1, dp(42)));
         root.addView(searchWrap, match(-2));
+        HorizontalScrollView chipScroll = new HorizontalScrollView(this); chipScroll.setHorizontalScrollBarEnabled(false);
+        drawerChips = new LinearLayout(this); drawerChips.setPadding(dp(16), dp(6), dp(16), dp(4));
+        chipScroll.addView(drawerChips); root.addView(chipScroll, match(-2));
         ScrollView scroll = new ScrollView(this); drawerList = new LinearLayout(this); drawerList.setOrientation(LinearLayout.VERTICAL);
         TextView loading = Ui.text(this, "Loading conversations…", 13, Ui.SUB, false); loading.setPadding(dp(18), dp(18), 0, 0);
         drawerList.addView(loading); scroll.addView(drawerList);
@@ -802,7 +881,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         LinearLayout t = new LinearLayout(this); t.setOrientation(LinearLayout.VERTICAL); t.setGravity(Gravity.CENTER);
         t.setBackground(Ui.ripple(this, Color.TRANSPARENT, 12));
         ImageView image = new ImageView(this); image.setImageResource(icon); image.setImageTintList(ColorStateList.valueOf(Color.WHITE));
-        image.setPadding(dp(8), dp(8), dp(8), dp(8)); image.setBackground(Ui.gradient(this, color + 0x00181818, color, 11));
+        image.setPadding(dp(8), dp(8), dp(8), dp(8)); image.setBackground(Ui.gradient(this, Ui.lighten(color, 24), color, 11));
         t.addView(image, new LinearLayout.LayoutParams(dp(36), dp(36)));
         TextView l = Ui.text(this, label, 11, Ui.SUB, false); l.setPadding(0, dp(4), 0, 0); t.addView(l);
         t.setOnClickListener(v -> { if (drawerDialog != null) drawerDialog.dismiss(); action.run(); });
@@ -814,7 +893,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         network.submit(() -> {
             try {
                 List<HermesApi.SessionInfo> all = api.listSessions(150, 0);
-                runOnUiThread(() -> { drawerSessions.clear(); drawerSessions.addAll(all); renderDrawerList(drawerSearch == null ? "" : drawerSearch.getText().toString()); });
+                runOnUiThread(() -> { drawerSessions.clear(); drawerSessions.addAll(all); renderDrawerChips(); renderDrawerList(drawerSearch == null ? "" : drawerSearch.getText().toString()); });
             } catch (Exception e) {
                 runOnUiThread(() -> {
                     if (drawerList == null) return;
@@ -828,20 +907,67 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         });
     }
 
+    /** Drawer filter: all, chats (this app / API), auto (cron jobs), other (messaging platforms, CLI). */
+    private String drawerFilter = "all";
+    private LinearLayout drawerChips;
+
+    private static String kindOf(HermesApi.SessionInfo si) {
+        String src = si.source == null ? "" : si.source.toLowerCase(Locale.ROOT);
+        if (src.isEmpty() || src.equals("api_server") || src.equals("api")) return "chats";
+        if (src.contains("cron") || src.contains("job") || src.contains("schedul")) return "auto";
+        return "other";
+    }
+
+    private void renderDrawerChips() {
+        if (drawerChips == null) return;
+        drawerChips.removeAllViews();
+        int[] counts = new int[4];
+        for (HermesApi.SessionInfo si : drawerSessions) { counts[0]++; String k = kindOf(si); counts[k.equals("chats") ? 1 : k.equals("auto") ? 2 : 3]++; }
+        String[][] chips = {{"all", "All"}, {"chats", "Chats"}, {"auto", "Automations"}, {"other", "Platforms"}};
+        for (int i = 0; i < chips.length; i++) {
+            if (i > 0 && counts[i] == 0) continue;
+            final String key = chips[i][0];
+            boolean on = key.equals(drawerFilter);
+            TextView c = Ui.text(this, chips[i][1] + (counts[i] > 0 ? "  " + counts[i] : ""), 12.5f, on ? Color.WHITE : Ui.SUB, on);
+            c.setGravity(Gravity.CENTER); c.setPadding(dp(12), 0, dp(12), 0);
+            c.setBackground(on ? Ui.round(this, Ui.BLUE_DARK, 99) : Ui.stroke(this, Color.TRANSPARENT, Ui.LINE, 99));
+            c.setOnClickListener(v -> { drawerFilter = key; renderDrawerChips(); renderDrawerList(drawerSearch == null ? "" : drawerSearch.getText().toString()); });
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, dp(32)); p.setMargins(0, 0, dp(6), 0);
+            drawerChips.addView(c, p);
+        }
+    }
+
+    private static String dateBucket(double ts) {
+        if (ts <= 0) return "EARLIER";
+        long diff = System.currentTimeMillis() - (long) (ts * 1000);
+        String d = day(ts);
+        if ("Today".equals(d)) return "TODAY";
+        if ("Yesterday".equals(d)) return "YESTERDAY";
+        if (diff < 7L * 86_400_000) return "THIS WEEK";
+        if (diff < 31L * 86_400_000) return "THIS MONTH";
+        return "EARLIER";
+    }
+
     private void renderDrawerList(String query) {
         if (drawerList == null) return;
         drawerList.removeAllViews();
         String q = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
-        List<HermesApi.SessionInfo> inbox = new ArrayList<>(), pinnedList = new ArrayList<>(), recent = new ArrayList<>();
+        List<HermesApi.SessionInfo> inbox = new ArrayList<>(), pinnedList = new ArrayList<>(), rest = new ArrayList<>();
         for (HermesApi.SessionInfo si : drawerSessions) {
             if (!q.isEmpty() && !si.displayTitle().toLowerCase(Locale.ROOT).contains(q) && !n(si.preview, "").toLowerCase(Locale.ROOT).contains(q)) continue;
-            if (isInboxSession(si)) inbox.add(si); else (si.pinned ? pinnedList : recent).add(si);
+            if (!"all".equals(drawerFilter) && !kindOf(si).equals(drawerFilter)) continue;
+            if (isInboxSession(si)) inbox.add(si); else (si.pinned ? pinnedList : rest).add(si);
         }
         if (!pinnedList.isEmpty()) { drawerHeader("PINNED"); for (HermesApi.SessionInfo si : pinnedList) drawerList.addView(sessionRow(si), match(70)); }
-        if (!recent.isEmpty()) { drawerHeader(pinnedList.isEmpty() ? "CONVERSATIONS" : "RECENT"); for (HermesApi.SessionInfo si : recent) drawerList.addView(sessionRow(si), match(70)); }
+        String bucket = "";
+        for (HermesApi.SessionInfo si : rest) {
+            String b = dateBucket(si.lastActive);
+            if (!b.equals(bucket)) { drawerHeader(b); bucket = b; }
+            drawerList.addView(sessionRow(si), match(70));
+        }
         if (!inbox.isEmpty()) { drawerHeader("ESSENTIALS"); for (HermesApi.SessionInfo si : inbox) drawerList.addView(sessionRow(si), match(70)); }
-        if (inbox.isEmpty() && pinnedList.isEmpty() && recent.isEmpty()) {
-            TextView t = Ui.text(this, q.isEmpty() ? "No conversations yet — start one above" : "No matching conversations", 13, Ui.SUB, false);
+        if (inbox.isEmpty() && pinnedList.isEmpty() && rest.isEmpty()) {
+            TextView t = Ui.text(this, q.isEmpty() ? "Nothing here yet" : "No matching conversations", 13, Ui.SUB, false);
             t.setPadding(dp(18), dp(20), 0, 0); drawerList.addView(t);
         }
     }
@@ -861,7 +987,9 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         LinearLayout mid = new LinearLayout(this); mid.setOrientation(LinearLayout.VERTICAL); mid.setPadding(dp(12), 0, dp(8), 0);
         TextView name = Ui.text(this, si.displayTitle(), 15, active || si.unread ? Ui.TEXT : 0xffd6dce4, active || si.unread);
         name.setSingleLine(true); name.setEllipsize(TextUtils.TruncateAt.END); mid.addView(name);
-        TextView prev = Ui.text(this, working ? "Hermes is working…" : previewOf(si), 13, working ? Ui.AMBER : Ui.SUB, false);
+        String kind = kindOf(si);
+        String prefix = kind.equals("chats") ? "" : (kind.equals("auto") ? "⏱ " : "◆ " + si.source + " · ");
+        TextView prev = Ui.text(this, working ? "Hermes is working…" : prefix + previewOf(si), 13, working ? Ui.AMBER : Ui.SUB, false);
         prev.setSingleLine(true); prev.setEllipsize(TextUtils.TruncateAt.END); mid.addView(prev);
         row.addView(mid, new LinearLayout.LayoutParams(0, -2, 1));
         LinearLayout right = new LinearLayout(this); right.setOrientation(LinearLayout.VERTICAL); right.setGravity(Gravity.END);
@@ -1018,6 +1146,23 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
     private void clearReply() { replyTarget = null; if (replyBar != null) replyBar.setVisibility(View.GONE); }
 
     // ── attachments ─────────────────────────────────────────────────────────────────────────────
+
+    /** The composer's single "+" menu: attach and act in one tap, quick prompts below. */
+    private void showPlusSheet() {
+        Sheets.Item[] tiles = {
+                Sheets.Item.of(R.drawable.ic_attach, Ui.BLUE, "Camera", null, this::takePhoto),
+                Sheets.Item.of(R.drawable.ic_attach, 0xff318f88, "Photos", null, this::pickPhoto),
+                Sheets.Item.of(R.drawable.ic_share, 0xff916239, "File", null, this::pickFile),
+                Sheets.Item.of(R.drawable.ic_copy, 0xff5d56a0, "Clipboard", null, this::pasteClipboard),
+                Sheets.Item.of(R.drawable.ic_voice, 0xff7658b6, "Talk", null, this::startVoice),
+                Sheets.Item.of(R.drawable.ic_skills, 0xffb0793f, "Skills", null, () -> startActivity(new Intent(this, CatalogActivity.class).putExtra(CatalogActivity.EXTRA_SKILLS, true))),
+                Sheets.Item.of(R.drawable.ic_clock, 0xff916239, "Schedule", null, () -> startActivity(new Intent(this, JobsActivity.class).putExtra(JobsActivity.EXTRA_PROMPT, composer.getText().toString()))),
+                Sheets.Item.of(R.drawable.ic_new, 0xff4d675f, "New chat", null, () -> createSession("New conversation"))};
+        Sheets.grid(this, "Add to message", tiles,
+                Sheets.Item.of(R.drawable.ic_next, 0xff3f82d0, "Next actions", "Prioritise the current context", () -> sendText("Give me the three highest-value next actions from our current context and offer to execute the first.", false)),
+                Sheets.Item.of(R.drawable.ic_server, 0xff4d675f, "Audit server", "Check critical homelab services", () -> sendText("Audit the homelab critical services now. Failures first.", false)),
+                Sheets.Item.of(R.drawable.ic_home, 0xff318f88, "Home Assistant", "Anything requiring attention", () -> sendText("Check Home Assistant now and show anything requiring attention.", false)));
+    }
 
     private void showAttachSheet() {
         Sheets.actions(this, "Attach", "Photos go to Hermes as images; text files are sent inline",
