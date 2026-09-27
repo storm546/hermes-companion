@@ -4,21 +4,112 @@ A native, mobile-first front end for a remote [Hermes Agent](https://hermes-agen
 
 ## Features
 
+### Conversations
+
 - Direct-to-last-chat launch with a Telegram/Nekogram-style session drawer (search, pinned, previews)
-- Create, rename, fork, switch, and delete Hermes sessions
-- Tappable tool cards with full terminal command, output, error, exit-code, and generic tool input/result inspectors
+- Create, rename, fork, switch, pin/unpin, archive, mark unread, and delete Hermes sessions; paginated
+  history load ("load more" past the first page) and a per-conversation draft that survives switching away
+- Model picker backed by the server's authenticated provider catalog, pinned per session
+- Tappable tool cards with full terminal command, output, error, exit-code, and generic tool input/result
+  inspectors
 - Custom graphite settings, menus, switches, confirms, and input sheets with no OEM-styled dialogs
-- Adaptive launcher icon (v26 + v33 themed/monochrome), session-safe streaming (old runs can no longer corrupt a switched conversation), tap-to-retry on failures, transcript export
-- SSE response streaming with live tool/run status and stop/steer controls
+- Adaptive launcher icon (v26 + v33 themed/monochrome), tap-to-retry on failures, transcript export
 - Reply-to-message context, copy controls, and server transcript loading
-- Slash command palette: `/new`, `/sessions`, `/stop`, `/steer`, `/fork`, `/rename`, `/delete`, `/skills`, `/tools`, `/server`, `/home`, `/next`, `/health`, `/voice`, `/assistant`
-- Quick actions for server, Home Assistant, next actions, skills, and commands
+
+### Background runs and live streaming
+
+- SSE response streaming with live tool/run status and stop/steer controls
+- **Runs survive leaving the app.** The Hermes gateway interrupts a run the moment its SSE client
+  disconnects, so `RunManager` owns every in-flight run centrally and `RunService` keeps a foreground
+  service alive while any run is active — rotating the screen, switching apps, or closing the assistant
+  overlay no longer kills the reply. If the socket still drops, the app recovers the run's outcome with
+  `GET /v1/runs/{id}` instead of losing it.
+- Live streamed reasoning/thinking, interim commentary, and tool-call cards as they happen (toggle with
+  **Show reasoning** in Settings)
+- Dangerous-command approvals arrive inline as an `approval.request` event and are answered with
+  **Allow once / Allow for this session / Deny**, right in the chat or from a notification
+- Notifications for a run that finishes while you're away: **Stop** on the ongoing-run notification,
+  **Allow once / This session / Deny** on an approval notification, and a **Reply** action with direct
+  text input on a finished-reply notification
+
+### Rich replies
+
+- Markdown rendering: headings, lists, quotes, tables, fenced code with a copy button, and inline images
+  (`![alt](url)`, including `data:` URLs the server returns inline)
+- Multi-image attachments (camera or gallery, several photos per message) and text-file attachments —
+  the session chat endpoint rejects file parts, so text files are inlined as fenced blocks instead
+
+### Device assistant
+
+- Device actions: a fenced ` ```device ` JSON protocol lets the agent ask the phone to act — timers,
+  alarms, showing alarms, calls, texts, email drafts, navigation, map search, opening a URL, web search,
+  opening an app, calendar events, playing music, media transport, flashlight, volume, opening a settings
+  page, clipboard copy, sharing text, camera, and filing a capture note. Calls, texts and email only
+  pre-fill the relevant app — the user always sends.
+- Phone context (local time and zone, device model, language, battery, network, and optionally
+  approximate location) is sent as an ephemeral, per-turn system message, never stored in the transcript
+- **Ask Hermes** from the Android text-selection menu and the share sheet (text and images)
+- Hands-free conversation mode: after a spoken reply, keep listening for the next prompt
+- Can be selected as Android's **Digital assistant app** and invoked by the assistant gesture / hold-power
+  shortcut, with the option to keep the assistant's own "Assistant" conversation separate from the last chat
+
+### Capture lane
+
+- Essentials capture inbox: a lane separate from chat sessions, with its own connection, its own token,
+  and an "open inbox first" setting
+- Home-screen capture widget and quick-settings tiles: **Ask Hermes** and **Capture**
+- Share-sheet target that files anything shared from another app straight into the capture inbox
+
+### Voice
+
 - Android speech recognition for hands-free prompts
-- Spoken replies using the phone's TTS engine
-- Can be selected as Android's **Digital assistant app** and invoked by the assistant gesture / hold-power shortcut
+- Spoken replies using the phone's TTS engine, with an adjustable playback rate
 - System voice-recognition sheet for reliable tap-to-talk input
-- Quick Settings tile: **Ask Hermes**
-- Works over HTTPS, LAN, or Tailscale; API key is encrypted with Android Keystore
+
+### Coming from parallel work
+
+A few screens exist as placeholders today and are being filled in alongside this change:
+
+- **AskActivity** — the "Ask Hermes" text-selection/share-sheet target currently just closes; the intent
+  filters and Settings/manifest wiring are already in place
+- **JobsActivity** — scheduled-jobs (cron) management UI against `/api/jobs`; `HermesApi` already has full
+  CRUD (create/update/delete/pause/resume/run-now) for jobs
+- **StatusActivity** — server status/capabilities/usage UI against `/health/detailed` and
+  `/v1/capabilities`; `HermesApi` already exposes both
+- **CatalogActivity** — the skills/toolsets browser against `/v1/skills` and `/v1/toolsets`
+
+Works over HTTPS, LAN, or Tailscale; API key is encrypted with Android Keystore.
+
+### Slash commands
+
+`/new`, `/sessions`, `/stop`, `/steer`, `/model`, `/fork`, `/rename`, `/pin`, `/archive`, `/delete`,
+`/skills`, `/tools`, `/jobs`, `/status`, `/health`, `/voice`, `/export`, `/server`, `/home`, `/next`,
+`/settings`, `/assistant`
+
+## Hermes API endpoints used
+
+| Endpoint | Used for |
+| --- | --- |
+| `GET /v1/capabilities` | Health check, server capabilities |
+| `GET /health/detailed` | Detailed server/status view |
+| `POST /v1/chat/completions` | Compatibility chat path used while the session UI boots |
+| `GET /api/sessions` | Session list (search, pinned, previews, pagination) |
+| `POST /api/sessions` | Create session |
+| `POST /api/sessions/{id}/fork` | Fork a conversation |
+| `PATCH /api/sessions/{id}` | Rename / pin / archive / mark unread |
+| `DELETE /api/sessions/{id}` | Delete session |
+| `GET /api/sessions/{id}/messages` | Paginated transcript load |
+| `POST /api/sessions/{id}/chat/stream` | Streamed replies (SSE): deltas, reasoning, commentary, tool events, approval requests |
+| `GET /v1/runs/{id}` | Recover a run's outcome after the stream connection drops |
+| `POST /v1/runs/{id}/stop` | Stop the active run |
+| `POST /v1/runs/{id}/steer` | Steer the active run |
+| `POST /v1/runs/{id}/approval` | Respond to a dangerous-command approval (once/session/always/deny) |
+| `GET /api/model/options` | Model picker |
+| `POST /api/sessions/{id}/model` | Pin a conversation to a model |
+| `GET /v1/skills` | Skills browser |
+| `GET /v1/toolsets` | Toolsets browser |
+| `GET /api/jobs`, `POST /api/jobs`, `PATCH /api/jobs/{id}`, `DELETE /api/jobs/{id}`, `POST /api/jobs/{id}/pause`\|`resume`\|`run` | Scheduled (cron) jobs |
+| `POST /v1/artifacts/upload` | Photo/file attachment upload |
 
 ## Build
 

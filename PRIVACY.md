@@ -18,6 +18,40 @@ is written to the app's private storage. It is transmitted only to the server yo
 configured, over the connection you chose. Prefer `https://` (or a private
 network such as Tailscale) so the key and prompts are encrypted in transit.
 
+## Assistant context (all toggleable in Settings)
+
+When you use Hermes as your device assistant, Settings → Assistant lets you control what the
+app attaches to a message. Every one of these is opt-in, shown with its current state in
+Settings, and can be turned off at any time. All of it is only ever sent to the Hermes server
+**you configured** — never to Stormlabs.
+
+- **Phone context**: when "Share phone context" is on, each message includes your local time
+  and time zone, device model, system language, approximate battery level, and network state
+  (Wi-Fi/mobile/VPN, not the network name). It rides as an ephemeral system message for that
+  turn only and is never stored in the transcript.
+- **Approximate location**: when "Share approximate location" is on, a coarse location
+  (`ACCESS_COARSE_LOCATION`) is attached the same way. The app requests the Android runtime
+  permission the first time you turn this on, and turns the setting back off if you deny it.
+- **Screen context**: when "Use screen context" is on, invoking the assistant (overlay, "Ask
+  Hermes" from text selection or the share sheet) can read the text currently on screen or
+  selected, so the assistant can act on what you're looking at. This only happens when you
+  invoke the assistant with the setting on — never in the background.
+- **Contacts**: "Contacts access" requests `READ_CONTACTS` so Hermes can call or text someone
+  by name. Contacts are read **locally on the device only**, to resolve a name to a number;
+  they are never uploaded to the Hermes server or anywhere else.
+- **On-device actions**: "Act on this phone" lets the assistant carry out actions such as
+  timers, alarms, navigation, and opening apps. Actions that would contact another person
+  (call, text, email) only pre-fill the relevant app — you always press send. This is on by
+  default and can be turned off in Settings.
+
+## Notifications
+
+Hermes Companion posts local notifications for a run's status: an ongoing-run notice while a
+reply is being generated (with a Stop action), an approval request when the agent needs your
+permission to run a command, and a finished-reply notice with a Reply action. These are
+generated on-device from your own conversation with your own server; no notification content
+is sent anywhere but through the Android notification system on your phone.
+
 ## Android speech recognition
 
 Voice input is handled by the Android speech-recognition framework. When you tap

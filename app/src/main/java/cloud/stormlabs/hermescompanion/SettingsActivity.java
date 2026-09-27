@@ -1,7 +1,10 @@
 package cloud.stormlabs.hermescompanion;
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -22,27 +25,354 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public final class SettingsActivity extends Activity {
-    private SettingsStore store; private LinearLayout body; private TextView connectionState; private final ExecutorService network=Executors.newSingleThreadExecutor();
-    private int dp(int n){return Ui.dp(this,n);} private LinearLayout.LayoutParams match(int h){return new LinearLayout.LayoutParams(-1,h<0?h:dp(h));}
-    @Override public void onCreate(Bundle b){super.onCreate(b);Ui.legacyWindowInsets(this);store=new SettingsStore(this);getWindow().setStatusBarColor(Ui.BAR);getWindow().setNavigationBarColor(Ui.BG);build();}
-    @Override protected void onResume(){super.onResume();if(body!=null){render();checkConnection();}}
-    private void build(){LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(Ui.BG);LinearLayout bar=new LinearLayout(this);bar.setGravity(Gravity.CENTER_VERTICAL);bar.setPadding(dp(2),0,dp(8),0);bar.setBackgroundColor(Ui.BAR);ImageButton back=Ui.icon(this,R.drawable.ic_back,"Back");back.setOnClickListener(v->finish());bar.addView(back,new LinearLayout.LayoutParams(dp(52),dp(56)));bar.addView(Ui.text(this,"Settings",19,Ui.TEXT,true),new LinearLayout.LayoutParams(0,-2,1));root.addView(bar,match(56));ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(12),dp(12),dp(12),dp(28));scroll.addView(body);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));setContentView(root);Ui.fitInsets(root, root);}
-    private void render(){body.removeAllViews();body.addView(hero(),match(-2));
-        LinearLayout connection=section("CONNECTION");addRow(connection,R.drawable.ic_link,0xff3f82d0,"Hermes server",host(store.endpoint()),true,v->startActivity(new Intent(this,ConnectionActivity.class)));addRow(connection,R.drawable.ic_compose,0xff318f88,"Essentials capture",store.essentialsReady()?host(store.essentialsBase()):"Not configured",true,v->startActivity(new Intent(this,ConnectionActivity.class)));addRow(connection,R.drawable.ic_assistant,0xff7658b6,"Default assistant","Side key, corner gesture and lock screen",false,v->openAssistant());
-        LinearLayout voice=section("VOICE & ASSISTANT");addRow(voice,R.drawable.ic_voice,0xff318f88,"Speech recognition","System recognizer · push to talk",true,v->openVoiceSettings());addToggle(voice,R.drawable.ic_voice,0xff416f9f,"Speak replies","Read completed responses aloud",store.speakReplies(),checked->store.speakReplies(checked));
-        LinearLayout interfaceGroup=section("INTERFACE");addRow(interfaceGroup,R.drawable.ic_palette,0xff916239,"Appearance","Graphite dark · compact · fixed density",true,v->Sheets.info(this,"Appearance","Graphite surfaces, blue for actions, status colors for signals.",new String[][]{{"Theme","Graphite dark"},{"Accent","Interactive blue"},{"Signals","Green success · amber running · red failure"}}));addRow(interfaceGroup,R.drawable.ic_tools,0xff4d675f,"Tool transparency","Commands, inputs, output and exit codes",false,v->Sheets.info(this,"Tool transparency","Every Hermes action stays inspectable.",new String[][]{{"Terminal","Command · output · exit code"},{"Web and files","Full input and result"},{"Live runs","Running, complete and failed states"}}));
-        LinearLayout about=section("ABOUT");addRow(about,R.drawable.ic_info,0xff5d56a0,"Hermes Companion","Version 5.0 · native Android",false,v->Sheets.info(this,"Hermes Companion","A mobile control surface for your private Hermes Agent.",new String[][]{{"Build","5.0.0"},{"Microphone","Never active in background"},{"Storage","Sessions remain on your server"}}));TextView foot=Ui.text(this,"Private by architecture. Direct to your server.",12,Ui.FAINT,false);foot.setGravity(Gravity.CENTER);foot.setPadding(0,dp(20),0,dp(8));body.addView(foot,match(-2));}
-    private View hero(){LinearLayout card=new LinearLayout(this);card.setGravity(Gravity.CENTER_VERTICAL);card.setPadding(dp(16),dp(16),dp(16),dp(16));card.setBackground(Ui.gradient(this,0xff22272e,0xff1b1f24,18));IdentityGlyph glyph=new IdentityGlyph();card.addView(glyph,new LinearLayout.LayoutParams(dp(76),dp(76)));LinearLayout text=new LinearLayout(this);text.setOrientation(LinearLayout.VERTICAL);text.setPadding(dp(16),0,0,0);TextView title=Ui.text(this,"Hermes",22,Ui.TEXT,true);title.setLetterSpacing(-.02f);text.addView(title);text.addView(Ui.text(this,"Personal agent · "+host(store.endpoint()),13,Ui.SUB,false));connectionState=Ui.text(this,"●  CHECKING CONNECTION",11,Ui.AMBER,true);connectionState.setLetterSpacing(.06f);connectionState.setPadding(0,dp(8),0,0);text.addView(connectionState);card.addView(text,new LinearLayout.LayoutParams(0,-2,1));return card;}
-    private LinearLayout section(String title){TextView label=Ui.text(this,title,11,Ui.BLUE,true);label.setLetterSpacing(.09f);label.setPadding(dp(10),dp(20),0,dp(8));body.addView(label,match(-2));LinearLayout card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);card.setBackground(Ui.round(this,Ui.SURFACE,16));body.addView(card,match(-2));return card;}
-    private void addRow(LinearLayout card,int icon,int color,String title,String subtitle,boolean divider,View.OnClickListener click){LinearLayout row=baseRow(icon,color,title,subtitle);if(click!=null){TextView arrow=Ui.text(this,"›",25,Ui.FAINT,false);arrow.setGravity(Gravity.CENTER);row.addView(arrow,new LinearLayout.LayoutParams(dp(26),dp(56)));row.setOnClickListener(click);row.setBackground(Ui.ripple(this,Color.TRANSPARENT,16));}card.addView(row,match(68));if(divider)addDivider(card);}
-    private void addToggle(LinearLayout card,int icon,int color,String title,String subtitle,boolean checked,HermesSwitch.Listener listener){LinearLayout row=baseRow(icon,color,title,subtitle);HermesSwitch sw=new HermesSwitch(this);sw.setChecked(checked);sw.setListener(listener);row.addView(sw,new LinearLayout.LayoutParams(dp(44),dp(44)));row.setOnClickListener(v->sw.performClick());card.addView(row,match(68));}
-    private LinearLayout baseRow(int icon,int color,String title,String subtitle){LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(14),dp(4),dp(12),dp(4));ImageView image=new ImageView(this);image.setImageResource(icon);image.setImageTintList(ColorStateList.valueOf(Color.WHITE));image.setPadding(dp(8),dp(8),dp(8),dp(8));image.setBackground(Ui.gradient(this,light(color),color,10));row.addView(image,new LinearLayout.LayoutParams(dp(38),dp(38)));LinearLayout copy=new LinearLayout(this);copy.setOrientation(LinearLayout.VERTICAL);copy.setPadding(dp(14),0,dp(6),0);copy.addView(Ui.text(this,title,15,Ui.TEXT,false));TextView sub=Ui.text(this,subtitle,12,Ui.SUB,false);sub.setSingleLine(true);copy.addView(sub);row.addView(copy,new LinearLayout.LayoutParams(0,-2,1));return row;}
-    private void addDivider(LinearLayout card){View line=new View(this);line.setBackgroundColor(Ui.LINE);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(1));lp.setMargins(dp(66),0,0,0);card.addView(line,lp);}
-    private void checkConnection(){HermesApi api=new HermesApi(store.endpoint(),store.apiKey(),store.sessionId());network.submit(()->{HermesApi.Result r=api.health();runOnUiThread(()->{if(connectionState!=null){connectionState.setText(r.ok?"●  ONLINE":"●  UNREACHABLE");connectionState.setTextColor(r.ok?Ui.GREEN:Ui.RED);}});});}
-    private void openAssistant(){try{startActivity(new Intent("android.settings.VOICE_INPUT_SETTINGS"));}catch(Exception e){startActivity(new Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS));}}
-    private void openVoiceSettings(){try{startActivity(new Intent(Settings.ACTION_VOICE_INPUT_SETTINGS));}catch(Exception e){openAssistant();}}
-    private static String host(String endpoint){try{java.net.URL u=new java.net.URL(endpoint);return u.getHost()+":"+(u.getPort()>0?u.getPort():u.getDefaultPort());}catch(Exception e){return endpoint;}}
-    private static int light(int c){int r=Math.min(255,((c>>16)&255)+26),g=Math.min(255,((c>>8)&255)+26),b=Math.min(255,(c&255)+26);return 0xff000000|(r<<16)|(g<<8)|b;}
-    @Override protected void onDestroy(){super.onDestroy();network.shutdownNow();}
-    private final class IdentityGlyph extends View {private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);IdentityGlyph(){super(SettingsActivity.this);}protected void onDraw(Canvas c){float d=getResources().getDisplayMetrics().density,cx=getWidth()/2f,cy=getHeight()/2f;p.setShader(new LinearGradient(0,0,getWidth(),getHeight(),0xff5a9cf4,0xff6d62c8,Shader.TileMode.CLAMP));c.drawCircle(cx,cy,30*d,p);p.setShader(null);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(1*d);p.setColor(0x6699c7ff);c.drawCircle(cx,cy,35*d,p);p.setStyle(Paint.Style.FILL);p.setColor(Color.WHITE);p.setTextSize(25*d);p.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);p.setTextAlign(Paint.Align.CENTER);c.drawText("H",cx,cy+9*d,p);p.setColor(Ui.GREEN);c.drawCircle(cx+27*d,cy+20*d,4*d,p);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(2*d);p.setColor(Ui.BAR);c.drawCircle(cx+27*d,cy+20*d,5*d,p);p.setStyle(Paint.Style.FILL);}}
+    private static final int LOCATION_REQ = 201, CONTACTS_REQ = 202;
+
+    private SettingsStore store;
+    private LinearLayout body;
+    private TextView connectionState;
+    private final ExecutorService network = Executors.newSingleThreadExecutor();
+
+    private int dp(int n) { return Ui.dp(this, n); }
+    private LinearLayout.LayoutParams match(int h) { return new LinearLayout.LayoutParams(-1, h < 0 ? h : dp(h)); }
+
+    @Override public void onCreate(Bundle b) {
+        super.onCreate(b);
+        Ui.legacyWindowInsets(this);
+        store = new SettingsStore(this);
+        getWindow().setStatusBarColor(Ui.BAR);
+        getWindow().setNavigationBarColor(Ui.BG);
+        build();
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (body != null) { render(); checkConnection(); }
+    }
+
+    private void build() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(Ui.BG);
+
+        LinearLayout bar = new LinearLayout(this);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(dp(2), 0, dp(8), 0);
+        bar.setBackgroundColor(Ui.BAR);
+        ImageButton back = Ui.icon(this, R.drawable.ic_back, "Back");
+        back.setOnClickListener(v -> finish());
+        bar.addView(back, new LinearLayout.LayoutParams(dp(52), dp(56)));
+        bar.addView(Ui.text(this, "Settings", 19, Ui.TEXT, true), new LinearLayout.LayoutParams(0, -2, 1));
+        root.addView(bar, match(56));
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(dp(12), dp(12), dp(12), dp(28));
+        scroll.addView(body);
+        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        setContentView(root);
+        Ui.fitInsets(root, root);
+    }
+
+    private void render() {
+        body.removeAllViews();
+        body.addView(hero(), match(-2));
+
+        LinearLayout connection = section("CONNECTION");
+        addRow(connection, R.drawable.ic_link, 0xff3f82d0, "Hermes server",
+                host(store.endpoint()), true, v -> startActivity(new Intent(this, ConnectionActivity.class)));
+        addRow(connection, R.drawable.ic_compose, 0xff318f88, "Essentials capture",
+                store.essentialsReady() ? host(store.essentialsBase()) : "Not configured", true,
+                v -> startActivity(new Intent(this, ConnectionActivity.class)));
+        addRow(connection, R.drawable.ic_assistant, 0xff7658b6, "Default assistant",
+                "Side key, corner gesture and lock screen", true, v -> openAssistant());
+        addRow(connection, R.drawable.ic_pulse, 0xff4d675f, "Server status",
+                "Capabilities, health and usage", true, v -> startActivity(new Intent(this, StatusActivity.class)));
+        addRow(connection, R.drawable.ic_clock, 0xff916239, "Scheduled jobs",
+                "Cron-scheduled runs on your server", false, v -> startActivity(new Intent(this, JobsActivity.class)));
+
+        LinearLayout assistant = section("ASSISTANT");
+        addToggle(assistant, R.drawable.ic_bolt, 0xffb0793f, "Act on this phone",
+                "Timers, alarms, calls, navigation, apps…", store.deviceActions(),
+                checked -> store.deviceActions(checked));
+        addToggle(assistant, R.drawable.ic_info, 0xff416f9f, "Share phone context",
+                "Time, battery, network with each message", store.shareDeviceContext(),
+                checked -> store.shareDeviceContext(checked));
+        addToggle(assistant, R.drawable.ic_share, 0xff5d56a0, "Share approximate location",
+                "Sent with each message when enabled", store.shareLocation(),
+                checked -> onShareLocationToggled(checked));
+        addToggle(assistant, R.drawable.ic_screen, 0xff318f88, "Use screen context",
+                "Assistant overlay can read what's on screen", store.useScreenContext(),
+                checked -> store.useScreenContext(checked));
+        addToggle(assistant, R.drawable.ic_session, 0xff7658b6, "Separate assistant conversation",
+                "Assistant gesture uses its own \"Assistant\" chat instead of the last one",
+                store.assistantOwnSession(), checked -> store.assistantOwnSession(checked));
+        addRow(assistant, R.drawable.ic_phone, 0xffc06868, "Contacts access", contactsSubtitle(), false,
+                v -> onContactsRowClicked());
+
+        LinearLayout voice = section("VOICE");
+        addRow(voice, R.drawable.ic_voice, 0xff318f88, "Speech recognition",
+                "System recognizer · push to talk", true, v -> openVoiceSettings());
+        addToggle(voice, R.drawable.ic_voice, 0xff416f9f, "Speak replies",
+                "Read answers aloud when you ask by voice", store.speakReplies(),
+                checked -> store.speakReplies(checked));
+        addToggle(voice, R.drawable.ic_mic, 0xffb0793f, "Conversation mode",
+                "Keep listening after each spoken reply", store.conversationMode(),
+                checked -> store.conversationMode(checked));
+        addRow(voice, R.drawable.ic_voice, 0xff4d675f, "Speech rate", speechRateLabel(), false,
+                v -> openSpeechRatePicker());
+
+        LinearLayout chat = section("CHAT");
+        addToggle(chat, R.drawable.ic_tools, 0xff4d675f, "Show reasoning",
+                "Show the model's thinking as it streams in", store.showReasoning(),
+                checked -> store.showReasoning(checked));
+        addToggle(chat, R.drawable.ic_compose, 0xff318f88, "Open capture inbox first",
+                "Only takes effect once Essentials capture is configured", store.openCaptureFirst(),
+                checked -> store.openCaptureFirst(checked));
+        addRow(chat, R.drawable.ic_settings, 0xff916239, "Notifications",
+                "Alerts, sounds and priority", false, v -> openNotificationSettings());
+
+        LinearLayout interfaceGroup = section("INTERFACE");
+        addRow(interfaceGroup, R.drawable.ic_palette, 0xff916239, "Appearance",
+                "Graphite dark · compact · fixed density", true,
+                v -> Sheets.info(this, "Appearance", "Graphite surfaces, blue for actions, status colors for signals.",
+                        new String[][]{{"Theme", "Graphite dark"}, {"Accent", "Interactive blue"},
+                                {"Signals", "Green success · amber running · red failure"}}));
+        addRow(interfaceGroup, R.drawable.ic_tools, 0xff4d675f, "Tool transparency",
+                "Commands, inputs, output and exit codes", false,
+                v -> Sheets.info(this, "Tool transparency", "Every Hermes action stays inspectable.",
+                        new String[][]{{"Terminal", "Command · output · exit code"},
+                                {"Web and files", "Full input and result"},
+                                {"Live runs", "Running, complete and failed states"}}));
+
+        String version = versionName();
+        LinearLayout about = section("ABOUT");
+        addRow(about, R.drawable.ic_info, 0xff5d56a0, "Hermes Companion", "Version " + version + " · native Android",
+                false, v -> Sheets.info(this, "Hermes Companion", "A mobile control surface for your private Hermes Agent.",
+                        new String[][]{{"Build", version}, {"Microphone", "Never active in background"},
+                                {"Storage", "Sessions remain on your server"}}));
+
+        TextView foot = Ui.text(this, "Private by architecture. Direct to your server.", 12, Ui.FAINT, false);
+        foot.setGravity(Gravity.CENTER);
+        foot.setPadding(0, dp(20), 0, dp(8));
+        body.addView(foot, match(-2));
+    }
+
+    private View hero() {
+        LinearLayout card = new LinearLayout(this);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setPadding(dp(16), dp(16), dp(16), dp(16));
+        card.setBackground(Ui.gradient(this, 0xff22272e, 0xff1b1f24, 18));
+        IdentityGlyph glyph = new IdentityGlyph();
+        card.addView(glyph, new LinearLayout.LayoutParams(dp(76), dp(76)));
+        LinearLayout text = new LinearLayout(this);
+        text.setOrientation(LinearLayout.VERTICAL);
+        text.setPadding(dp(16), 0, 0, 0);
+        TextView title = Ui.text(this, "Hermes", 22, Ui.TEXT, true);
+        title.setLetterSpacing(-.02f);
+        text.addView(title);
+        text.addView(Ui.text(this, "Personal agent · " + host(store.endpoint()), 13, Ui.SUB, false));
+        connectionState = Ui.text(this, "●  CHECKING CONNECTION", 11, Ui.AMBER, true);
+        connectionState.setLetterSpacing(.06f);
+        connectionState.setPadding(0, dp(8), 0, 0);
+        text.addView(connectionState);
+        card.addView(text, new LinearLayout.LayoutParams(0, -2, 1));
+        return card;
+    }
+
+    private LinearLayout section(String title) {
+        TextView label = Ui.text(this, title, 11, Ui.BLUE, true);
+        label.setLetterSpacing(.09f);
+        label.setPadding(dp(10), dp(20), 0, dp(8));
+        body.addView(label, match(-2));
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(Ui.round(this, Ui.SURFACE, 16));
+        body.addView(card, match(-2));
+        return card;
+    }
+
+    private void addRow(LinearLayout card, int icon, int color, String title, String subtitle, boolean divider, View.OnClickListener click) {
+        LinearLayout row = baseRow(icon, color, title, subtitle);
+        if (click != null) {
+            TextView arrow = Ui.text(this, "›", 25, Ui.FAINT, false);
+            arrow.setGravity(Gravity.CENTER);
+            row.addView(arrow, new LinearLayout.LayoutParams(dp(26), dp(56)));
+            row.setOnClickListener(click);
+            row.setBackground(Ui.ripple(this, Color.TRANSPARENT, 16));
+        }
+        card.addView(row, match(68));
+        if (divider) addDivider(card);
+    }
+
+    private void addToggle(LinearLayout card, int icon, int color, String title, String subtitle, boolean checked, HermesSwitch.Listener listener) {
+        LinearLayout row = baseRow(icon, color, title, subtitle);
+        HermesSwitch sw = new HermesSwitch(this);
+        sw.setChecked(checked);
+        sw.setListener(listener);
+        row.addView(sw, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        row.setOnClickListener(v -> sw.performClick());
+        card.addView(row, match(68));
+    }
+
+    private LinearLayout baseRow(int icon, int color, String title, String subtitle) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(14), dp(4), dp(12), dp(4));
+        ImageView image = new ImageView(this);
+        image.setImageResource(icon);
+        image.setImageTintList(ColorStateList.valueOf(Color.WHITE));
+        image.setPadding(dp(8), dp(8), dp(8), dp(8));
+        image.setBackground(Ui.gradient(this, light(color), color, 10));
+        row.addView(image, new LinearLayout.LayoutParams(dp(38), dp(38)));
+        LinearLayout copy = new LinearLayout(this);
+        copy.setOrientation(LinearLayout.VERTICAL);
+        copy.setPadding(dp(14), 0, dp(6), 0);
+        copy.addView(Ui.text(this, title, 15, Ui.TEXT, false));
+        TextView sub = Ui.text(this, subtitle, 12, Ui.SUB, false);
+        sub.setSingleLine(true);
+        copy.addView(sub);
+        row.addView(copy, new LinearLayout.LayoutParams(0, -2, 1));
+        return row;
+    }
+
+    private void addDivider(LinearLayout card) {
+        View line = new View(this);
+        line.setBackgroundColor(Ui.LINE);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(1));
+        lp.setMargins(dp(66), 0, 0, 0);
+        card.addView(line, lp);
+    }
+
+    private void checkConnection() {
+        HermesApi api = new HermesApi(store.endpoint(), store.apiKey(), store.sessionId());
+        network.submit(() -> {
+            HermesApi.Result r = api.health();
+            runOnUiThread(() -> {
+                if (connectionState != null) {
+                    connectionState.setText(r.ok ? "●  ONLINE" : "●  UNREACHABLE");
+                    connectionState.setTextColor(r.ok ? Ui.GREEN : Ui.RED);
+                }
+            });
+        });
+    }
+
+    private void onShareLocationToggled(boolean checked) {
+        if (!checked) { store.shareLocation(false); return; }
+        if (hasPermission(Manifest.permission.ACCESS_COARSE_LOCATION)) {
+            store.shareLocation(true);
+        } else {
+            requestPermissions(new String[]{Manifest.permission.ACCESS_COARSE_LOCATION}, LOCATION_REQ);
+        }
+    }
+
+    private void onContactsRowClicked() {
+        if (!hasPermission(Manifest.permission.READ_CONTACTS)) {
+            requestPermissions(new String[]{Manifest.permission.READ_CONTACTS}, CONTACTS_REQ);
+        }
+    }
+
+    private String contactsSubtitle() {
+        String state = hasPermission(Manifest.permission.READ_CONTACTS) ? "Granted" : "Not granted";
+        return state + " · lets Hermes call or text people by name";
+    }
+
+    private boolean hasPermission(String permission) {
+        return checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        boolean granted = grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+        if (requestCode == LOCATION_REQ) store.shareLocation(granted);
+        if (body != null) render();
+    }
+
+    private String speechRateLabel() {
+        return String.format(java.util.Locale.US, "%.1fx", store.speechRate());
+    }
+
+    private void openSpeechRatePicker() {
+        float current = store.speechRate();
+        Sheets.actions(this, "Speech rate", "Playback speed for spoken replies",
+                speechRateItem(0.8f, current), speechRateItem(1.0f, current),
+                speechRateItem(1.2f, current), speechRateItem(1.5f, current));
+    }
+
+    private Sheets.Item speechRateItem(float rate, float current) {
+        String label = String.format(java.util.Locale.US, "%.1fx", rate);
+        String subtitle = rate == current ? "Current" : null;
+        return Sheets.Item.of(R.drawable.ic_voice, 0xff416f9f, label, subtitle, () -> store.speechRate(rate));
+    }
+
+    private void openNotificationSettings() {
+        try {
+            Intent intent = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+            intent.putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());
+            startActivity(intent);
+        } catch (Exception e) {
+            startActivity(new Intent(Settings.ACTION_SETTINGS));
+        }
+    }
+
+    private void openAssistant() {
+        try { startActivity(new Intent("android.settings.VOICE_INPUT_SETTINGS")); }
+        catch (Exception e) { startActivity(new Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)); }
+    }
+
+    private void openVoiceSettings() {
+        try { startActivity(new Intent(Settings.ACTION_VOICE_INPUT_SETTINGS)); }
+        catch (Exception e) { openAssistant(); }
+    }
+
+    private String versionName() {
+        try {
+            PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
+            return info.versionName == null ? "" : info.versionName;
+        } catch (Exception e) { return ""; }
+    }
+
+    private static String host(String endpoint) {
+        try {
+            java.net.URL u = new java.net.URL(endpoint);
+            return u.getHost() + ":" + (u.getPort() > 0 ? u.getPort() : u.getDefaultPort());
+        } catch (Exception e) { return endpoint; }
+    }
+
+    private static int light(int c) {
+        int r = Math.min(255, ((c >> 16) & 255) + 26), g = Math.min(255, ((c >> 8) & 255) + 26), b = Math.min(255, (c & 255) + 26);
+        return 0xff000000 | (r << 16) | (g << 8) | b;
+    }
+
+    @Override protected void onDestroy() { super.onDestroy(); network.shutdownNow(); }
+
+    private final class IdentityGlyph extends View {
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        IdentityGlyph() { super(SettingsActivity.this); }
+        protected void onDraw(Canvas c) {
+            float d = getResources().getDisplayMetrics().density, cx = getWidth() / 2f, cy = getHeight() / 2f;
+            p.setShader(new LinearGradient(0, 0, getWidth(), getHeight(), 0xff5a9cf4, 0xff6d62c8, Shader.TileMode.CLAMP));
+            c.drawCircle(cx, cy, 30 * d, p);
+            p.setShader(null);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(1 * d);
+            p.setColor(0x6699c7ff);
+            c.drawCircle(cx, cy, 35 * d, p);
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(Color.WHITE);
+            p.setTextSize(25 * d);
+            p.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            p.setTextAlign(Paint.Align.CENTER);
+            c.drawText("H", cx, cy + 9 * d, p);
+            p.setColor(Ui.GREEN);
+            c.drawCircle(cx + 27 * d, cy + 20 * d, 4 * d, p);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(2 * d);
+            p.setColor(Ui.BAR);
+            c.drawCircle(cx + 27 * d, cy + 20 * d, 5 * d, p);
+            p.setStyle(Paint.Style.FILL);
+        }
+    }
 }
