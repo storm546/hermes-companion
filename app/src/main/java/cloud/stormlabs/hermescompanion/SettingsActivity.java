@@ -140,6 +140,11 @@ public final class SettingsActivity extends Activity {
         body.addView(note);
 
         LinearLayout voice = section("VOICE");
+        addRow(voice, R.drawable.ic_mic, 0xff318f88, "Speech recognition",
+                speechRecognitionLabel(), true, v -> pickSpeechRecognition());
+        addRow(voice, R.drawable.ic_mic, 0xff3f82d0, "On-device model",
+                OnDeviceModel.installed(this) ? OnDeviceModel.NAME + " · installed" : OnDeviceModel.NAME + " · download ~116 MB", true,
+                v -> manageOnDeviceModel());
         addRow(voice, R.drawable.ic_mic, 0xff318f88, "Whisper server",
                 store.whisperAddress() + " · self-hosted speech-to-text", true, v -> editWhisper());
         addRow(voice, R.drawable.ic_voice, 0xff3f82d0, "Speech language",
@@ -433,7 +438,7 @@ public final class SettingsActivity extends Activity {
                 });
     }
 
-    private static final String[][] LANGUAGES = {{"auto", "Server default"}, {"en", "English"}, {"de", "German"}, {"bg", "Bulgarian"},
+    private static final String[][] LANGUAGES = {{"auto", "Auto / server default"}, {"en", "English"}, {"el", "Greek"}, {"de", "German"}, {"bg", "Bulgarian"},
             {"fr", "French"}, {"es", "Spanish"}, {"it", "Italian"}, {"nl", "Dutch"}, {"pl", "Polish"}, {"ru", "Russian"}, {"tr", "Turkish"}};
 
     private static String languageLabel(String code) {
@@ -444,7 +449,61 @@ public final class SettingsActivity extends Activity {
     private void pickLanguage() {
         java.util.List<Sheets.Choice> choices = new java.util.ArrayList<>();
         for (String[] l : LANGUAGES) choices.add(new Sheets.Choice(l[1], l[0], l[0].equals(store.speechLanguage())));
-        Sheets.picker(this, "Speech language", "What you speak to Whisper in", choices, c -> { store.speechLanguage(c.subtitle); render(); });
+        Sheets.picker(this, "Speech language", "Whisper tiny detects language automatically; server uses its own default.", choices, c -> { store.speechLanguage(c.subtitle); render(); });
+    }
+
+    private String speechRecognitionLabel() {
+        switch (store.speechRecognition()) {
+            case "phone": return "On this phone";
+            case "server": return "Server (Whisper)";
+            default: return "Auto · " + SpeechRecognition.source("auto", OnDeviceModel.installed(this));
+        }
+    }
+
+    private void pickSpeechRecognition() {
+        java.util.List<Sheets.Choice> choices = new java.util.ArrayList<>();
+        choices.add(new Sheets.Choice("Auto", "auto", "auto".equals(store.speechRecognition())));
+        choices.add(new Sheets.Choice("On this phone", "phone", "phone".equals(store.speechRecognition())));
+        choices.add(new Sheets.Choice("Server (Whisper)", "server", "server".equals(store.speechRecognition())));
+        Sheets.picker(this, "Speech recognition", "Auto uses the installed model, otherwise your server. Greek and English work with the optional model.",
+                choices, choice -> { store.speechRecognition(choice.subtitle); render(); });
+    }
+
+    private void manageOnDeviceModel() {
+        if (OnDeviceModel.installed(this)) {
+            new android.app.AlertDialog.Builder(this).setTitle("Delete on-device model?")
+                    .setMessage("Removes the downloaded model. Auto will use your Whisper server again.")
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Delete", (dialog, which) -> { OnDeviceModel.delete(this); render(); })
+                    .show();
+            return;
+        }
+        new android.app.AlertDialog.Builder(this).setTitle("Download " + OnDeviceModel.NAME + "?")
+                .setMessage("About 116 MB from GitHub. Stored privately on this phone. Supports Greek and English without a server.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Download", (dialog, which) -> downloadOnDeviceModel())
+                .show();
+    }
+
+    private void downloadOnDeviceModel() {
+        android.app.ProgressDialog progress = new android.app.ProgressDialog(this);
+        progress.setTitle("Downloading on-device model");
+        progress.setMessage("From GitHub · 0%");
+        progress.setProgressStyle(android.app.ProgressDialog.STYLE_HORIZONTAL);
+        progress.setMax(100);
+        progress.setCancelable(false);
+        progress.show();
+        network.submit(() -> {
+            try {
+                OnDeviceModel.install(this, percent -> runOnUiThread(() -> {
+                    progress.setProgress(percent);
+                    progress.setMessage(percent == 100 ? "Ready" : percent == 99 ? "Verifying and installing…" : "From GitHub · " + percent + "%");
+                }));
+                runOnUiThread(() -> { progress.dismiss(); render(); Toast.makeText(this, "On-device speech recognition ready", Toast.LENGTH_LONG).show(); });
+            } catch (Exception e) {
+                runOnUiThread(() -> { progress.dismiss(); Toast.makeText(this, "Model download failed: " + e.getMessage(), Toast.LENGTH_LONG).show(); });
+            }
+        });
     }
 
     private String engineLabel() {

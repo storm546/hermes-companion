@@ -356,7 +356,7 @@ public final class HermesVoiceSession extends VoiceInteractionSession implements
 
     // ── speech recognition ──────────────────────────────────────────────────────────────────────
 
-    /** Self-hosted: record with end-of-speech detection, transcribe on the user's Whisper server. */
+    /** Record with end-of-speech detection and use the selected recognizer. */
     private void startListening() {
         if (getContext().checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             permissionRow.setVisibility(View.VISIBLE); micButton.setVisibility(View.GONE);
@@ -379,10 +379,10 @@ public final class HermesVoiceSession extends VoiceInteractionSession implements
                 if (!heardSpeech) return;
                 new Thread(() -> {
                     try {
-                        String text = WhisperClient.parse(store.whisperAddress()).transcribe(pcm, store.speechLanguage());
+                        String text = SpeechRecognition.transcribe(getContext(), store, pcm);
                         main.post(() -> { if (text.isEmpty()) statusLine.setText("Nothing recognised · tap the mic to retry"); else submit(text, true); });
                     } catch (Exception e) {
-                        main.post(() -> statusLine.setText("Whisper unreachable (" + store.whisperAddress() + ") · type below"));
+                        main.post(() -> statusLine.setText("Speech recognition failed · type below"));
                     }
                 }, "whisper").start();
             }

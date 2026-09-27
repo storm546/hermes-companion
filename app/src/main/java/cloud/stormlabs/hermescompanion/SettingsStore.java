@@ -76,6 +76,8 @@ public final class SettingsStore {
     /** Whisper language: "auto" leaves it to the server. */
     public String speechLanguage() { return prefs.getString("speech_lang", "auto"); }
     public void speechLanguage(String v) { prefs.edit().putString("speech_lang", v).apply(); }
+    public String speechRecognition() { return prefs.getString("speech_recognition", "auto"); }
+    public void speechRecognition(String v) { prefs.edit().putString("speech_recognition", v).apply(); }
     /** Text-to-speech engine package; empty picks the first non-Google engine installed. */
     public String ttsEngine() { return prefs.getString("tts_engine", ""); }
     public void ttsEngine(String v) { prefs.edit().putString("tts_engine", v == null ? "" : v).apply(); }

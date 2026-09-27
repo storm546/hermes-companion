@@ -1590,7 +1590,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
 
     // ── voice ───────────────────────────────────────────────────────────────────────────────────
 
-    /** Self-hosted voice: record, transcribe on the user's Whisper server, send. */
+    /** Record, transcribe with the selected speech recognizer, and send. */
     private void startVoice() { startVoice(VoiceSheet.Mode.CHAT); }
     private void startVoice(VoiceSheet.Mode mode) {
         requestedVoiceMode = mode;

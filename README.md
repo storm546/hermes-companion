@@ -85,8 +85,11 @@ A native, mobile-first front end for a remote [Hermes Agent](https://hermes-agen
 
 ### Voice
 
-- Voice input and dictation record only when invoked and transcribe through your self-hosted Wyoming
-  Whisper server (default: Hermes host, port 10300)
+- Voice input and dictation record only when invoked. Speech recognition can run on this phone with
+  an optional multilingual Whisper tiny int8 model (Greek and English supported), or through your
+  self-hosted Wyoming Whisper server (default: Hermes host, port 10300). Auto uses the downloaded
+  model when installed, otherwise the server. Download and delete the model in Settings › Voice;
+  the model downloads from the sherpa-onnx GitHub release and is stored in app-private files.
 - Spoken replies use a selectable installed TTS engine and adjustable rate; the app prefers a
   non-Google engine when one is installed
 - Hands-free conversation mode can listen for the next prompt after a spoken reply

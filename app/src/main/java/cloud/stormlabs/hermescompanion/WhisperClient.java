@@ -17,7 +17,7 @@ import java.nio.charset.StandardCharsets;
  * then {@code payload_length} bytes of payload. A transcription is transcribe → audio-start →
  * audio-chunk… → audio-stop, answered by a single {@code transcript} event.
  */
-public final class WhisperClient {
+public final class WhisperClient implements SpeechToText {
     public static final int RATE = 16000, WIDTH = 2, CHANNELS = 1;
     public static final int DEFAULT_PORT = 10300;
 

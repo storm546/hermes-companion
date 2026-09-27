@@ -26,8 +26,8 @@ import android.widget.TextView;
 import java.util.concurrent.Executors;
 
 /**
- * Hands-free voice input, fully self-hosted: records with {@link VoiceRecorder}, transcribes with
- * the user's own Whisper server ({@link WhisperClient}) and hands the text back. No Google speech
+ * Hands-free voice input: records with {@link VoiceRecorder}, transcribes on the phone or
+ * the user's own Whisper server and hands the text back. No Google speech
  * services are involved.
  */
 final class VoiceSheet {
@@ -67,7 +67,7 @@ final class VoiceSheet {
         buttons.addView(done, new LinearLayout.LayoutParams(bp));
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-1, -2); blp.topMargin = dp(a, 8);
         box.addView(buttons, blp);
-        TextView source = Ui.text(a, "Whisper · " + store.whisperAddress(), 11, Ui.FAINT, false);
+        TextView source = Ui.text(a, SpeechRecognition.source(store.speechRecognition(), OnDeviceModel.installed(a)), 11, Ui.FAINT, false);
         source.setGravity(Gravity.CENTER); source.setPadding(0, dp(a, 12), 0, 0);
         box.addView(source, new LinearLayout.LayoutParams(-1, -2));
 
@@ -98,14 +98,14 @@ final class VoiceSheet {
                 a.runOnUiThread(() -> {
                     if (!heardSpeech) { status.setText("I didn't catch that"); hint.setText("Tap Retry to try again"); orb.idle();
                         done.setText("Retry"); done.setOnClickListener(v -> { d.dismiss(); show(a, store, mode, cb); }); return; }
-                    status.setText("Transcribing…"); hint.setText("On your Whisper server"); orb.thinking();
+                    status.setText("Transcribing…"); hint.setText(source.getText()); orb.thinking();
                     done.setEnabled(false); done.setAlpha(.5f);
                     orb.performHapticFeedback(HapticFeedbackConstants.CONFIRM);
                 });
                 if (!heardSpeech) return;
                 Executors.newSingleThreadExecutor().submit(() -> {
                     try {
-                        String text = WhisperClient.parse(store.whisperAddress()).transcribe(pcm, store.speechLanguage());
+                        String text = SpeechRecognition.transcribe(a, store, pcm);
                         a.runOnUiThread(() -> {
                             if (finished[0]) return;
                             if (text.isEmpty()) { status.setText("Nothing recognised"); hint.setText("Try again a little closer to the mic"); orb.idle(); return; }
@@ -115,8 +115,8 @@ final class VoiceSheet {
                         });
                     } catch (Exception e) {
                         a.runOnUiThread(() -> {
-                            status.setText("Whisper isn't reachable");
-                            hint.setText(store.whisperAddress() + " — " + HermesApi.friendly(e) + "\nSet the address in Settings › Voice.");
+                            status.setText("Speech recognition failed");
+                            hint.setText(HermesApi.friendly(e) + "\nCheck Settings › Voice.");
                             orb.idle();
                             done.setEnabled(true); done.setAlpha(1f); done.setText("Settings");
                             done.setOnClickListener(v -> { d.dismiss(); a.startActivity(new Intent(a, SettingsActivity.class)); });
