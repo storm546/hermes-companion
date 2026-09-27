@@ -100,6 +100,8 @@ class BridgeTest(unittest.TestCase):
                     break
             time.sleep(.02)
         self.assertIsNotNone(run_id)
+        self.assertEqual(409, self.request("POST", "/api/sessions/" + session_id + "/chat/stream",
+                                           {"input": "another turn"})[0])
         self.assertEqual(200, self.request("POST", "/v1/runs/" + run_id + "/stop", {})[0])
         thread.join(5)
         self.assertFalse(thread.is_alive())

@@ -30,7 +30,8 @@ public final class SettingsStore {
      * before multi-backend support keep reading the same endpoint/api_key/session values.
      */
     static String keyFor(String baseKey, String serverType) {
-        return "Claude Code".equals(serverType) ? baseKey + CLAUDE_CODE_SUFFIX : baseKey;
+        if ("Hermes".equals(serverType)) return baseKey;
+        return "Claude Code".equals(serverType) ? baseKey + CLAUDE_CODE_SUFFIX : baseKey + ".unsupported";
     }
 
     public String serverType() { return prefs.getString("server_type", "Hermes"); }

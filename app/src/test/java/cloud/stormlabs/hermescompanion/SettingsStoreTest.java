@@ -16,8 +16,8 @@ public class SettingsStoreTest {
         assertEquals("session.claude_code", SettingsStore.keyFor("session", "Claude Code"));
     }
 
-    @Test public void unknownTypeFallsBackToLegacyKey() {
-        assertEquals("endpoint", SettingsStore.keyFor("endpoint", ""));
-        assertEquals("endpoint", SettingsStore.keyFor("endpoint", null));
+    @Test public void unknownTypeCannotReadHermesCredentials() {
+        assertEquals("endpoint.unsupported", SettingsStore.keyFor("endpoint", ""));
+        assertEquals("api_key.unsupported", SettingsStore.keyFor("api_key", null));
     }
 }
