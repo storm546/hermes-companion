@@ -48,6 +48,11 @@
                 <action android:name="cloud.stormlabs.hermescompanion.VOICE" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
+            <intent-filter>
+                <action android:name="cloud.stormlabs.hermescompanion.NEW_CHAT" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
 
         <!-- One-shot ADB setup helper. It disables itself immediately after provisioning. -->
