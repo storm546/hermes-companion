@@ -6,21 +6,28 @@ import android.app.Dialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.Settings;
 import android.speech.RecognizerIntent;
 import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
 import android.text.Editable;
+import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.view.Gravity;
-import android.view.MotionEvent;
+import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
@@ -31,11 +38,17 @@ import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
@@ -44,375 +57,1334 @@ import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-public final class ChatActivity extends Activity {
-    public static final String EXTRA_SESSION_ID="session_id", EXTRA_TITLE="title", EXTRA_MODEL="model", EXTRA_PROMPT="prompt", EXTRA_VOICE="voice";
-    private static final int VOICE_REQ=91, MIC_REQ=92;
-    private static final String[][] COMMANDS={
-            {"new","Start a fresh conversation"},{"sessions","Switch Hermes session"},{"stop","Stop the active run"},
-            {"steer","Correct the active run"},{"fork","Branch this conversation"},{"rename","Rename this session"},
-            {"delete","Delete this session"},{"skills","Browse installed skills"},{"tools","Browse available toolsets"},
-            {"server","Audit homelab services"},{"home","Control Home Assistant"},{"next","Show highest-value next actions"},
-            {"health","Test API connection"},{"voice","Speak a prompt"},{"settings","Open companion settings"},{"assistant","Set default assistant"}
-    };
+/**
+ * The conversation screen.
+ *
+ * Runs are owned by {@link RunManager}, not by this Activity: the screen attaches as an observer,
+ * draws the live run (streamed Markdown, thinking, tool cards, approvals) at the bottom of the
+ * transcript, and reloads the server transcript when the run ends. Leaving the screen never
+ * interrupts Hermes.
+ */
+public final class ChatActivity extends Activity implements RunManager.Observer {
+    public static final String EXTRA_SESSION_ID = "session_id", EXTRA_TITLE = "title", EXTRA_MODEL = "model", EXTRA_PROMPT = "prompt",
+            EXTRA_VOICE = "voice", EXTRA_IMAGES = "images", EXTRA_AUTOSEND = "autosend";
+    private static final int VOICE_REQ = 91, MIC_REQ = 92, CAMERA_REQ = 81, GALLERY_REQ = 82, FILE_REQ = 83, NOTIFY_REQ = 93;
+    private static final int PAGE = 60, MAX_IMAGES = 6;
+    private static final String[][] COMMANDS = {
+            {"new", "Start a fresh conversation"}, {"sessions", "Switch conversation"}, {"stop", "Stop the active run"},
+            {"steer", "Redirect the active run"}, {"model", "Change this conversation's model"}, {"fork", "Branch this conversation"},
+            {"rename", "Rename this conversation"}, {"pin", "Pin or unpin this conversation"}, {"archive", "Archive this conversation"},
+            {"delete", "Delete this conversation"}, {"skills", "Browse installed skills"}, {"tools", "Browse toolsets"},
+            {"jobs", "Scheduled jobs"}, {"status", "Server status and usage"}, {"health", "Test the API connection"},
+            {"voice", "Talk to Hermes"}, {"export", "Share this transcript"}, {"server", "Audit homelab services"},
+            {"home", "Check Home Assistant"}, {"next", "Highest-value next actions"}, {"settings", "Companion settings"},
+            {"assistant", "Set Hermes as the phone's assistant"}};
 
-    private SettingsStore store; private HermesApi api; private final ExecutorService network=Executors.newCachedThreadPool();
-    private String sessionId,title,model,activeRunId;
-    /** A photo staged for the next send: a data: URL the gateway reads as a vision part. */
-    private String pendingImageData, pendingImageName;
-    private LinearLayout attachBar; private TextView attachLabel; private android.net.Uri pendingCameraUri;
-    private static final int CAMERA_REQ = 81, GALLERY_REQ = 82, FILE_REQ = 83; private TextView titleView,subView,runStrip,replyText; private LinearLayout messages,replyBar,commandPanel; private ScrollView scroller; private EditText composer; private ImageButton sendMic; private TextView pending; private boolean busy,voiceAutoSend,promptConsumed; private HermesApi.Message replyTarget; private TextToSpeech tts; private final List<HermesApi.Message> history=new ArrayList<>();
+    private SettingsStore store; private HermesApi api; private RunManager runs;
+    private final ExecutorService network = Executors.newCachedThreadPool();
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    private String sessionId, title, model;
+    private boolean pinned, resumed, lastInputVoice, notifyAsked, liveDirty, hasMore;
+    private int loadedCount;
 
-    private int dp(int n){return Ui.dp(this,n);} private LinearLayout.LayoutParams match(int h){return new LinearLayout.LayoutParams(-1,h<0?h:dp(h));}
+    private TextView titleView, subView, runStrip, replyText, attachLabel;
+    private LinearLayout messages, liveBox, replyBar, commandPanel, attachBar, attachThumbs;
+    private ScrollView scroller; private EditText composer; private ImageButton sendMic;
+    private HermesApi.Message replyTarget; private TextToSpeech tts; private boolean ttsReady;
+    private final List<HermesApi.Message> history = new ArrayList<>();
+    private final List<String> pendingImages = new ArrayList<>();
+    /** Text files ride inline as fenced blocks: the gateway rejects file parts on this endpoint. */
+    private final List<String[]> pendingFiles = new ArrayList<>();
+    private Uri pendingCameraUri;
+    private String lastDraft;
 
-    @Override public void onCreate(Bundle b){super.onCreate(b);Ui.legacyWindowInsets(this);store=new SettingsStore(this);sessionId=getIntent().getStringExtra(EXTRA_SESSION_ID);title=n(getIntent().getStringExtra(EXTRA_TITLE),"Hermes");model=HermesApi.clean(n(getIntent().getStringExtra(EXTRA_MODEL),""));api=client();getWindow().setStatusBarColor(Ui.BAR);getWindow().setNavigationBarColor(Ui.BG);buildUi();initTts();loadMessages();if(getIntent().getBooleanExtra(EXTRA_VOICE,false))composer.postDelayed(this::startVoice,450);}
+    private int dp(int n) { return Ui.dp(this, n); }
+    private LinearLayout.LayoutParams match(int h) { return new LinearLayout.LayoutParams(-1, h < 0 ? h : dp(h)); }
 
-    private HermesApi client(){return new HermesApi(store.endpoint(),store.apiKey(),store.sessionId());}
+    // ── lifecycle ───────────────────────────────────────────────────────────────────────────────
 
-    private void buildUi(){FrameLayout root=new FrameLayout(this);root.setBackgroundColor(Ui.BG);LinearLayout column=new LinearLayout(this);column.setOrientation(LinearLayout.VERTICAL);root.addView(column,new FrameLayout.LayoutParams(-1,-1));
-        column.addView(buildHeader(),match(58));
-        runStrip=Ui.text(this,"",12,Ui.SUB,true);runStrip.setGravity(Gravity.CENTER_VERTICAL);runStrip.setPadding(dp(16),0,dp(16),0);runStrip.setBackgroundColor(Ui.RAISED);runStrip.setVisibility(View.GONE);column.addView(runStrip,match(34));
-        FrameLayout chatLayer=new FrameLayout(this);chatLayer.addView(new ChatCanvasView(),new FrameLayout.LayoutParams(-1,-1));scroller=new ScrollView(this);scroller.setFillViewport(true);messages=new LinearLayout(this);messages.setOrientation(LinearLayout.VERTICAL);messages.setPadding(dp(9),dp(12),dp(9),dp(12));scroller.addView(messages);chatLayer.addView(scroller,new FrameLayout.LayoutParams(-1,-1));column.addView(chatLayer,new LinearLayout.LayoutParams(-1,0,1));
-        replyBar=new LinearLayout(this);replyBar.setGravity(Gravity.CENTER_VERTICAL);replyBar.setPadding(dp(12),dp(6),dp(6),dp(6));replyBar.setBackgroundColor(Ui.BAR);View line=new View(this);line.setBackgroundColor(Ui.BLUE);replyBar.addView(line,new LinearLayout.LayoutParams(dp(3),dp(36)));replyText=Ui.text(this,"",13,Ui.SUB,false);replyText.setPadding(dp(10),0,dp(6),0);replyText.setMaxLines(2);replyBar.addView(replyText,new LinearLayout.LayoutParams(0,-2,1));TextView close=Ui.text(this,"×",28,Ui.SUB,false);close.setGravity(Gravity.CENTER);close.setOnClickListener(v->clearReply());replyBar.addView(close,new LinearLayout.LayoutParams(dp(44),dp(44)));replyBar.setVisibility(View.GONE);column.addView(replyBar,match(-2));
-        commandPanel=new LinearLayout(this);commandPanel.setOrientation(LinearLayout.VERTICAL);commandPanel.setBackgroundColor(Ui.BAR);commandPanel.setVisibility(View.GONE);column.addView(commandPanel,match(-2));
-        attachBar=new LinearLayout(this);attachBar.setGravity(Gravity.CENTER_VERTICAL);attachBar.setPadding(dp(12),dp(6),dp(6),dp(6));attachBar.setBackgroundColor(Ui.BAR);TextView glyph=Ui.text(this,"📷",16,Ui.TEXT,false);glyph.setPadding(dp(2),0,dp(4),0);attachBar.addView(glyph);attachLabel=Ui.text(this,"",13,Ui.TEXT,false);attachLabel.setMaxLines(1);attachLabel.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);attachBar.addView(attachLabel,new LinearLayout.LayoutParams(0,-2,1));TextView dropAttach=Ui.text(this,"×",28,Ui.SUB,false);dropAttach.setGravity(Gravity.CENTER);dropAttach.setOnClickListener(v->clearAttachment());attachBar.addView(dropAttach,new LinearLayout.LayoutParams(dp(44),dp(44)));attachBar.setVisibility(View.GONE);column.addView(attachBar,match(-2));
-        column.addView(buildComposer(),match(-2));Ui.keepAboveKeyboard(root,column);setContentView(root);}
+    @Override public void onCreate(Bundle b) {
+        super.onCreate(b);
+        CrashReporter.install(this);
+        Ui.legacyWindowInsets(this);
+        store = new SettingsStore(this);
+        runs = RunManager.get(this);
+        sessionId = getIntent().getStringExtra(EXTRA_SESSION_ID);
+        if (sessionId == null || sessionId.isEmpty()) { startActivity(new Intent(this, MainActivity.class).putExtra(MainActivity.EXTRA_OPEN_CHAT, true)); finish(); return; }
+        title = n(getIntent().getStringExtra(EXTRA_TITLE), "Hermes");
+        model = HermesApi.clean(n(getIntent().getStringExtra(EXTRA_MODEL), ""));
+        api = client();
+        getWindow().setStatusBarColor(Ui.BAR); getWindow().setNavigationBarColor(Ui.BG);
+        buildUi();
+        initTts();
+        composer.setText(store.draft(sessionId));
+        composer.setSelection(composer.length());
+        loadMessages(true);
+        handleLaunchExtras(getIntent());
+        refreshSessionMeta();
+    }
 
-    private View buildHeader(){LinearLayout bar=new LinearLayout(this);bar.setGravity(Gravity.CENTER_VERTICAL);bar.setPadding(dp(2),0,dp(2),0);bar.setBackgroundColor(Ui.BAR);ImageButton menu=Ui.icon(this,R.drawable.ic_menu,"Sessions");menu.setOnClickListener(v->showSessionsDrawer());bar.addView(menu,new LinearLayout.LayoutParams(dp(52),dp(56)));TextView avatar=Ui.avatar(this,title,Ui.BLUE,39);avatar.setOnClickListener(v->showSessionInfo());bar.addView(avatar,new LinearLayout.LayoutParams(dp(39),dp(39)));LinearLayout names=new LinearLayout(this);names.setOrientation(LinearLayout.VERTICAL);names.setPadding(dp(10),0,0,0);titleView=Ui.text(this,title,16,Ui.TEXT,true);titleView.setSingleLine(true);subView=Ui.text(this,modelLine(),12,Ui.BLUE,false);subView.setOnClickListener(v->showModelPicker());names.addView(titleView);names.addView(subView);names.setOnClickListener(v->showSessionInfo());bar.addView(names,new LinearLayout.LayoutParams(0,-2,1));ImageButton more=Ui.icon(this,R.drawable.ic_more,"More");more.setOnClickListener(v->showMore());bar.addView(more,new LinearLayout.LayoutParams(dp(52),dp(56)));return bar;}
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        String target = intent.getStringExtra(EXTRA_SESSION_ID);
+        if (target != null && !target.isEmpty() && !target.equals(sessionId)) {
+            saveDraft();
+            openSession(target, n(intent.getStringExtra(EXTRA_TITLE), "Hermes"), HermesApi.clean(n(intent.getStringExtra(EXTRA_MODEL), "")));
+        }
+        handleLaunchExtras(intent);
+    }
 
-    private View buildComposer(){LinearLayout outer=new LinearLayout(this);outer.setGravity(Gravity.BOTTOM);outer.setPadding(dp(6),dp(6),dp(6),dp(8));outer.setBackgroundColor(Ui.BG);LinearLayout pill=new LinearLayout(this);pill.setGravity(Gravity.BOTTOM);pill.setBackground(Ui.stroke(this,Ui.SURFACE,Ui.LINE,22));ImageButton attach=Ui.icon(this,R.drawable.ic_bolt,"Quick actions");attach.setOnClickListener(v->showActionSheet());pill.addView(attach,new LinearLayout.LayoutParams(dp(46),dp(46)));ImageButton clip=Ui.icon(this,R.drawable.ic_attach,"Attach photo or file");clip.setOnClickListener(v->showAttachSheet());pill.addView(clip,new LinearLayout.LayoutParams(dp(46),dp(46)));composer=new EditText(this);composer.setTextColor(Ui.TEXT);composer.setHintTextColor(Ui.FAINT);composer.setHint("Message");composer.setTextSize(16);composer.setBackgroundColor(Color.TRANSPARENT);composer.setPadding(0,dp(11),dp(6),dp(10));composer.setMinLines(1);composer.setMaxLines(5);composer.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE|android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);composer.setImeOptions(EditorInfo.IME_ACTION_SEND);composer.setOnEditorActionListener((v,a,e)->{if(a==EditorInfo.IME_ACTION_SEND){sendComposer();return true;}return false;});composer.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int a){}public void onTextChanged(CharSequence s,int st,int b,int c){updateComposerState(s.toString());}public void afterTextChanged(Editable e){}});pill.addView(composer,new LinearLayout.LayoutParams(0,-2,1));outer.addView(pill,new LinearLayout.LayoutParams(0,-2,1));sendMic=Ui.icon(this,R.drawable.ic_mic,"Voice message");sendMic.setImageTintList(ColorStateList.valueOf(Color.WHITE));sendMic.setBackground(Ui.circle(Ui.BLUE));sendMic.setOnClickListener(v->{if(busy)stopRun();else if(composer.getText().toString().trim().isEmpty())startVoice();else sendComposer();});LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(dp(46),dp(46));sp.setMargins(dp(6),0,0,0);outer.addView(sendMic,sp);return outer;}
+    /** Voice, a prompt to send, or images shared into the conversation. */
+    private void handleLaunchExtras(Intent intent) {
+        ArrayList<Uri> images = intent.getParcelableArrayListExtra(EXTRA_IMAGES);
+        if (images != null) for (Uri u : images) stageImage(u);
+        String prompt = intent.getStringExtra(EXTRA_PROMPT);
+        boolean autosend = intent.getBooleanExtra(EXTRA_AUTOSEND, true);
+        if (prompt != null && !prompt.trim().isEmpty()) {
+            intent.removeExtra(EXTRA_PROMPT);
+            if (autosend && (images == null || images.isEmpty())) ui.postDelayed(() -> sendText(prompt, false), 250);
+            else loadIntoComposer(prompt);
+        }
+        if (intent.getBooleanExtra(EXTRA_VOICE, false)) { intent.removeExtra(EXTRA_VOICE); composer.postDelayed(this::startVoice, 450); }
+    }
 
-    private void updateComposerState(String text){boolean has=!text.trim().isEmpty();sendMic.setImageResource(busy?R.drawable.ic_stop:has?R.drawable.ic_send:R.drawable.ic_mic);renderCommandSuggestions(text);}
+    @Override protected void onResume() {
+        super.onResume();
+        resumed = true;
+        runs.addObserver(this);
+        runs.setVisibleSession(sessionId);
+        attachLiveRun();
+    }
 
-    private void renderCommandSuggestions(String text){commandPanel.removeAllViews();String q=text.trim();if(!q.startsWith("/")||q.contains(" ")||q.contains("\n")){commandPanel.setVisibility(View.GONE);return;}String needle=q.substring(1).toLowerCase(Locale.ROOT);int count=0;for(String[] c:COMMANDS){if(!c[0].startsWith(needle))continue;LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(16),dp(6),dp(12),dp(6));TextView cmd=Ui.text(this,"/"+c[0],14,Ui.BLUE,true);cmd.setTypeface(Typeface.MONOSPACE);row.addView(cmd,new LinearLayout.LayoutParams(dp(100),dp(40)));row.addView(Ui.text(this,c[1],13,Ui.SUB,false),new LinearLayout.LayoutParams(0,-2,1));String name=c[0];row.setOnClickListener(v->{boolean args=name.equals("new")||name.equals("steer")||name.equals("fork")||name.equals("rename");composer.setText("/"+name+(args?" ":""));composer.setSelection(composer.length());if(!args)sendComposer();});commandPanel.addView(row,match(50));if(++count>=6)break;}commandPanel.setVisibility(count==0?View.GONE:View.VISIBLE);}
+    @Override protected void onPause() {
+        super.onPause();
+        resumed = false;
+        runs.setVisibleSession(null);
+        runs.removeObserver(this);
+        saveDraft();
+    }
 
-    private void loadMessages(){messages.removeAllViews();TextView loading=Ui.text(this,"Loading messages…",12,Ui.SUB,true);loading.setGravity(Gravity.CENTER);loading.setPadding(0,dp(28),0,0);messages.addView(loading,match(70));network.submit(()->{try{List<HermesApi.Message> loaded=api.messages(sessionId);runOnUiThread(()->{history.clear();history.addAll(loaded);renderMessages();String prompt=getIntent().getStringExtra(EXTRA_PROMPT);if(prompt!=null&&!promptConsumed){promptConsumed=true;sendText(prompt);}});}catch(Exception e){runOnUiThread(()->{messages.removeAllViews();systemBubble("Could not load this session: "+e.getMessage(),Ui.RED);});}});}
+    @Override protected void onDestroy() {
+        super.onDestroy();
+        network.shutdownNow();
+        if (tts != null) tts.shutdown();
+    }
 
-    private void renderMessages(){messages.removeAllViews();if(history.isEmpty()){TextView empty=Ui.text(this,"No messages yet\nSend the first message to Hermes",14,Ui.SUB,false);empty.setGravity(Gravity.CENTER);empty.setPadding(dp(20),dp(70),dp(20),dp(20));messages.addView(empty,match(150));return;}String lastDay="";for(HermesApi.Message m:history){String day=day(m.timestamp);if(!day.equals(lastDay)){datePill(day);lastDay=day;}if("tool".equals(m.role)&&m.pairedToolResult)continue;if("tool".equals(m.role)){for(HermesApi.ToolCall t:m.toolCalls)addToolCard(t);continue;}if(!m.content.isEmpty())addBubble(m);for(HermesApi.ToolCall t:m.toolCalls)addToolCard(t);}scrollBottom();}
+    private HermesApi client() { return new HermesApi(store.endpoint(), store.apiKey(), store.sessionId()); }
+    private void saveDraft() { if (composer != null && sessionId != null) store.draft(sessionId, composer.getText().toString()); }
 
-    private void addBubble(HermesApi.Message m){boolean mine="user".equals(m.role);LinearLayout wrap=new LinearLayout(this);wrap.setGravity(mine?Gravity.END:Gravity.START);LinearLayout bubble=new LinearLayout(this);bubble.setOrientation(LinearLayout.VERTICAL);bubble.setPadding(dp(12),dp(8),dp(10),dp(5));bubble.setBackground(mine?Ui.gradient(this,0xff4a7ae8,0xff3b61c2,18):Ui.round(this,Ui.SURFACE,18));TextView body=Ui.text(this,m.content,15,Ui.TEXT,false);body.setLineSpacing(0,1.12f);bubble.addView(body);TextView time=Ui.text(this,time(m.timestamp)+(mine?"  ✓✓":""),10,mine?0xff9dc7f3:Ui.FAINT,false);time.setGravity(Gravity.END);time.setPadding(dp(18),dp(3),0,0);bubble.addView(time);bubble.setOnLongClickListener(v->{v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);showMessageActions(m,body);return true;});LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(-2,-2);bp.setMargins(mine?dp(54):0,dp(2),mine?0:dp(54),dp(2));wrap.addView(bubble,bp);messages.addView(wrap,match(-2));}
+    // ── layout ──────────────────────────────────────────────────────────────────────────────────
 
-    private void addToolCard(HermesApi.ToolCall t){LinearLayout card=new LinearLayout(this);card.setGravity(Gravity.CENTER_VERTICAL);card.setPadding(dp(10),dp(9),dp(8),dp(9));card.setBackground(Ui.stroke(this,Ui.RAISED,Ui.LINE,12));TextView icon=Ui.text(this,toolGlyph(t.name),15,Color.WHITE,true);icon.setGravity(Gravity.CENTER);icon.setBackground(Ui.round(this,toolColor(t.name),9));card.addView(icon,new LinearLayout.LayoutParams(dp(38),dp(38)));LinearLayout text=new LinearLayout(this);text.setOrientation(LinearLayout.VERTICAL);text.setPadding(dp(10),0,dp(6),0);TextView name=Ui.text(this,toolLabel(t.name),14,Ui.TEXT,true);text.addView(name);TextView summary=Ui.text(this,t.summary(),12,Ui.SUB,false);summary.setTypeface("terminal".equals(t.name)?Typeface.MONOSPACE:Typeface.DEFAULT);summary.setSingleLine(true);text.addView(summary);card.addView(text,new LinearLayout.LayoutParams(0,-2,1));int state="failed".equals(t.status)?Ui.RED:"running".equals(t.status)?Ui.AMBER:Ui.GREEN;TextView dot=Ui.text(this,"●",12,state,true);card.addView(dot,new LinearLayout.LayoutParams(dp(24),dp(38)));TextView arrow=Ui.text(this,"›",25,Ui.FAINT,false);arrow.setGravity(Gravity.CENTER);card.addView(arrow,new LinearLayout.LayoutParams(dp(22),dp(38)));card.setOnClickListener(v->openTool(t));LinearLayout.LayoutParams p=match(-2);p.setMargins(dp(8),dp(4),dp(8),dp(4));messages.addView(card,p);}
+    private void buildUi() {
+        FrameLayout root = new FrameLayout(this); root.setBackgroundColor(Ui.BG);
+        LinearLayout column = new LinearLayout(this); column.setOrientation(LinearLayout.VERTICAL);
+        root.addView(column, new FrameLayout.LayoutParams(-1, -1));
+        column.addView(buildHeader(), match(58));
+        runStrip = Ui.text(this, "", 12, Ui.SUB, true);
+        runStrip.setGravity(Gravity.CENTER_VERTICAL); runStrip.setPadding(dp(16), 0, dp(16), 0);
+        runStrip.setBackgroundColor(Ui.RAISED); runStrip.setSingleLine(true); runStrip.setEllipsize(TextUtils.TruncateAt.END);
+        runStrip.setVisibility(View.GONE);
+        runStrip.setOnClickListener(v -> confirmStop());
+        column.addView(runStrip, match(34));
+        FrameLayout chatLayer = new FrameLayout(this);
+        chatLayer.addView(new ChatCanvasView(), new FrameLayout.LayoutParams(-1, -1));
+        scroller = new ScrollView(this); scroller.setFillViewport(true);
+        LinearLayout content = new LinearLayout(this); content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(9), dp(12), dp(9), dp(12));
+        messages = new LinearLayout(this); messages.setOrientation(LinearLayout.VERTICAL);
+        liveBox = new LinearLayout(this); liveBox.setOrientation(LinearLayout.VERTICAL);
+        content.addView(messages, match(-2)); content.addView(liveBox, match(-2));
+        scroller.addView(content);
+        chatLayer.addView(scroller, new FrameLayout.LayoutParams(-1, -1));
+        column.addView(chatLayer, new LinearLayout.LayoutParams(-1, 0, 1));
 
-    private void openTool(HermesApi.ToolCall t){String result=t.result; if(result.length()>300000)result=result.substring(0,300000)+"\n\n[truncated in mobile viewer]";startActivity(new Intent(this,ToolDetailActivity.class).putExtra(ToolDetailActivity.EXTRA_NAME,t.name).putExtra(ToolDetailActivity.EXTRA_ARGS,t.arguments).putExtra(ToolDetailActivity.EXTRA_RESULT,result).putExtra(ToolDetailActivity.EXTRA_STATUS,t.status));}
+        replyBar = new LinearLayout(this); replyBar.setGravity(Gravity.CENTER_VERTICAL);
+        replyBar.setPadding(dp(12), dp(6), dp(6), dp(6)); replyBar.setBackgroundColor(Ui.BAR);
+        View line = new View(this); line.setBackgroundColor(Ui.BLUE); replyBar.addView(line, new LinearLayout.LayoutParams(dp(3), dp(36)));
+        replyText = Ui.text(this, "", 13, Ui.SUB, false); replyText.setPadding(dp(10), 0, dp(6), 0); replyText.setMaxLines(2);
+        replyBar.addView(replyText, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView close = closeGlyph(); close.setOnClickListener(v -> clearReply()); replyBar.addView(close, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        replyBar.setVisibility(View.GONE); column.addView(replyBar, match(-2));
 
-    private void sendComposer(){String text=composer.getText().toString().trim();if(text.isEmpty())return;composer.setText("");commandPanel.setVisibility(View.GONE);CompanionCommand c=CompanionCommand.parse(text);if(c!=null){executeCommand(c);return;}sendText(text);}
-    private void sendText(String text){if(busy){if(activeRunId==null){toast("Run is starting");return;}network.submit(()->{HermesApi.Result r=api.steerRun(activeRunId,text);runOnUiThread(()->toast(r.text));});return;}String payload=text;if(replyTarget!=null){String q=replyTarget.content.replace("\n","\n> ");if(q.length()>600)q=q.substring(0,600)+"…";payload="[Replying to "+replyTarget.role+"]\n> "+q+"\n\n"+text;clearReply();}HermesApi.Message user=new HermesApi.Message("user",(pendingImageData!=null?"📷 ":"")+text);addBubble(user);pending=Ui.text(this,"Hermes is thinking…",14,Ui.SUB,false);pending.setPadding(dp(14),dp(10),dp(14),dp(10));pending.setBackground(Ui.round(this,Ui.SURFACE,18));LinearLayout pw=new LinearLayout(this);pw.addView(pending);messages.addView(pw,match(-2));setBusy(true);scrollBottom();String finalPayload=payload;final String runSession=sessionId;lastDraft=text;
-final String finalImage=pendingImageData;
-final Object sendPayload=buildSendPayload(finalPayload,finalImage);
-clearAttachment();
-network.submit(()->api.streamChat(sessionId,sendPayload,new HermesApi.StreamListener(){StringBuilder all=new StringBuilder();public void onRunStarted(String id){runOnUiThread(()->{if(!runSession.equals(sessionId))return;activeRunId=id;runStrip.setText("●  Hermes is working · tap to stop");runStrip.setTextColor(Ui.AMBER);runStrip.setVisibility(View.VISIBLE);runStrip.setOnClickListener(v->stopRun());});}public void onDelta(String d){all.append(d);runOnUiThread(()->{if(!runSession.equals(sessionId))return;pending.setText(all.toString());pending.setTextColor(Ui.TEXT);scrollBottom();});}public void onTool(String state,String name,String preview){runOnUiThread(()->{if(!runSession.equals(sessionId))return;runStrip.setText(("started".equals(state)?"●  ":"✓  ")+toolLabel(name)+(preview.isEmpty()?"":" · "+preview));runStrip.setTextColor("failed".equals(state)?Ui.RED:"completed".equals(state)?Ui.GREEN:Ui.AMBER);});}public void onComplete(String finalText){runOnUiThread(()->{if(!runSession.equals(sessionId))return;setBusy(false);if(store.speakReplies()&&!finalText.isEmpty()&&tts!=null)tts.speak(finalText,TextToSpeech.QUEUE_FLUSH,null,"hermes");loadMessages();});}public void onError(String err){runOnUiThread(()->{if(!runSession.equals(sessionId))return;pending.setText("Failed · tap to retry");pending.setTextColor(Ui.RED);pending.setClickable(true);pending.setOnClickListener(v->{ViewGroup w=(ViewGroup)pending.getParent();if(w!=null)w.removeView(pending);setBusy(false);sendText(lastDraft==null?text:lastDraft);});setBusy(false);});}}));}
+        commandPanel = new LinearLayout(this); commandPanel.setOrientation(LinearLayout.VERTICAL); commandPanel.setBackgroundColor(Ui.BAR);
+        commandPanel.setVisibility(View.GONE); column.addView(commandPanel, match(-2));
 
-    private void setBusy(boolean value){busy=value;if(!value){activeRunId=null;runStrip.setVisibility(View.GONE);}updateComposerState(composer.getText().toString());}
-    private void stopRun(){if(activeRunId==null){toast("No active run");return;}String id=activeRunId;runStrip.setText("Stopping…");network.submit(()->{HermesApi.Result r=api.stopRun(id);runOnUiThread(()->toast(r.text));});}
+        attachBar = new LinearLayout(this); attachBar.setOrientation(LinearLayout.VERTICAL);
+        attachBar.setPadding(dp(12), dp(6), dp(6), dp(6)); attachBar.setBackgroundColor(Ui.BAR);
+        LinearLayout attachHead = new LinearLayout(this); attachHead.setGravity(Gravity.CENTER_VERTICAL);
+        attachLabel = Ui.text(this, "", 13, Ui.TEXT, false); attachLabel.setMaxLines(1); attachLabel.setEllipsize(TextUtils.TruncateAt.END);
+        attachHead.addView(attachLabel, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView dropAttach = closeGlyph(); dropAttach.setOnClickListener(v -> clearAttachments());
+        attachHead.addView(dropAttach, new LinearLayout.LayoutParams(dp(44), dp(40)));
+        attachBar.addView(attachHead, match(-2));
+        HorizontalScrollView thumbScroll = new HorizontalScrollView(this); thumbScroll.setHorizontalScrollBarEnabled(false);
+        attachThumbs = new LinearLayout(this); thumbScroll.addView(attachThumbs);
+        attachBar.addView(thumbScroll, match(-2));
+        attachBar.setVisibility(View.GONE); column.addView(attachBar, match(-2));
 
-    private void executeCommand(CompanionCommand c){switch(c.name){case"new":createSession(c.args.isEmpty()?"New conversation":c.args);break;case"sessions":showSessionsDrawer();break;case"stop":stopRun();break;case"steer":if(c.args.isEmpty())toast("Use /steer message");else sendText(c.args);break;case"fork":forkSession(c.args);break;case"rename":if(c.args.isEmpty())toast("Use /rename title");else rename(c.args);break;case"delete":deleteSession();break;case"skills":loadCatalog(true);break;case"tools":loadCatalog(false);break;case"server":sendText("Audit the homelab critical services now. Failures first, then warnings and direct actions.");break;case"home":sendText("Check Home Assistant now. Show important state and anything requiring attention.");break;case"next":sendText("Give me the three highest-value next actions from our current context and offer to execute the first.");break;case"health":network.submit(()->{HermesApi.Result r=api.health();runOnUiThread(()->systemBubble(r.text,r.ok?Ui.GREEN:Ui.RED));});break;case"voice":startVoice();break;case"settings":startActivity(new Intent(this,SettingsActivity.class));break;case"assistant":openAssistantSettings();break;default:toast("Unknown command /"+c.name);}}
+        column.addView(buildComposer(), match(-2));
+        Ui.keepAboveKeyboard(root, column);
+        setContentView(root);
+    }
 
-    private String lastDraft; private Dialog drawerDialog; private LinearLayout drawerList; private EditText drawerSearch; private final List<HermesApi.SessionInfo> drawerSessions=new ArrayList<>();
+    private TextView closeGlyph() { TextView t = Ui.text(this, "×", 28, Ui.SUB, false); t.setGravity(Gravity.CENTER); t.setContentDescription("Remove"); return t; }
 
-    private void showSessionsDrawer(){
-        drawerDialog=new Dialog(this); drawerDialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout root=new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setBackgroundColor(Ui.BAR);
-        LinearLayout hero=new LinearLayout(this); hero.setGravity(Gravity.CENTER_VERTICAL); hero.setPadding(dp(18),dp(22),dp(16),dp(18)); hero.setBackground(Ui.gradient(this,0xff262c34,0xff1a1e24,0));
-        hero.addView(Ui.avatar(this,"Hermes",Ui.BLUE,56),new LinearLayout.LayoutParams(dp(56),dp(56)));
-        LinearLayout identity=new LinearLayout(this); identity.setOrientation(LinearLayout.VERTICAL); identity.setPadding(dp(14),0,0,0); identity.addView(Ui.text(this,"Hermes",20,Ui.TEXT,true));
-        TextView conn=Ui.text(this,host(store.endpoint()),12,Ui.SUB,false); identity.addView(conn); hero.addView(identity,new LinearLayout.LayoutParams(0,-2,1));
-        root.addView(hero,match(-2));
-        View fresh=drawerRow(R.drawable.ic_new,Ui.BLUE,"New conversation","Start with a clean context"); fresh.setOnClickListener(v->{drawerDialog.dismiss();createSession("New conversation");}); root.addView(fresh,match(58));
-        View capture=drawerRow(R.drawable.ic_compose,0xff318f88,"Capture","Voice, photo or text into the inbox"); capture.setOnClickListener(v->{drawerDialog.dismiss();openCaptureLane();}); root.addView(capture,match(58));
-        View settings=drawerRow(R.drawable.ic_settings,0xff7658b6,"Settings","Connection, voice and appearance"); settings.setOnClickListener(v->{drawerDialog.dismiss();startActivity(new Intent(this,SettingsActivity.class));}); root.addView(settings,match(58));
-        drawerSearch=new EditText(this); drawerSearch.setTextColor(Ui.TEXT); drawerSearch.setHintTextColor(Ui.FAINT); drawerSearch.setHint("Search conversations"); drawerSearch.setTextSize(14); drawerSearch.setSingleLine(true); drawerSearch.setPadding(dp(14),0,dp(14),0); drawerSearch.setBackground(Ui.stroke(this,Ui.RAISED,Ui.LINE,12));
-        drawerSearch.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_search,0,0,0); drawerSearch.setCompoundDrawablePadding(dp(10));
-        drawerSearch.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int a,int b,int c){} public void onTextChanged(CharSequence s,int a,int b,int c){renderDrawerList(s.toString());} public void afterTextChanged(Editable e){}});
-        FrameLayout searchWrap=new FrameLayout(this); searchWrap.setPadding(dp(16),dp(8),dp(16),dp(4)); searchWrap.addView(drawerSearch,new FrameLayout.LayoutParams(-1,dp(42))); root.addView(searchWrap,match(-2));
-        // No static section label here: renderDrawerList owns the headers (PINNED/RECENT/CONVERSATIONS)
-        // and a second one printed the word twice.
-        ScrollView scroll=new ScrollView(this); drawerList=new LinearLayout(this); drawerList.setOrientation(LinearLayout.VERTICAL);
-        TextView loading=Ui.text(this,"Loading sessions…",13,Ui.SUB,false); loading.setPadding(dp(18),dp(18),0,0); drawerList.addView(loading); scroll.addView(drawerList); root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
-        drawerDialog.setContentView(root); drawerDialog.show(); Window w=drawerDialog.getWindow(); if(w!=null){w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));w.setGravity(Gravity.START);WindowManager.LayoutParams a=w.getAttributes();a.width=(int)(getResources().getDisplayMetrics().widthPixels*.9f);a.height=-1;a.dimAmount=.6f;w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);w.setAttributes(a);}
+    private View buildHeader() {
+        LinearLayout bar = new LinearLayout(this); bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(dp(2), 0, dp(2), 0); bar.setBackgroundColor(Ui.BAR);
+        ImageButton menu = Ui.icon(this, R.drawable.ic_menu, "Conversations"); menu.setOnClickListener(v -> showSessionsDrawer());
+        bar.addView(menu, new LinearLayout.LayoutParams(dp(52), dp(56)));
+        TextView avatar = Ui.avatar(this, title, Ui.BLUE, 39); avatar.setOnClickListener(v -> showSessionInfo());
+        bar.addView(avatar, new LinearLayout.LayoutParams(dp(39), dp(39)));
+        LinearLayout names = new LinearLayout(this); names.setOrientation(LinearLayout.VERTICAL); names.setPadding(dp(10), 0, 0, 0);
+        titleView = Ui.text(this, title, 16, Ui.TEXT, true); titleView.setSingleLine(true); titleView.setEllipsize(TextUtils.TruncateAt.END);
+        subView = Ui.text(this, modelLine(), 12, Ui.BLUE, false); subView.setSingleLine(true); subView.setEllipsize(TextUtils.TruncateAt.END);
+        subView.setOnClickListener(v -> showModelPicker());
+        names.addView(titleView); names.addView(subView);
+        names.setOnClickListener(v -> showSessionInfo());
+        bar.addView(names, new LinearLayout.LayoutParams(0, -2, 1));
+        ImageButton voice = Ui.icon(this, R.drawable.ic_voice, "Talk to Hermes"); voice.setOnClickListener(v -> startVoice());
+        bar.addView(voice, new LinearLayout.LayoutParams(dp(48), dp(56)));
+        ImageButton more = Ui.icon(this, R.drawable.ic_more, "More"); more.setOnClickListener(v -> showMore());
+        bar.addView(more, new LinearLayout.LayoutParams(dp(48), dp(56)));
+        return bar;
+    }
+
+    private View buildComposer() {
+        LinearLayout outer = new LinearLayout(this); outer.setGravity(Gravity.BOTTOM);
+        outer.setPadding(dp(6), dp(6), dp(6), dp(8)); outer.setBackgroundColor(Ui.BG);
+        LinearLayout pill = new LinearLayout(this); pill.setGravity(Gravity.BOTTOM);
+        pill.setBackground(Ui.stroke(this, Ui.SURFACE, Ui.LINE, 22));
+        ImageButton quick = Ui.icon(this, R.drawable.ic_bolt, "Quick actions"); quick.setOnClickListener(v -> showActionSheet());
+        pill.addView(quick, new LinearLayout.LayoutParams(dp(44), dp(46)));
+        ImageButton clip = Ui.icon(this, R.drawable.ic_attach, "Attach photo or file"); clip.setOnClickListener(v -> showAttachSheet());
+        pill.addView(clip, new LinearLayout.LayoutParams(dp(42), dp(46)));
+        composer = new EditText(this);
+        composer.setTextColor(Ui.TEXT); composer.setHintTextColor(Ui.FAINT); composer.setHint("Message Hermes");
+        composer.setTextSize(16); composer.setBackgroundColor(Color.TRANSPARENT);
+        composer.setPadding(0, dp(11), dp(6), dp(10)); composer.setMinLines(1); composer.setMaxLines(6);
+        composer.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE | android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        composer.setImeOptions(EditorInfo.IME_ACTION_SEND);
+        composer.setOnEditorActionListener((v, a, e) -> { if (a == EditorInfo.IME_ACTION_SEND) { sendComposer(); return true; } return false; });
+        composer.addTextChangedListener(new TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int st, int c, int a) {}
+            public void onTextChanged(CharSequence s, int st, int b, int c) { updateComposerState(s.toString()); }
+            public void afterTextChanged(Editable e) {}
+        });
+        pill.addView(composer, new LinearLayout.LayoutParams(0, -2, 1));
+        outer.addView(pill, new LinearLayout.LayoutParams(0, -2, 1));
+        sendMic = Ui.icon(this, R.drawable.ic_mic, "Talk to Hermes");
+        sendMic.setImageTintList(ColorStateList.valueOf(Color.WHITE)); sendMic.setBackground(Ui.circle(Ui.BLUE));
+        sendMic.setOnClickListener(v -> {
+            String text = composer.getText().toString().trim();
+            if (!text.isEmpty() || hasAttachments()) sendComposer();
+            else if (busy()) confirmStop();
+            else startVoice();
+        });
+        sendMic.setOnLongClickListener(v -> { if (busy()) { stopRun(); return true; } return false; });
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(dp(46), dp(46)); sp.setMargins(dp(6), 0, 0, 0);
+        outer.addView(sendMic, sp);
+        return outer;
+    }
+
+    private boolean busy() { return runs.active(sessionId) != null; }
+    private boolean hasAttachments() { return !pendingImages.isEmpty() || !pendingFiles.isEmpty(); }
+
+    private void updateComposerState(String text) {
+        boolean has = !text.trim().isEmpty() || hasAttachments();
+        if (has) { sendMic.setImageResource(R.drawable.ic_send); sendMic.setContentDescription(busy() ? "Steer the run" : "Send"); }
+        else if (busy()) { sendMic.setImageResource(R.drawable.ic_stop); sendMic.setContentDescription("Stop"); }
+        else { sendMic.setImageResource(R.drawable.ic_mic); sendMic.setContentDescription("Talk to Hermes"); }
+        composer.setHint(busy() ? "Steer Hermes while it works…" : "Message Hermes");
+        renderCommandSuggestions(text);
+    }
+
+    private void renderCommandSuggestions(String text) {
+        commandPanel.removeAllViews();
+        String q = text.trim();
+        if (!q.startsWith("/") || q.contains(" ") || q.contains("\n")) { commandPanel.setVisibility(View.GONE); return; }
+        String needle = q.substring(1).toLowerCase(Locale.ROOT);
+        int count = 0;
+        for (String[] c : COMMANDS) {
+            if (!c[0].startsWith(needle)) continue;
+            LinearLayout row = new LinearLayout(this); row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(16), dp(6), dp(12), dp(6)); row.setBackground(Ui.ripple(this, Color.TRANSPARENT, 0));
+            TextView cmd = Ui.text(this, "/" + c[0], 14, Ui.BLUE, true); cmd.setTypeface(Typeface.MONOSPACE);
+            row.addView(cmd, new LinearLayout.LayoutParams(dp(104), dp(40)));
+            row.addView(Ui.text(this, c[1], 13, Ui.SUB, false), new LinearLayout.LayoutParams(0, -2, 1));
+            String name = c[0];
+            row.setOnClickListener(v -> {
+                boolean args = name.equals("new") || name.equals("steer") || name.equals("fork") || name.equals("rename");
+                composer.setText("/" + name + (args ? " " : "")); composer.setSelection(composer.length());
+                if (!args) sendComposer();
+            });
+            commandPanel.addView(row, match(48));
+            if (++count >= 6) break;
+        }
+        commandPanel.setVisibility(count == 0 ? View.GONE : View.VISIBLE);
+    }
+
+    // ── transcript ──────────────────────────────────────────────────────────────────────────────
+
+    private void loadMessages(boolean showSpinner) {
+        final String sid = sessionId;
+        if (showSpinner) {
+            messages.removeAllViews();
+            TextView loading = Ui.text(this, "Loading messages…", 12, Ui.SUB, true);
+            loading.setGravity(Gravity.CENTER); loading.setPadding(0, dp(28), 0, 0);
+            messages.addView(loading, match(70));
+        }
+        network.submit(() -> {
+            try {
+                List<HermesApi.Message> loaded = api.messages(sid, PAGE, 0);
+                runOnUiThread(() -> {
+                    if (!sid.equals(sessionId)) return;
+                    history.clear(); history.addAll(loaded);
+                    loadedCount = loaded.size(); hasMore = loaded.size() >= PAGE;
+                    renderMessages(true);
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    if (!sid.equals(sessionId)) return;
+                    messages.removeAllViews();
+                    TextView err = systemBubble("Could not load this conversation · tap to retry\n" + HermesApi.friendly(e), Ui.RED);
+                    err.setOnClickListener(v -> loadMessages(true));
+                });
+            }
+        });
+    }
+
+    private void loadEarlier(TextView button) {
+        final String sid = sessionId;
+        button.setText("Loading…");
+        network.submit(() -> {
+            try {
+                List<HermesApi.Message> older = api.messages(sid, PAGE, loadedCount);
+                runOnUiThread(() -> {
+                    if (!sid.equals(sessionId)) return;
+                    loadedCount += older.size(); hasMore = older.size() >= PAGE;
+                    history.addAll(0, older);
+                    int before = messages.getHeight();
+                    int y = scroller.getScrollY();
+                    renderMessages(false);
+                    messages.post(() -> scroller.scrollTo(0, y + messages.getHeight() - before));
+                });
+            } catch (Exception e) { runOnUiThread(() -> { button.setText("Couldn't load · tap to retry"); }); }
+        });
+    }
+
+    private void renderMessages(boolean toBottom) {
+        messages.removeAllViews();
+        if (history.isEmpty() && runs.run(sessionId) == null) { renderEmptyState(); return; }
+        if (hasMore) {
+            TextView more = pill("Load earlier messages", Ui.BLUE);
+            more.setOnClickListener(v -> loadEarlier(more));
+        }
+        String lastDay = "";
+        for (HermesApi.Message m : history) {
+            String day = day(m.timestamp);
+            if (!day.equals(lastDay)) { datePill(day); lastDay = day; }
+            if ("tool".equals(m.role) && m.pairedToolResult) continue;
+            if ("tool".equals(m.role)) { for (HermesApi.ToolCall t : m.toolCalls) messages.addView(toolCard(t), toolParams()); continue; }
+            if ("system".equals(m.role)) continue;
+            if (!m.reasoning.isEmpty() && store.showReasoning() && !"user".equals(m.role)) messages.addView(reasoningBlock(m.reasoning, false), toolParams());
+            if (!m.content.isEmpty() || !m.images.isEmpty()) addBubble(m, messages);
+            for (HermesApi.ToolCall t : m.toolCalls) messages.addView(toolCard(t), toolParams());
+        }
+        if (toBottom) scrollBottom();
+    }
+
+    /** A fresh conversation shows what Hermes can do instead of a blank screen. */
+    private void renderEmptyState() {
+        LinearLayout box = new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL); box.setGravity(Gravity.CENTER_HORIZONTAL);
+        box.setPadding(dp(18), dp(48), dp(18), dp(12));
+        box.addView(Ui.avatar(this, "Hermes", Ui.BLUE, 64), new LinearLayout.LayoutParams(dp(64), dp(64)));
+        TextView h = Ui.text(this, "What can I do for you?", 18, Ui.TEXT, true); h.setPadding(0, dp(14), 0, dp(4)); h.setGravity(Gravity.CENTER);
+        box.addView(h);
+        TextView s = Ui.text(this, "Hermes runs tools on your server and can act on this phone.", 13, Ui.SUB, false); s.setGravity(Gravity.CENTER);
+        box.addView(s);
+        String[][] ideas = {
+                {"Plan my day", "Look at what's on my plate today and plan my day in priority order."},
+                {"Set a 10-minute timer", "Set a 10 minute timer for a break."},
+                {"What's new on the server?", "Check the server's health and tell me anything that needs attention."},
+                {"Research something", "Research the latest news on a topic I care about and summarise it with sources."}};
+        for (String[] idea : ideas) {
+            TextView chip = Ui.text(this, idea[0], 14, Ui.TEXT, false);
+            chip.setPadding(dp(16), dp(12), dp(16), dp(12));
+            chip.setBackground(Ui.stroke(this, Ui.SURFACE, Ui.LINE, 14));
+            chip.setOnClickListener(v -> sendText(idea[1], false));
+            LinearLayout.LayoutParams p = match(-2); p.setMargins(dp(12), dp(10), dp(12), 0);
+            box.addView(chip, p);
+        }
+        messages.addView(box, match(-2));
+    }
+
+    private LinearLayout.LayoutParams toolParams() { LinearLayout.LayoutParams p = match(-2); p.setMargins(dp(8), dp(3), dp(8), dp(3)); return p; }
+
+    private MarkdownView.Fetcher fetcher() { return url -> api.fetchBytes(url, 8 * 1024 * 1024); }
+
+    private View addBubble(HermesApi.Message m, LinearLayout into) {
+        boolean mine = "user".equals(m.role);
+        LinearLayout wrap = new LinearLayout(this); wrap.setGravity(mine ? Gravity.END : Gravity.START);
+        LinearLayout bubble = new LinearLayout(this); bubble.setOrientation(LinearLayout.VERTICAL);
+        bubble.setPadding(dp(12), dp(8), dp(10), dp(5));
+        bubble.setBackground(mine ? Ui.gradient(this, 0xff4a7ae8, 0xff3b61c2, 18) : Ui.round(this, Ui.SURFACE, 18));
+        View.OnLongClickListener lc = v -> { v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); showMessageActions(m); return true; };
+        for (String img : m.images) {
+            View iv = MarkdownView.render(this, "![image](" + img + ")", Ui.TEXT, 15, lc, fetcher());
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(220), -2); p.bottomMargin = dp(4);
+            bubble.addView(iv, p);
+        }
+        String content = mine ? m.content : DeviceActions.parse(m.content).cleanText;
+        if (!content.isEmpty()) {
+            View body = mine ? MarkdownView.text(this, content, Ui.TEXT, 15, lc) : MarkdownView.render(this, content, Ui.TEXT, 15, lc, fetcher());
+            bubble.addView(body);
+        }
+        TextView time = Ui.text(this, time(m.timestamp) + (mine ? "  ✓✓" : ""), 10, mine ? 0xff9dc7f3 : Ui.FAINT, false);
+        time.setGravity(Gravity.END); time.setPadding(dp(18), dp(3), 0, 0);
+        bubble.addView(time);
+        bubble.setOnLongClickListener(lc);
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-2, -2);
+        bp.setMargins(mine ? dp(48) : 0, dp(2), mine ? 0 : dp(28), dp(2));
+        wrap.addView(bubble, bp);
+        into.addView(wrap, match(-2));
+        return bubble;
+    }
+
+    private View toolCard(HermesApi.ToolCall t) {
+        LinearLayout card = new LinearLayout(this); card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setPadding(dp(10), dp(8), dp(8), dp(8)); card.setBackground(Ui.stroke(this, Ui.RAISED, Ui.LINE, 12));
+        TextView icon = Ui.text(this, Tools.glyph(t.name), 14, Color.WHITE, true); icon.setGravity(Gravity.CENTER);
+        icon.setBackground(Ui.round(this, Tools.color(t.name), 9));
+        card.addView(icon, new LinearLayout.LayoutParams(dp(34), dp(34)));
+        LinearLayout text = new LinearLayout(this); text.setOrientation(LinearLayout.VERTICAL); text.setPadding(dp(10), 0, dp(6), 0);
+        text.addView(Ui.text(this, Tools.label(t.name), 14, Ui.TEXT, true));
+        String summary = t.summary();
+        if ("{}".equals(summary) && !t.result.isEmpty()) summary = t.result;
+        TextView sum = Ui.text(this, summary, 12, Ui.SUB, false);
+        sum.setTypeface("terminal".equals(t.name) ? Typeface.MONOSPACE : Typeface.DEFAULT); sum.setSingleLine(true); sum.setEllipsize(TextUtils.TruncateAt.END);
+        text.addView(sum);
+        card.addView(text, new LinearLayout.LayoutParams(0, -2, 1));
+        int state = "failed".equals(t.status) ? Ui.RED : "running".equals(t.status) ? Ui.AMBER : Ui.GREEN;
+        card.addView(Ui.text(this, "running".equals(t.status) ? "◌" : "●", 12, state, true), new LinearLayout.LayoutParams(dp(22), -2));
+        TextView arrow = Ui.text(this, "›", 25, Ui.FAINT, false); arrow.setGravity(Gravity.CENTER);
+        card.addView(arrow, new LinearLayout.LayoutParams(dp(20), dp(34)));
+        card.setOnClickListener(v -> openTool(t));
+        card.setContentDescription(Tools.label(t.name) + ", " + t.status);
+        return card;
+    }
+
+    /** Collapsible reasoning. Live reasoning starts open; stored reasoning starts folded. */
+    private View reasoningBlock(String reasoning, boolean live) {
+        LinearLayout box = new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(12), dp(8), dp(12), dp(8)); box.setBackground(Ui.stroke(this, 0x14a1a9b4, 0x22a1a9b4, 12));
+        TextView head = Ui.text(this, (live ? "◌  Thinking" : "▸  Reasoning") + "", 12, Ui.FAINT, true);
+        box.addView(head);
+        TextView body = Ui.text(this, reasoning.trim(), 12.5f, Ui.SUB, false);
+        body.setLineSpacing(0, 1.12f); body.setPadding(0, dp(4), 0, 0);
+        if (live) { String r = reasoning.trim(); body.setText(r.length() > 700 ? "…" + r.substring(r.length() - 700) : r); }
+        body.setVisibility(live ? View.VISIBLE : View.GONE);
+        box.addView(body);
+        box.setOnClickListener(v -> {
+            boolean open = body.getVisibility() != View.VISIBLE;
+            body.setText(reasoning.trim());
+            body.setVisibility(open ? View.VISIBLE : View.GONE);
+            head.setText((open ? "▾  " : "▸  ") + (live ? "Thinking" : "Reasoning"));
+        });
+        return box;
+    }
+
+    private void openTool(HermesApi.ToolCall t) {
+        String result = t.result;
+        if (result.length() > 300000) result = result.substring(0, 300000) + "\n\n[truncated in mobile viewer]";
+        startActivity(new Intent(this, ToolDetailActivity.class).putExtra(ToolDetailActivity.EXTRA_NAME, t.name)
+                .putExtra(ToolDetailActivity.EXTRA_ARGS, t.arguments).putExtra(ToolDetailActivity.EXTRA_RESULT, result)
+                .putExtra(ToolDetailActivity.EXTRA_STATUS, t.status));
+    }
+
+    // ── live run ────────────────────────────────────────────────────────────────────────────────
+
+    @Override public void onRunUpdate(RunManager.LiveRun run, String kind) {
+        if (!run.sessionId.equals(sessionId)) { if (RunManager.UPDATE_FINISHED.equals(kind) || RunManager.UPDATE_ERROR.equals(kind)) toast("Hermes finished in " + run.sessionTitle); return; }
+        switch (kind) {
+            case RunManager.UPDATE_APPROVAL:
+                getWindow().getDecorView().performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                renderLive(run);
+                break;
+            case RunManager.UPDATE_FINISHED: case RunManager.UPDATE_ERROR:
+                finishRun(run);
+                break;
+            default:
+                scheduleLive(run);
+        }
+        updateRunStrip(run);
+        updateComposerState(composer.getText().toString());
+    }
+
+    private void attachLiveRun() {
+        RunManager.LiveRun run = runs.run(sessionId);
+        if (run == null) { liveBox.removeAllViews(); updateRunStrip(null); return; }
+        if (run.active()) { renderLive(run); updateRunStrip(run); }
+        else if (!run.actionsHandled || (run.voice && !run.spoken)) finishRun(run);
+        updateComposerState(composer.getText().toString());
+    }
+
+    /** Coalesce stream deltas: re-render at most every 90 ms. */
+    private void scheduleLive(RunManager.LiveRun run) {
+        if (liveDirty) return;
+        liveDirty = true;
+        ui.postDelayed(() -> { liveDirty = false; if (run.active() && run.sessionId.equals(sessionId)) renderLive(run); }, 90);
+    }
+
+    private void renderLive(RunManager.LiveRun run) {
+        boolean atBottom = isNearBottom();
+        liveBox.removeAllViews();
+        if (run.userText != null && !run.userText.isEmpty() && !historyEndsWith(run.userText)) {
+            HermesApi.Message u = new HermesApi.Message(0, "user", run.userText, null, run.startedAt / 1000.0);
+            addBubble(u, liveBox);
+        }
+        String reasoning, text; List<HermesApi.ToolCall> tools; List<String> commentary;
+        synchronized (run) {
+            reasoning = run.reasoning.toString(); text = run.text.toString();
+            tools = new ArrayList<>(run.tools); commentary = new ArrayList<>(run.commentary);
+        }
+        if (!reasoning.trim().isEmpty() && store.showReasoning()) liveBox.addView(reasoningBlock(reasoning, text.isEmpty()), toolParams());
+        for (String c : commentary) {
+            TextView t = Ui.text(this, c.trim(), 13, Ui.SUB, false); t.setPadding(dp(14), dp(4), dp(14), dp(4));
+            liveBox.addView(t, match(-2));
+        }
+        for (HermesApi.ToolCall t : tools) liveBox.addView(toolCard(t), toolParams());
+        if (run.approval != null) liveBox.addView(approvalCard(run), toolParams());
+        String shown = DeviceActions.stripForDisplay(text);
+        LinearLayout wrap = new LinearLayout(this);
+        LinearLayout bubble = new LinearLayout(this); bubble.setOrientation(LinearLayout.VERTICAL);
+        bubble.setPadding(dp(12), dp(9), dp(12), dp(9)); bubble.setBackground(Ui.round(this, Ui.SURFACE, 18));
+        if (shown.trim().isEmpty()) {
+            String status = run.approval != null ? "Waiting for your approval…" : !run.lastToolLine.isEmpty() ? "Working · " + run.lastToolLine : run.runId == null ? "Connecting…" : "Thinking…";
+            TextView t = Ui.text(this, status, 14, Ui.SUB, false); t.setSingleLine(true); t.setEllipsize(TextUtils.TruncateAt.END);
+            bubble.addView(t);
+        } else {
+            bubble.addView(MarkdownView.render(this, shown + " ▍", Ui.TEXT, 15, null, fetcher()));
+        }
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-2, -2); bp.setMargins(0, dp(2), dp(28), dp(2));
+        wrap.addView(bubble, bp);
+        liveBox.addView(wrap, match(-2));
+        if (atBottom) scrollBottom();
+    }
+
+    private boolean historyEndsWith(String userText) {
+        for (int i = history.size() - 1; i >= Math.max(0, history.size() - 3); i--) {
+            HermesApi.Message m = history.get(i);
+            if ("user".equals(m.role)) return m.content.trim().endsWith(userText.trim());
+        }
+        return false;
+    }
+
+    private View approvalCard(RunManager.LiveRun run) {
+        HermesApi.Approval a = run.approval;
+        LinearLayout card = new LinearLayout(this); card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(14), dp(12), dp(14), dp(10)); card.setBackground(Ui.stroke(this, 0x22e7b24c, Ui.AMBER, 14));
+        card.addView(Ui.text(this, "⚠  Hermes needs your approval", 14, Ui.AMBER, true));
+        if (!a.description.isEmpty()) { TextView d = Ui.text(this, a.description, 13, Ui.TEXT, false); d.setPadding(0, dp(6), 0, 0); card.addView(d); }
+        if (!a.command.isEmpty()) {
+            TextView cmd = Ui.text(this, a.command, 12.5f, 0xffdfe6ee, false); cmd.setTypeface(Typeface.MONOSPACE);
+            cmd.setPadding(dp(10), dp(8), dp(10), dp(8)); cmd.setBackground(Ui.round(this, 0xff0c0e11, 8)); cmd.setTextIsSelectable(true);
+            LinearLayout.LayoutParams p = match(-2); p.topMargin = dp(8); card.addView(cmd, p);
+        }
+        LinearLayout buttons = new LinearLayout(this); buttons.setGravity(Gravity.END); buttons.setPadding(0, dp(8), 0, 0);
+        for (String choice : a.choices) {
+            boolean deny = "deny".equals(choice);
+            TextView b = Ui.text(this, HermesApi.Approval.label(choice).toUpperCase(Locale.ROOT), 12, deny ? Ui.RED : "once".equals(choice) ? Ui.GREEN : Ui.BLUE, true);
+            b.setGravity(Gravity.CENTER); b.setLetterSpacing(.04f); b.setPadding(dp(10), dp(10), dp(10), dp(10));
+            b.setBackground(Ui.ripple(this, Color.TRANSPARENT, 10));
+            b.setOnClickListener(v -> {
+                if ("always".equals(choice)) Sheets.confirm(this, "Always allow?", "Hermes will run commands matching this pattern without asking again.", "Always allow", true, () -> answer(run, choice));
+                else answer(run, choice);
+            });
+            buttons.addView(b, new LinearLayout.LayoutParams(-2, dp(44)));
+        }
+        HorizontalScrollView hs = new HorizontalScrollView(this); hs.setHorizontalScrollBarEnabled(false); hs.addView(buttons);
+        card.addView(hs, match(-2));
+        return card;
+    }
+
+    private void answer(RunManager.LiveRun run, String choice) {
+        runs.approve(run, choice, r -> { toast(r.ok ? HermesApi.Approval.label(choice) : r.text); if (run.active()) renderLive(run); });
+    }
+
+    private void updateRunStrip(RunManager.LiveRun run) {
+        if (run == null || !run.active()) { runStrip.setVisibility(View.GONE); return; }
+        runStrip.setVisibility(View.VISIBLE);
+        if (run.approval != null) { runStrip.setText("⚠  Waiting for your approval"); runStrip.setTextColor(Ui.AMBER); return; }
+        runStrip.setText("●  " + (run.lastToolLine.isEmpty() ? "Hermes is working" : run.lastToolLine) + " · tap to stop");
+        runStrip.setTextColor(Ui.AMBER);
+    }
+
+    private void finishRun(RunManager.LiveRun run) {
+        liveBox.removeAllViews();
+        updateRunStrip(null);
+        if (run.error != null && !"Cancelled".equals(run.error)) {
+            TextView err = systemBubble("Failed: " + run.error + " · tap to retry", Ui.RED);
+            final String retry = run.userText;
+            err.setOnClickListener(v -> { runs.forget(sessionId); ViewGroup p = (ViewGroup) err.getParent(); if (p != null) p.removeView(err); if (retry != null) sendText(retry, false); });
+            return;
+        }
+        HermesApi.RunOutcome o = run.outcome;
+        if (o != null && !o.completed()) {
+            String why = "cancelled".equals(o.status) ? "Stopped" : "The run ended early" + (o.turnExitReason.isEmpty() ? "" : " (" + o.turnExitReason.replace('_', ' ') + ")");
+            systemBubble(why, "cancelled".equals(o.status) ? Ui.SUB : Ui.AMBER);
+        }
+        if (!run.actionsHandled) {
+            run.actionsHandled = true;
+            if (!run.pendingActions.isEmpty()) {
+                List<DeviceActionRunner.Outcome> results = DeviceActionRunner.runAll(this, run.pendingActions);
+                systemBubble(DeviceActionRunner.summary(results), Ui.GREEN);
+            }
+        }
+        if (run.voice && !run.spoken && store.speakReplies()) { run.spoken = true; speak(Markdown.speakable(run.finalText()), store.conversationMode()); }
+        loadMessages(false);
+        runs.forget(sessionId);
+    }
+
+    // ── sending ─────────────────────────────────────────────────────────────────────────────────
+
+    private void sendComposer() {
+        String text = composer.getText().toString().trim();
+        if (text.isEmpty() && !hasAttachments()) return;
+        composer.setText(""); store.draft(sessionId, "");
+        commandPanel.setVisibility(View.GONE);
+        CompanionCommand c = CompanionCommand.parse(text);
+        if (c != null && !hasAttachments()) { executeCommand(c); return; }
+        sendText(text, false);
+    }
+
+    private void sendText(String text, boolean voice) {
+        RunManager.LiveRun live = runs.active(sessionId);
+        if (live != null) {
+            runs.steer(live, text, r -> toast(r.ok ? "Hermes will take that into account" : r.text));
+            return;
+        }
+        lastInputVoice = voice;
+        String payloadText = text;
+        if (replyTarget != null) {
+            String q = replyTarget.content.replace("\n", "\n> ");
+            if (q.length() > 600) q = q.substring(0, 600) + "…";
+            payloadText = "[Replying to " + ("user".equals(replyTarget.role) ? "my earlier message" : "your earlier message") + "]\n> " + q + "\n\n" + text;
+            clearReply();
+        }
+        for (String[] f : pendingFiles) payloadText += "\n\n[Attached file: " + f[0] + "]\n```" + f[2] + "\n" + f[1] + "\n```";
+        if (payloadText.trim().isEmpty() && !pendingImages.isEmpty()) payloadText = "What's in this image?";
+        Object payload = payload(payloadText, pendingImages);
+        String shown = text.isEmpty() ? (pendingImages.isEmpty() ? "" : "📷 " + pendingImages.size() + " image" + (pendingImages.size() == 1 ? "" : "s")) : text;
+        if (!pendingFiles.isEmpty()) shown += (shown.isEmpty() ? "" : "\n") + "📎 " + pendingFiles.size() + " file" + (pendingFiles.size() == 1 ? "" : "s");
+        lastDraft = text;
+        clearAttachments();
+        askNotificationPermission();
+        RunManager.LiveRun run = runs.start(api, sessionId, title, payload, DeviceContext.systemMessage(this, store, voice, null), shown);
+        if (run == null) { toast("Hermes is already working here"); return; }
+        run.voice = voice;
+        if (history.isEmpty()) messages.removeAllViews();
+        renderLive(run);
+        updateRunStrip(run);
+        updateComposerState("");
+        scrollBottom();
+    }
+
+    static Object payload(String text, List<String> images) {
+        if (images == null || images.isEmpty()) return text;
+        try {
+            JSONArray parts = new JSONArray();
+            parts.put(new JSONObject().put("type", "text").put("text", text));
+            for (String img : images) parts.put(new JSONObject().put("type", "image_url").put("image_url", new JSONObject().put("url", img)));
+            return parts;
+        } catch (Exception e) { return text; }
+    }
+
+    private void confirmStop() {
+        RunManager.LiveRun run = runs.active(sessionId);
+        if (run == null) return;
+        Sheets.confirm(this, "Stop Hermes?", "The current run will be interrupted. Anything already done stays done.", "Stop", true, this::stopRun);
+    }
+
+    private void stopRun() {
+        RunManager.LiveRun run = runs.active(sessionId);
+        if (run == null) { toast("Nothing is running"); return; }
+        runStrip.setText("Stopping…");
+        runs.stop(run);
+    }
+
+    private void askNotificationPermission() {
+        if (notifyAsked || Build.VERSION.SDK_INT < 33) return;
+        notifyAsked = true;
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, NOTIFY_REQ);
+    }
+
+    private void executeCommand(CompanionCommand c) {
+        switch (c.name) {
+            case "new": case "clear": createSession(c.args.isEmpty() ? "New conversation" : c.args); break;
+            case "sessions": showSessionsDrawer(); break;
+            case "stop": stopRun(); break;
+            case "steer": if (c.args.isEmpty()) toast("Use /steer message"); else sendText(c.args, false); break;
+            case "model": showModelPicker(); break;
+            case "fork": forkSession(c.args); break;
+            case "rename": if (c.args.isEmpty()) prompt("Rename conversation", title, this::rename); else rename(c.args); break;
+            case "pin": togglePin(); break;
+            case "archive": archiveCurrent(); break;
+            case "delete": deleteSession(); break;
+            case "skills": startActivity(new Intent(this, CatalogActivity.class).putExtra(CatalogActivity.EXTRA_SKILLS, true)); break;
+            case "tools": startActivity(new Intent(this, CatalogActivity.class).putExtra(CatalogActivity.EXTRA_SKILLS, false)); break;
+            case "jobs": startActivity(new Intent(this, JobsActivity.class)); break;
+            case "status": startActivity(new Intent(this, StatusActivity.class)); break;
+            case "export": shareTranscript(); break;
+            case "server": sendText("Audit the homelab critical services now. Failures first, then warnings and direct actions.", false); break;
+            case "home": sendText("Check Home Assistant now. Show important state and anything requiring attention.", false); break;
+            case "next": sendText("Give me the three highest-value next actions from our current context and offer to execute the first.", false); break;
+            case "health": network.submit(() -> { HermesApi.Result r = api.health(); runOnUiThread(() -> systemBubble(r.text, r.ok ? Ui.GREEN : Ui.RED)); }); break;
+            case "voice": startVoice(); break;
+            case "settings": startActivity(new Intent(this, SettingsActivity.class)); break;
+            case "assistant": openAssistantSettings(); break;
+            default:
+                // Unknown to the companion: let Hermes interpret it (skills and gateway commands).
+                sendText("/" + c.name + (c.args.isEmpty() ? "" : " " + c.args), false);
+        }
+    }
+
+    // ── sessions ────────────────────────────────────────────────────────────────────────────────
+
+    private Dialog drawerDialog; private LinearLayout drawerList; private EditText drawerSearch;
+    private final List<HermesApi.SessionInfo> drawerSessions = new ArrayList<>();
+
+    private void showSessionsDrawer() {
+        drawerDialog = new Dialog(this); drawerDialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout root = new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setBackgroundColor(Ui.BAR);
+        LinearLayout hero = new LinearLayout(this); hero.setGravity(Gravity.CENTER_VERTICAL);
+        hero.setPadding(dp(18), dp(22), dp(16), dp(14)); hero.setBackground(Ui.gradient(this, 0xff262c34, 0xff1a1e24, 0));
+        hero.addView(Ui.avatar(this, "Hermes", Ui.BLUE, 52), new LinearLayout.LayoutParams(dp(52), dp(52)));
+        LinearLayout identity = new LinearLayout(this); identity.setOrientation(LinearLayout.VERTICAL); identity.setPadding(dp(14), 0, 0, 0);
+        identity.addView(Ui.text(this, "Hermes", 20, Ui.TEXT, true));
+        identity.addView(Ui.text(this, host(store.endpoint()), 12, Ui.SUB, false));
+        hero.addView(identity, new LinearLayout.LayoutParams(0, -2, 1));
+        root.addView(hero, match(-2));
+        LinearLayout shortcuts = new LinearLayout(this); shortcuts.setPadding(dp(10), dp(8), dp(10), dp(4));
+        shortcuts.addView(drawerTile(R.drawable.ic_new, Ui.BLUE, "New", () -> createSession("New conversation")), new LinearLayout.LayoutParams(0, dp(66), 1));
+        shortcuts.addView(drawerTile(R.drawable.ic_clock, 0xff916239, "Jobs", () -> startActivity(new Intent(this, JobsActivity.class))), new LinearLayout.LayoutParams(0, dp(66), 1));
+        shortcuts.addView(drawerTile(R.drawable.ic_skills, 0xff7658b6, "Skills", () -> startActivity(new Intent(this, CatalogActivity.class).putExtra(CatalogActivity.EXTRA_SKILLS, true))), new LinearLayout.LayoutParams(0, dp(66), 1));
+        shortcuts.addView(drawerTile(R.drawable.ic_pulse, 0xff318f88, "Status", () -> startActivity(new Intent(this, StatusActivity.class))), new LinearLayout.LayoutParams(0, dp(66), 1));
+        if (store.essentialsReady()) shortcuts.addView(drawerTile(R.drawable.ic_compose, 0xff4d675f, "Capture", this::openCaptureLane), new LinearLayout.LayoutParams(0, dp(66), 1));
+        shortcuts.addView(drawerTile(R.drawable.ic_settings, 0xff5d56a0, "Settings", () -> startActivity(new Intent(this, SettingsActivity.class))), new LinearLayout.LayoutParams(0, dp(66), 1));
+        root.addView(shortcuts, match(-2));
+        drawerSearch = new EditText(this); drawerSearch.setTextColor(Ui.TEXT); drawerSearch.setHintTextColor(Ui.FAINT);
+        drawerSearch.setHint("Search conversations"); drawerSearch.setTextSize(14); drawerSearch.setSingleLine(true);
+        drawerSearch.setPadding(dp(14), 0, dp(14), 0); drawerSearch.setBackground(Ui.stroke(this, Ui.RAISED, Ui.LINE, 12));
+        drawerSearch.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_search, 0, 0, 0); drawerSearch.setCompoundDrawablePadding(dp(10));
+        drawerSearch.addTextChangedListener(new TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            public void onTextChanged(CharSequence s, int a, int b, int c) { renderDrawerList(s.toString()); }
+            public void afterTextChanged(Editable e) {}
+        });
+        FrameLayout searchWrap = new FrameLayout(this); searchWrap.setPadding(dp(16), dp(6), dp(16), dp(4));
+        searchWrap.addView(drawerSearch, new FrameLayout.LayoutParams(-1, dp(42)));
+        root.addView(searchWrap, match(-2));
+        ScrollView scroll = new ScrollView(this); drawerList = new LinearLayout(this); drawerList.setOrientation(LinearLayout.VERTICAL);
+        TextView loading = Ui.text(this, "Loading conversations…", 13, Ui.SUB, false); loading.setPadding(dp(18), dp(18), 0, 0);
+        drawerList.addView(loading); scroll.addView(drawerList);
+        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        drawerDialog.setContentView(root); drawerDialog.show();
+        Window w = drawerDialog.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT)); w.setGravity(Gravity.START);
+            WindowManager.LayoutParams a = w.getAttributes(); a.width = (int) (getResources().getDisplayMetrics().widthPixels * .9f); a.height = -1; a.dimAmount = .6f;
+            w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND); w.setAttributes(a);
+        }
         loadDrawerSessions();
     }
-    private void loadDrawerSessions(){network.submit(()->{try{List<HermesApi.SessionInfo> all=api.listSessions();runOnUiThread(()->{drawerSessions.clear();drawerSessions.addAll(all);renderDrawerList(drawerSearch==null?"":drawerSearch.getText().toString());});}catch(Exception e){runOnUiThread(()->{drawerList.removeAllViews();TextView err=Ui.text(this,"Could not load sessions · tap to retry",13,Ui.RED,false);err.setPadding(dp(18),dp(18),0,0);err.setClickable(true);err.setOnClickListener(v->{drawerList.removeAllViews();TextView l=Ui.text(this,"Loading sessions…",13,Ui.SUB,false);l.setPadding(dp(18),dp(18),0,0);drawerList.addView(l);loadDrawerSessions();});drawerList.addView(err);});}});}
-    private void renderDrawerList(String query){if(drawerList==null)return;drawerList.removeAllViews();String q=query==null?null:query.trim().toLowerCase(Locale.ROOT);if(drawerSessions.isEmpty()){TextView t=Ui.text(this,"No conversations yet — start one above",13,Ui.SUB,false);t.setPadding(dp(18),dp(20),0,0);drawerList.addView(t);return;}java.util.List<HermesApi.SessionInfo> inbox=new java.util.ArrayList<>(),pinned=new java.util.ArrayList<>(),recent=new java.util.ArrayList<>();for(HermesApi.SessionInfo si:drawerSessions){if(q!=null&&!q.isEmpty()&&!si.displayTitle().toLowerCase(Locale.ROOT).contains(q)&&!n(si.preview,"").toLowerCase(Locale.ROOT).contains(q))continue;if(isInboxSession(si))inbox.add(si);else(si.pinned?pinned:recent).add(si);}if(!inbox.isEmpty()){drawerHeader("ESSENTIALS");for(HermesApi.SessionInfo si:inbox)drawerList.addView(sessionRow(si),match(72));}if(!pinned.isEmpty()){drawerHeader("PINNED");for(HermesApi.SessionInfo si:pinned)drawerList.addView(sessionRow(si),match(72));}if(!recent.isEmpty()){drawerHeader(pinned.isEmpty()&&inbox.isEmpty()?"CONVERSATIONS":"RECENT");for(HermesApi.SessionInfo si:recent)drawerList.addView(sessionRow(si),match(72));}if(inbox.isEmpty()&&pinned.isEmpty()&&recent.isEmpty()){TextView t=Ui.text(this,q==null||q.isEmpty()?"No conversations yet — start one above":"No matches in recent conversations",13,Ui.SUB,false);t.setPadding(dp(18),dp(20),0,0);drawerList.addView(t);}}
-    private void drawerHeader(String t){TextView h=Ui.text(this,t,11,Ui.FAINT,true);h.setLetterSpacing(.09f);h.setPadding(dp(18),dp(12),0,dp(2));drawerList.addView(h,match(-2));}
-    private View sessionRow(HermesApi.SessionInfo si){LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(14),dp(4),dp(12),dp(4));boolean active=si.id.equals(sessionId);row.setBackground(active?Ui.stroke(this,0x1f5a9cf4,0x335a9cf4,0):Ui.ripple(this,Color.TRANSPARENT,0));row.setClickable(true);row.setOnLongClickListener(v->{v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);showSessionActions(si);return true;});row.setOnClickListener(v->{drawerDialog.dismiss();if(busy&&activeRunId!=null){String id=activeRunId;Sheets.confirm(this,"Switch while running?","A response is still running. Stop it and open \""+si.displayTitle()+"\"?","Stop & switch",false,()->network.submit(()->{api.stopRun(id);runOnUiThread(()->{setBusy(false);switchSession(si);});}));}else switchSession(si);});TextView av=Ui.text(this,init(si.displayTitle()),15,Color.WHITE,true);av.setGravity(Gravity.CENTER);av.setBackground(active?Ui.gradient(this,0xff3a63b8,0xff4e7ff1,24):Ui.circle(isInboxSession(si)?0xff318f88:Ui.avatarColor(si.id)));row.addView(av,new LinearLayout.LayoutParams(dp(46),dp(46)));LinearLayout mid=new LinearLayout(this);mid.setOrientation(LinearLayout.VERTICAL);mid.setPadding(dp(12),0,dp(8),0);TextView name=Ui.text(this,si.displayTitle(),15,active?Ui.TEXT:0xffd6dce4,active);name.setSingleLine(true);mid.addView(name);TextView prev=Ui.text(this,previewOf(si),13,Ui.SUB,false);prev.setSingleLine(true);mid.addView(prev);row.addView(mid,new LinearLayout.LayoutParams(0,-2,1));LinearLayout right=new LinearLayout(this);right.setOrientation(LinearLayout.VERTICAL);right.setGravity(Gravity.END);right.setPadding(dp(4),dp(2),0,0);TextView when=Ui.text(this,relTime(si.lastActive),11,Ui.FAINT,false);when.setGravity(Gravity.END);right.addView(when);if(si.pinned){TextView pin=Ui.text(this,"PIN",9,Ui.FAINT,true);pin.setLetterSpacing(.08f);pin.setGravity(Gravity.END);pin.setPadding(dp(2),dp(6),0,0);right.addView(pin);}row.addView(right,new LinearLayout.LayoutParams(-2,-2));return row;}
-    private static String init(String title){String clean=title==null?"":title.trim();return clean.isEmpty()?"?":clean.substring(0,1).toUpperCase(Locale.ROOT);}
-    /** Sessions the Essentials inbox owns: follow-ups on captures, not Adrian's own conversations. */
-    private static boolean isInboxSession(HermesApi.SessionInfo si){
-        if(si==null)return false;
-        String label=n(si.displayTitle(),"").trim().toLowerCase(Locale.ROOT);
-        return label.startsWith("essentials");
-    }
-    private static String previewOf(HermesApi.SessionInfo si){String p=n(si.preview,"").trim();if(!p.isEmpty())return p;String m=n(si.model,"").trim();return m.isEmpty()?"No messages yet":"Model · "+m;}
-    private static String relTime(double ts){if(ts<=0)return "";long t=(long)(ts*1000),diff=System.currentTimeMillis()-t;if(diff<60_000)return "now";if(diff<3_600_000)return (diff/60_000)+"m";if(diff<86_400_000)return (diff/3_600_000)+"h";java.util.Calendar a=java.util.Calendar.getInstance(),b=java.util.Calendar.getInstance();b.setTimeInMillis(t);if(a.get(java.util.Calendar.DAY_OF_YEAR)==b.get(java.util.Calendar.DAY_OF_YEAR)&&a.get(java.util.Calendar.YEAR)==b.get(java.util.Calendar.YEAR))return "now";a.add(java.util.Calendar.DAY_OF_YEAR,-1);if(a.get(java.util.Calendar.DAY_OF_YEAR)==b.get(java.util.Calendar.DAY_OF_YEAR)&&a.get(java.util.Calendar.YEAR)==b.get(java.util.Calendar.YEAR))return "yesterday";return new SimpleDateFormat("d MMM",Locale.getDefault()).format(b.getTime());}
-    private View drawerRow(int icon,int color,String title,String subtitle){LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(16),dp(4),dp(12),dp(4));row.setBackground(Ui.ripple(this,Color.TRANSPARENT,0));android.widget.ImageView image=new android.widget.ImageView(this);image.setImageResource(icon);image.setImageTintList(ColorStateList.valueOf(Color.WHITE));image.setPadding(dp(9),dp(9),dp(9),dp(9));image.setBackground(Ui.gradient(this,color+0x00181818,color,11));row.addView(image,new LinearLayout.LayoutParams(dp(38),dp(38)));LinearLayout copy=new LinearLayout(this);copy.setOrientation(LinearLayout.VERTICAL);copy.setPadding(dp(14),0,0,0);TextView name=Ui.text(this,title,15,Ui.TEXT,false);name.setSingleLine(true);copy.addView(name);TextView sub=Ui.text(this,subtitle,12,Ui.SUB,false);sub.setSingleLine(true);copy.addView(sub);row.addView(copy,new LinearLayout.LayoutParams(0,-2,1));return row;}
 
-    private void switchSession(HermesApi.SessionInfo s){setBusy(false);pending=null;sessionId=s.id;title=s.displayTitle();model=s.model;store.sessionId(s.id);titleView.setText(title);subView.setText(model.isEmpty()?"Hermes Agent":model);api=client();loadMessages();}
-    private void createSession(String name){network.submit(()->{try{HermesApi.SessionInfo s=api.createSession(name);runOnUiThread(()->switchSession(s));}catch(Exception e){runOnUiThread(()->toast(e.getMessage()));}});}
-    private void forkSession(String name){network.submit(()->{try{HermesApi.SessionInfo s=api.forkSession(sessionId,name.isEmpty()?title+" fork":name);runOnUiThread(()->switchSession(s));}catch(Exception e){runOnUiThread(()->toast(e.getMessage()));}});}
-    private void rename(String name){network.submit(()->{HermesApi.Result r=api.renameSession(sessionId,name);runOnUiThread(()->{if(r.ok){title=name;titleView.setText(name);}toast(r.text);});});}
-    private void deleteSession(){Sheets.confirm(this,"Delete conversation?","This permanently removes the server-side session and transcript.","Delete",true,()->network.submit(()->{HermesApi.Result r=api.deleteSession(sessionId);runOnUiThread(()->{toast(r.text);if(r.ok){startActivity(new Intent(this,MainActivity.class));finish();}});}));}
-
-    private void showMessageActions(HermesApi.Message m,android.widget.TextView body){boolean mine="user".equals(m.role);Sheets.actions(this,mine?"Your message":"Hermes","Choose an action",
-        Sheets.Item.of(R.drawable.ic_reply,Ui.BLUE,"Reply","Quote this message",()->beginReply(m)),
-        Sheets.Item.of(R.drawable.ic_copy,0xff4d675f,"Copy","Copy the whole message",()->copy(m.content)),
-        Sheets.Item.of(R.drawable.ic_edit,0xff916239,"Select text","Pick out part of it",()->enableSelection(body)),
-        Sheets.Item.of(R.drawable.ic_send,0xff3f82d0,mine?"Edit & resend":"Use as draft","Load it back into the composer",()->loadIntoComposer(m.content)),
-        Sheets.Item.of(R.drawable.ic_voice,0xff7658b6,"Read aloud","Speak this message",()->speak(m.content)),
-        Sheets.Item.of(R.drawable.ic_share,0xff318f88,"Share","Send to another app",()->shareText(m.content)));}
-
-    /**
-     * Turn a bubble back into real selectable text.
-     *
-     * Bubbles are deliberately not selectable by default: a selectable TextView swallows the
-     * long-press to start its own selection, which is what silently killed the action menu. So
-     * selection is opt-in per message, and the framework's own copy/share toolbar takes over from
-     * there.
-     */
-    private void enableSelection(final android.widget.TextView body){
-        if(body==null){toast("This message cannot be selected");return;}
-        body.setTextIsSelectable(true);
-        body.setFocusableInTouchMode(true);
-        body.setFocusable(true);
-        body.requestFocus();
-        // Dispatch a genuine press-and-hold: the framework only enters selection mode from its own
-        // long-press runnable, so the down event has to be held for real time (a synthetic
-        // down/up pair sent back to back is ignored).
-        body.postDelayed(()->{
-            try{
-                final float x=body.getWidth()/2f, y=Math.max(10f,body.getHeight()/2f);
-                final long t=android.os.SystemClock.uptimeMillis();
-                final android.view.MotionEvent down=android.view.MotionEvent.obtain(t,t,android.view.MotionEvent.ACTION_DOWN,x,y,0);
-                down.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
-                body.dispatchTouchEvent(down);
-                body.postDelayed(()->{
-                    try{
-                        long n=android.os.SystemClock.uptimeMillis();
-                        android.view.MotionEvent up=android.view.MotionEvent.obtain(n,n,android.view.MotionEvent.ACTION_UP,x,y,0);
-                        up.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
-                        body.dispatchTouchEvent(up);
-                        up.recycle();
-                    }catch(Throwable ignored){}finally{down.recycle();}
-                },900);
-            }catch(Throwable ignored){}
-        },400);
-    }
-    private void loadIntoComposer(String text){composer.setText(text);composer.setSelection(composer.getText().length());composer.requestFocus();((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).showSoftInput(composer,InputMethodManager.SHOW_IMPLICIT);}
-    private void speak(String text){try{if(tts!=null)tts.speak(text,TextToSpeech.QUEUE_FLUSH,null,null);else toast("Voice not ready yet");}catch(Throwable t){toast("Cannot read this aloud");}}
-    private void shareText(String text){try{startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,text),"Share"));}catch(Throwable t){toast("Nothing to share to");}}
-    private void beginReply(HermesApi.Message m){replyTarget=m;String value=m.content.length()>120?m.content.substring(0,120)+"…":m.content;replyText.setText(value);replyBar.setVisibility(View.VISIBLE);composer.requestFocus();((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).showSoftInput(composer,InputMethodManager.SHOW_IMPLICIT);}
-    private void clearReply(){replyTarget=null;replyBar.setVisibility(View.GONE);}
-
-    // ── attachments ──────────────────────────────────────────────────────────────────────────────
-    // A photo is sent inline as a vision part, so it needs no upload hop; anything else is uploaded
-    // as an artifact and referenced by id, which is the only path the gateway accepts for files.
-
-    private void showAttachSheet(){Sheets.actions(this,"Attach","A photo goes straight to Hermes as an image",
-        Sheets.Item.of(R.drawable.ic_attach,Ui.BLUE,"Take photo","Use the camera",this::takePhoto),
-        Sheets.Item.of(R.drawable.ic_attach,0xff4d675f,"Choose photo","Pick from the gallery",this::pickPhoto),
-        Sheets.Item.of(R.drawable.ic_share,0xff916239,"Choose file","Any document",this::pickFile));}
-
-    private void takePhoto(){
-        try{
-            android.content.ContentValues v=new android.content.ContentValues();
-            v.put(android.provider.MediaStore.Images.Media.DISPLAY_NAME,"hermes-"+System.currentTimeMillis()+".jpg");
-            v.put(android.provider.MediaStore.Images.Media.MIME_TYPE,"image/jpeg");
-            pendingCameraUri=getContentResolver().insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI,v);
-            startActivityForResult(new Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE).putExtra(android.provider.MediaStore.EXTRA_OUTPUT,pendingCameraUri),CAMERA_REQ);
-        }catch(Throwable t){toast("No camera app available");}
-    }
-    private void pickPhoto(){try{startActivityForResult(new Intent(Intent.ACTION_GET_CONTENT).setType("image/*"),GALLERY_REQ);}catch(Throwable t){toast("No gallery available");}}
-    private void pickFile(){try{startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),FILE_REQ);}catch(Throwable t){toast("No file picker available");}}
-
-    /** A photo rides as a vision part next to the text; without one the payload stays a plain string. */
-    private Object buildSendPayload(String text,String imageDataUrl){
-        if(imageDataUrl==null)return text;
-        try{
-            org.json.JSONArray parts=new org.json.JSONArray();
-            parts.put(new org.json.JSONObject().put("type","text").put("text",text));
-            parts.put(new org.json.JSONObject().put("type","image_url").put("image_url",new org.json.JSONObject().put("url",imageDataUrl)));
-            return parts;
-        }catch(Exception e){return text;}
+    private View drawerTile(int icon, int color, String label, Runnable action) {
+        LinearLayout t = new LinearLayout(this); t.setOrientation(LinearLayout.VERTICAL); t.setGravity(Gravity.CENTER);
+        t.setBackground(Ui.ripple(this, Color.TRANSPARENT, 12));
+        ImageView image = new ImageView(this); image.setImageResource(icon); image.setImageTintList(ColorStateList.valueOf(Color.WHITE));
+        image.setPadding(dp(8), dp(8), dp(8), dp(8)); image.setBackground(Ui.gradient(this, color + 0x00181818, color, 11));
+        t.addView(image, new LinearLayout.LayoutParams(dp(36), dp(36)));
+        TextView l = Ui.text(this, label, 11, Ui.SUB, false); l.setPadding(0, dp(4), 0, 0); t.addView(l);
+        t.setOnClickListener(v -> { if (drawerDialog != null) drawerDialog.dismiss(); action.run(); });
+        t.setContentDescription(label);
+        return t;
     }
 
-    private void handleAttachmentResult(int req,int res,Intent data){
-        // Voice results arrive through the same hook; only our own request codes matter here.
-        if(req!=CAMERA_REQ&&req!=GALLERY_REQ&&req!=FILE_REQ)return;
-        if(res!=RESULT_OK)return;
-        try{
-            if(req==CAMERA_REQ){if(pendingCameraUri!=null)stageImage(pendingCameraUri,"photo");}
-            else{
-                android.net.Uri uri=data==null?null:data.getData();
-                if(uri==null){toast("Nothing selected");return;}
-                String type=getContentResolver().getType(uri);
-                if(req==GALLERY_REQ||(type!=null&&type.startsWith("image/")))stageImage(uri,"photo");
-                else stageFile(uri);
+    private void loadDrawerSessions() {
+        network.submit(() -> {
+            try {
+                List<HermesApi.SessionInfo> all = api.listSessions(150, 0);
+                runOnUiThread(() -> { drawerSessions.clear(); drawerSessions.addAll(all); renderDrawerList(drawerSearch == null ? "" : drawerSearch.getText().toString()); });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    if (drawerList == null) return;
+                    drawerList.removeAllViews();
+                    TextView err = Ui.text(this, "Could not load conversations · tap to retry\n" + HermesApi.friendly(e), 13, Ui.RED, false);
+                    err.setPadding(dp(18), dp(18), dp(18), 0);
+                    err.setOnClickListener(v -> loadDrawerSessions());
+                    drawerList.addView(err);
+                });
             }
-        }catch(Throwable t){CrashReporter.show(this,t);}
+        });
+    }
+
+    private void renderDrawerList(String query) {
+        if (drawerList == null) return;
+        drawerList.removeAllViews();
+        String q = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
+        List<HermesApi.SessionInfo> inbox = new ArrayList<>(), pinnedList = new ArrayList<>(), recent = new ArrayList<>();
+        for (HermesApi.SessionInfo si : drawerSessions) {
+            if (!q.isEmpty() && !si.displayTitle().toLowerCase(Locale.ROOT).contains(q) && !n(si.preview, "").toLowerCase(Locale.ROOT).contains(q)) continue;
+            if (isInboxSession(si)) inbox.add(si); else (si.pinned ? pinnedList : recent).add(si);
+        }
+        if (!pinnedList.isEmpty()) { drawerHeader("PINNED"); for (HermesApi.SessionInfo si : pinnedList) drawerList.addView(sessionRow(si), match(70)); }
+        if (!recent.isEmpty()) { drawerHeader(pinnedList.isEmpty() ? "CONVERSATIONS" : "RECENT"); for (HermesApi.SessionInfo si : recent) drawerList.addView(sessionRow(si), match(70)); }
+        if (!inbox.isEmpty()) { drawerHeader("ESSENTIALS"); for (HermesApi.SessionInfo si : inbox) drawerList.addView(sessionRow(si), match(70)); }
+        if (inbox.isEmpty() && pinnedList.isEmpty() && recent.isEmpty()) {
+            TextView t = Ui.text(this, q.isEmpty() ? "No conversations yet — start one above" : "No matching conversations", 13, Ui.SUB, false);
+            t.setPadding(dp(18), dp(20), 0, 0); drawerList.addView(t);
+        }
+    }
+
+    private void drawerHeader(String t) { TextView h = Ui.text(this, t, 11, Ui.FAINT, true); h.setLetterSpacing(.09f); h.setPadding(dp(18), dp(12), 0, dp(2)); drawerList.addView(h, match(-2)); }
+
+    private View sessionRow(HermesApi.SessionInfo si) {
+        LinearLayout row = new LinearLayout(this); row.setGravity(Gravity.CENTER_VERTICAL); row.setPadding(dp(14), dp(4), dp(12), dp(4));
+        boolean active = si.id.equals(sessionId);
+        boolean working = runs.active(si.id) != null;
+        row.setBackground(active ? Ui.stroke(this, 0x1f5a9cf4, 0x335a9cf4, 0) : Ui.ripple(this, Color.TRANSPARENT, 0));
+        row.setOnLongClickListener(v -> { v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); showSessionActions(si); return true; });
+        row.setOnClickListener(v -> { drawerDialog.dismiss(); switchSession(si); });
+        TextView av = Ui.text(this, init(si.displayTitle()), 15, Color.WHITE, true); av.setGravity(Gravity.CENTER);
+        av.setBackground(active ? Ui.gradient(this, 0xff3a63b8, 0xff4e7ff1, 24) : Ui.circle(isInboxSession(si) ? 0xff318f88 : Ui.avatarColor(si.id)));
+        row.addView(av, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        LinearLayout mid = new LinearLayout(this); mid.setOrientation(LinearLayout.VERTICAL); mid.setPadding(dp(12), 0, dp(8), 0);
+        TextView name = Ui.text(this, si.displayTitle(), 15, active || si.unread ? Ui.TEXT : 0xffd6dce4, active || si.unread);
+        name.setSingleLine(true); name.setEllipsize(TextUtils.TruncateAt.END); mid.addView(name);
+        TextView prev = Ui.text(this, working ? "Hermes is working…" : previewOf(si), 13, working ? Ui.AMBER : Ui.SUB, false);
+        prev.setSingleLine(true); prev.setEllipsize(TextUtils.TruncateAt.END); mid.addView(prev);
+        row.addView(mid, new LinearLayout.LayoutParams(0, -2, 1));
+        LinearLayout right = new LinearLayout(this); right.setOrientation(LinearLayout.VERTICAL); right.setGravity(Gravity.END);
+        TextView when = Ui.text(this, relTime(si.lastActive), 11, si.unread ? Ui.BLUE : Ui.FAINT, false); when.setGravity(Gravity.END); right.addView(when);
+        if (si.unread || si.pinned) {
+            TextView badge = Ui.text(this, si.unread ? "●" : "PIN", si.unread ? 12 : 9, si.unread ? Ui.BLUE : Ui.FAINT, true);
+            badge.setGravity(Gravity.END); badge.setPadding(0, dp(4), 0, 0); right.addView(badge);
+        }
+        row.addView(right, new LinearLayout.LayoutParams(-2, -2));
+        return row;
+    }
+
+    private static String init(String t) { String c = t == null ? "" : t.trim(); return c.isEmpty() ? "?" : c.substring(0, 1).toUpperCase(Locale.ROOT); }
+    /** Sessions the Essentials inbox owns: follow-ups on captures, not the user's own conversations. */
+    private static boolean isInboxSession(HermesApi.SessionInfo si) { return si != null && n(si.displayTitle(), "").trim().toLowerCase(Locale.ROOT).startsWith("essentials"); }
+    private static String previewOf(HermesApi.SessionInfo si) { String p = n(si.preview, "").trim(); if (!p.isEmpty()) return p; String m = n(si.model, "").trim(); return m.isEmpty() ? "No messages yet" : "Model · " + m; }
+
+    private void switchSession(HermesApi.SessionInfo s) { saveDraft(); pinned = s.pinned; openSession(s.id, s.displayTitle(), s.model); }
+
+    private void openSession(String id, String newTitle, String newModel) {
+        runs.setVisibleSession(id);
+        sessionId = id; title = newTitle; model = n(newModel, "");
+        store.sessionId(id);
+        titleView.setText(title); subView.setText(modelLine());
+        history.clear(); liveBox.removeAllViews(); clearReply(); clearAttachments();
+        composer.setText(store.draft(id)); composer.setSelection(composer.length());
+        api = client();
+        loadMessages(true);
+        attachLiveRun();
+        refreshSessionMeta();
+    }
+
+    /** Pull pinned state and unread flag; opening a conversation marks it read. */
+    private void refreshSessionMeta() {
+        final String sid = sessionId;
+        network.submit(() -> {
+            try {
+                HermesApi.SessionInfo s = api.getSession(sid);
+                if (s.unread) api.markUnread(sid, false);
+                runOnUiThread(() -> {
+                    if (!sid.equals(sessionId)) return;
+                    pinned = s.pinned;
+                    if (!s.model.isEmpty() && !s.model.equals(model)) { model = s.model; subView.setText(modelLine()); }
+                    if (!s.displayTitle().equals(title) && !s.title.isEmpty()) { title = s.displayTitle(); titleView.setText(title); }
+                });
+            } catch (Exception ignored) {}
+        });
+    }
+
+    private void createSession(String name) {
+        network.submit(() -> {
+            try { HermesApi.SessionInfo s = api.createSession(name); runOnUiThread(() -> switchSession(s)); }
+            catch (Exception e) { runOnUiThread(() -> toast(HermesApi.friendly(e))); }
+        });
+    }
+    private void forkSession(String name) {
+        network.submit(() -> {
+            try { HermesApi.SessionInfo s = api.forkSession(sessionId, name.isEmpty() ? title + " fork" : name); runOnUiThread(() -> { toast("Forked"); switchSession(s); }); }
+            catch (Exception e) { runOnUiThread(() -> toast(HermesApi.friendly(e))); }
+        });
+    }
+    private void rename(String name) {
+        network.submit(() -> { HermesApi.Result r = api.renameSession(sessionId, name); runOnUiThread(() -> { if (r.ok) { title = name; titleView.setText(name); } toast(r.text); }); });
+    }
+    private void togglePin() {
+        boolean target = !pinned;
+        network.submit(() -> { HermesApi.Result r = api.pinSession(sessionId, target); runOnUiThread(() -> { if (r.ok) pinned = target; toast(r.text); }); });
+    }
+    private void archiveCurrent() {
+        Sheets.confirm(this, "Archive conversation?", "It leaves the list but its transcript stays on the server.", "Archive", false, () -> network.submit(() -> {
+            HermesApi.Result r = api.archiveSession(sessionId, true);
+            runOnUiThread(() -> { toast(r.text); if (r.ok) goHome(); });
+        }));
+    }
+    private void deleteSession() {
+        Sheets.confirm(this, "Delete conversation?", "This permanently removes the server-side session and transcript.", "Delete", true, () -> network.submit(() -> {
+            HermesApi.Result r = api.deleteSession(sessionId);
+            runOnUiThread(() -> { toast(r.text); if (r.ok) goHome(); });
+        }));
+    }
+    private void goHome() {
+        store.sessionId("");
+        startActivity(new Intent(this, MainActivity.class).putExtra(MainActivity.EXTRA_OPEN_CHAT, true));
+        finish();
+    }
+
+    private void showSessionActions(final HermesApi.SessionInfo si) {
+        Sheets.actions(this, si.displayTitle(), si.pinned ? "Pinned conversation" : "Conversation actions",
+                Sheets.Item.of(R.drawable.ic_edit, 0xff3f82d0, "Rename", "Change the title", () -> prompt("Rename conversation", si.displayTitle(), value -> network.submit(() -> {
+                    HermesApi.Result r = api.renameSession(si.id, value); runOnUiThread(() -> { toast(r.text); if (si.id.equals(sessionId) && r.ok) { title = value; titleView.setText(value); } loadDrawerSessions(); });
+                }))),
+                Sheets.Item.of(R.drawable.ic_session, 0xff7658b6, si.pinned ? "Unpin" : "Pin", si.pinned ? "Move out of the pinned group" : "Keep this at the top", () -> network.submit(() -> {
+                    HermesApi.Result r = api.pinSession(si.id, !si.pinned); runOnUiThread(() -> { toast(r.text); loadDrawerSessions(); });
+                })),
+                Sheets.Item.of(R.drawable.ic_info, 0xff318f88, si.unread ? "Mark read" : "Mark unread", "Flag it for later", () -> network.submit(() -> {
+                    HermesApi.Result r = api.markUnread(si.id, !si.unread); runOnUiThread(() -> { toast(r.text); loadDrawerSessions(); });
+                })),
+                Sheets.Item.of(R.drawable.ic_fork, 0xff916239, "Fork", "Branch a copy of this context", () -> prompt("Fork conversation", si.displayTitle() + " fork", value -> network.submit(() -> {
+                    try { api.forkSession(si.id, value); runOnUiThread(() -> { toast("Forked"); loadDrawerSessions(); }); }
+                    catch (Exception e) { runOnUiThread(() -> toast("Fork failed: " + HermesApi.friendly(e))); }
+                }))),
+                Sheets.Item.of(R.drawable.ic_archive, 0xff4d675f, "Archive", "Hide it, keep the transcript", () -> network.submit(() -> {
+                    HermesApi.Result r = api.archiveSession(si.id, true);
+                    runOnUiThread(() -> { toast(r.text); if (si.id.equals(sessionId) && r.ok) goHome(); else loadDrawerSessions(); });
+                })),
+                Sheets.Item.danger(R.drawable.ic_delete, "Delete", "Remove the session and its transcript", () -> Sheets.confirm(this, "Delete conversation?",
+                        "This permanently removes the server-side session and transcript.", "Delete", true, () -> network.submit(() -> {
+                            HermesApi.Result r = api.deleteSession(si.id);
+                            runOnUiThread(() -> { toast(r.text); if (si.id.equals(sessionId) && r.ok) goHome(); else loadDrawerSessions(); });
+                        }))));
+    }
+
+    private void prompt(String t, String value, java.util.function.Consumer<String> done) { Sheets.input(this, t, "Changes apply to the server-side conversation.", value, "Enter a title", done); }
+
+    // ── message actions ─────────────────────────────────────────────────────────────────────────
+
+    private void showMessageActions(HermesApi.Message m) {
+        boolean mine = "user".equals(m.role);
+        String plain = mine ? m.content : Markdown.plain(m.content);
+        Sheets.actions(this, mine ? "Your message" : "Hermes", "Choose an action",
+                Sheets.Item.of(R.drawable.ic_reply, Ui.BLUE, "Reply", "Quote this message", () -> beginReply(m)),
+                Sheets.Item.of(R.drawable.ic_copy, 0xff4d675f, "Copy", "Copy the whole message", () -> copy(mine ? m.content : DeviceActions.parse(m.content).cleanText)),
+                Sheets.Item.of(R.drawable.ic_edit, 0xff916239, "Select text", "Pick out part of it", () -> selectText(plain)),
+                Sheets.Item.of(R.drawable.ic_send, 0xff3f82d0, mine ? "Edit & resend" : "Use as draft", "Load it into the composer", () -> loadIntoComposer(mine ? m.content : plain)),
+                Sheets.Item.of(R.drawable.ic_voice, 0xff7658b6, "Read aloud", "Speak this message", () -> speak(mine ? m.content : Markdown.speakable(m.content), false)),
+                Sheets.Item.of(R.drawable.ic_share, 0xff318f88, "Share", "Send to another app", () -> shareText(plain)));
+    }
+
+    /** A plain selectable copy of the message: reliable selection without fighting long-press handlers. */
+    private void selectText(String text) {
+        Dialog d = new Dialog(this); d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        ScrollView sv = new ScrollView(this);
+        TextView t = Ui.text(this, text, 15, Ui.TEXT, false);
+        t.setTextIsSelectable(true); t.setPadding(dp(18), dp(18), dp(18), dp(18)); t.setLineSpacing(0, 1.15f);
+        sv.addView(t); sv.setBackground(Ui.round(this, Ui.BAR, 18));
+        d.setContentView(sv);
+        if (d.getWindow() != null) { d.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT)); d.getWindow().setLayout((int) (getResources().getDisplayMetrics().widthPixels * .94f), -2); }
+        d.show();
+    }
+
+    private void loadIntoComposer(String text) {
+        composer.setText(text); composer.setSelection(composer.getText().length()); composer.requestFocus();
+        ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).showSoftInput(composer, InputMethodManager.SHOW_IMPLICIT);
+    }
+    private void shareText(String text) { try { startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Share")); } catch (Throwable t) { toast("Nothing to share to"); } }
+    private void beginReply(HermesApi.Message m) {
+        replyTarget = m;
+        String value = Markdown.plain(m.content);
+        replyText.setText(value.length() > 120 ? value.substring(0, 120) + "…" : value);
+        replyBar.setVisibility(View.VISIBLE);
+        composer.requestFocus();
+        ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).showSoftInput(composer, InputMethodManager.SHOW_IMPLICIT);
+    }
+    private void clearReply() { replyTarget = null; if (replyBar != null) replyBar.setVisibility(View.GONE); }
+
+    // ── attachments ─────────────────────────────────────────────────────────────────────────────
+
+    private void showAttachSheet() {
+        Sheets.actions(this, "Attach", "Photos go to Hermes as images; text files are sent inline",
+                Sheets.Item.of(R.drawable.ic_attach, Ui.BLUE, "Take photo", "Use the camera", this::takePhoto),
+                Sheets.Item.of(R.drawable.ic_attach, 0xff4d675f, "Choose photos", "Up to " + MAX_IMAGES + " from the gallery", this::pickPhoto),
+                Sheets.Item.of(R.drawable.ic_share, 0xff916239, "Choose file", "Text, code, logs, CSV, JSON…", this::pickFile),
+                Sheets.Item.of(R.drawable.ic_copy, 0xff7658b6, "Paste clipboard", "Attach what you copied", this::pasteClipboard));
+    }
+
+    private void takePhoto() {
+        try {
+            android.content.ContentValues v = new android.content.ContentValues();
+            v.put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, "hermes-" + System.currentTimeMillis() + ".jpg");
+            v.put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
+            pendingCameraUri = getContentResolver().insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v);
+            startActivityForResult(new Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE).putExtra(android.provider.MediaStore.EXTRA_OUTPUT, pendingCameraUri), CAMERA_REQ);
+        } catch (Throwable t) { toast("No camera app available"); }
+    }
+    private void pickPhoto() {
+        try { startActivityForResult(new Intent(Intent.ACTION_GET_CONTENT).setType("image/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true), GALLERY_REQ); }
+        catch (Throwable t) { toast("No gallery available"); }
+    }
+    private void pickFile() {
+        try { startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true), FILE_REQ); }
+        catch (Throwable t) { toast("No file picker available"); }
+    }
+    private void pasteClipboard() {
+        ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+        ClipData clip = cm.getPrimaryClip();
+        if (clip == null || clip.getItemCount() == 0) { toast("The clipboard is empty"); return; }
+        ClipData.Item item = clip.getItemAt(0);
+        if (item.getUri() != null) { stageUri(item.getUri()); return; }
+        CharSequence text = item.coerceToText(this);
+        if (text == null || text.length() == 0) { toast("The clipboard is empty"); return; }
+        pendingFiles.add(new String[]{"clipboard", text.toString(), ""});
+        refreshAttachBar();
+    }
+
+    private void handleAttachmentResult(int req, int res, Intent data) {
+        if (req != CAMERA_REQ && req != GALLERY_REQ && req != FILE_REQ) return;
+        if (res != RESULT_OK) return;
+        try {
+            if (req == CAMERA_REQ) { if (pendingCameraUri != null) stageImage(pendingCameraUri); return; }
+            List<Uri> uris = new ArrayList<>();
+            if (data != null && data.getClipData() != null) for (int i = 0; i < data.getClipData().getItemCount(); i++) uris.add(data.getClipData().getItemAt(i).getUri());
+            else if (data != null && data.getData() != null) uris.add(data.getData());
+            if (uris.isEmpty()) { toast("Nothing selected"); return; }
+            for (Uri u : uris) stageUri(u);
+        } catch (Throwable t) { CrashReporter.show(this, t); }
+    }
+
+    private void stageUri(Uri uri) {
+        String type = getContentResolver().getType(uri);
+        if (type != null && type.startsWith("image/")) stageImage(uri); else stageFile(uri, type);
     }
 
     /** Downscale first: a 12 MP photo would otherwise be a multi-megabyte request body. */
-    private void stageImage(final android.net.Uri uri,final String label){
-        network.submit(()->{
-            try{
-                android.graphics.BitmapFactory.Options bounds=new android.graphics.BitmapFactory.Options();
-                bounds.inJustDecodeBounds=true;
-                java.io.InputStream b=getContentResolver().openInputStream(uri);
-                android.graphics.BitmapFactory.decodeStream(b,null,bounds);if(b!=null)b.close();
-                int sample=1;
-                while(bounds.outWidth/sample>1600||bounds.outHeight/sample>1600)sample*=2;
-                android.graphics.BitmapFactory.Options opts=new android.graphics.BitmapFactory.Options();
-                opts.inSampleSize=sample;
-                java.io.InputStream in=getContentResolver().openInputStream(uri);
-                android.graphics.Bitmap bmp=android.graphics.BitmapFactory.decodeStream(in,null,opts);if(in!=null)in.close();
-                if(bmp==null){runOnUiThread(()->toast("Could not read that image"));return;}
-                int w=bmp.getWidth(),h=bmp.getHeight();
-                java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();
-                bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG,80,out);
-                bmp.recycle();
-                final String url="data:image/jpeg;base64,"+android.util.Base64.encodeToString(out.toByteArray(),android.util.Base64.NO_WRAP);
-                runOnUiThread(()->setAttachment(label,url,w+"×"+h));
-            }catch(Throwable t){runOnUiThread(()->toast("Could not read that image"));}
+    private void stageImage(final Uri uri) {
+        if (pendingImages.size() >= MAX_IMAGES) { toast("Up to " + MAX_IMAGES + " images per message"); return; }
+        network.submit(() -> {
+            try {
+                byte[] raw = readAll(uri, 30 * 1024 * 1024);
+                Bitmap bmp = MarkdownView.decode(raw, 1600);
+                if (bmp == null) { runOnUiThread(() -> toast("Could not read that image")); return; }
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                bmp.compress(Bitmap.CompressFormat.JPEG, 82, out);
+                final String url = "data:image/jpeg;base64," + android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP);
+                runOnUiThread(() -> { if (pendingImages.size() < MAX_IMAGES) { pendingImages.add(url); refreshAttachBar(); } bmp.recycle(); });
+            } catch (Throwable t) { runOnUiThread(() -> toast("Could not read that image")); }
         });
     }
 
-    private void stageFile(final android.net.Uri uri){
-        network.submit(()->{
-            try{
-                java.io.InputStream in=getContentResolver().openInputStream(uri);
-                java.io.ByteArrayOutputStream buf=new java.io.ByteArrayOutputStream();
-                byte[] chunk=new byte[65536];int n;long total=0;
-                while((n=in.read(chunk))>0){total+=n;if(total>20L*1024*1024)break;buf.write(chunk,0,n);}
-                in.close();
-                final String name=queryName(uri);
-                final String id=api.uploadArtifact(name,getContentResolver().getType(uri),buf.toByteArray());
-                runOnUiThread(()->sendText("Attached file: "+name+(id==null||id.isEmpty()?"":" (artifact "+id+")")+". Read it and summarise what matters."));
-            }catch(Throwable t){runOnUiThread(()->toast("Upload failed: "+t.getMessage()));}
+    private void stageFile(final Uri uri, final String mime) {
+        network.submit(() -> {
+            try {
+                String name = queryName(uri);
+                byte[] data = readAll(uri, 512 * 1024 + 1);
+                if (looksLikeText(name, mime, data)) {
+                    String text = new String(data, 0, Math.min(data.length, 512 * 1024), java.nio.charset.StandardCharsets.UTF_8);
+                    if (data.length > 512 * 1024) text += "\n…[truncated at 512 KB]";
+                    String lang = ext(name);
+                    final String body = text;
+                    runOnUiThread(() -> { pendingFiles.add(new String[]{name, body, lang}); refreshAttachBar(); });
+                } else {
+                    runOnUiThread(() -> Sheets.confirm(this, "Can't send this file type",
+                            "Hermes' chat API accepts images and text. \"" + name + "\" looks binary. Try the upload endpoint instead? It only works when the server enables artifacts.",
+                            "Try upload", false, () -> uploadBinary(uri, name, mime)));
+                }
+            } catch (Throwable t) { runOnUiThread(() -> toast("Could not read that file")); }
         });
     }
 
-    private String queryName(android.net.Uri uri){
-        android.database.Cursor c=null;
-        try{
-            c=getContentResolver().query(uri,null,null,null,null);
-            if(c!=null&&c.moveToFirst()){int i=c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME);if(i>=0&&c.getString(i)!=null)return c.getString(i);}
-        }catch(Throwable ignored){}finally{if(c!=null)c.close();}
-        return "file";
+    private void uploadBinary(Uri uri, String name, String mime) {
+        network.submit(() -> {
+            try {
+                byte[] data = readAll(uri, 20 * 1024 * 1024);
+                String id = api.uploadArtifact(name, mime, data);
+                runOnUiThread(() -> sendText("I uploaded a file: " + name + (id.isEmpty() ? "" : " (artifact " + id + ")") + ". Please look at it.", false));
+            } catch (Throwable t) { runOnUiThread(() -> toast("Upload failed: " + t.getMessage())); }
+        });
     }
 
-    private void setAttachment(String name,String dataUrl,String size){
-        pendingImageData=dataUrl;pendingImageName=name;
-        attachLabel.setText(name+(size==null||size.isEmpty()?"":" · "+size)+"  ·  sends with your next message");
-        attachBar.setVisibility(View.VISIBLE);
+    static boolean looksLikeText(String name, String mime, byte[] data) {
+        if (mime != null && (mime.startsWith("text/") || mime.contains("json") || mime.contains("xml") || mime.contains("yaml") || mime.contains("javascript") || mime.contains("csv"))) return true;
+        String e = ext(name);
+        if (e.matches("txt|md|markdown|csv|tsv|json|jsonl|xml|yaml|yml|toml|ini|cfg|conf|log|py|js|ts|tsx|jsx|java|kt|kts|go|rs|c|h|cpp|hpp|cs|rb|php|sh|bash|zsh|sql|html|css|scss|swift|dart|lua|r|m|tex|srt|vtt|env|gradle|properties|dockerfile")) return true;
+        int n = Math.min(data.length, 4096), bad = 0;
+        for (int i = 0; i < n; i++) { int b = data[i] & 0xff; if (b == 0) return false; if (b < 9 || (b > 13 && b < 32)) bad++; }
+        return n > 0 && bad * 20 < n;
     }
-    private void clearAttachment(){
-        pendingImageData=null;pendingImageName=null;
-        if(attachBar!=null)attachBar.setVisibility(View.GONE);
+    private static String ext(String name) { int dot = name == null ? -1 : name.lastIndexOf('.'); return dot < 0 ? "" : name.substring(dot + 1).toLowerCase(Locale.ROOT); }
+
+    private byte[] readAll(Uri uri, int max) throws Exception {
+        try (InputStream in = getContentResolver().openInputStream(uri)) {
+            if (in == null) throw new IllegalStateException("unreadable");
+            ByteArrayOutputStream buf = new ByteArrayOutputStream(); byte[] chunk = new byte[65536]; int n;
+            while ((n = in.read(chunk)) > 0) { buf.write(chunk, 0, n); if (buf.size() >= max) break; }
+            return buf.toByteArray();
+        }
     }
 
-    /** Both lanes are siblings: from any conversation you can always reach the capture inbox. */
-    private void openCaptureLane(){
-        if(!store.essentialsReady()){toast("Set the capture URL and token in Settings first");return;}
-        startActivity(new Intent(this,EssentialsActivity.class)
-                .putExtra(EssentialsActivity.EXTRA_BASE,store.essentialsBase())
-                .putExtra(EssentialsActivity.EXTRA_TOKEN,store.essentialsToken()));
+    private String queryName(Uri uri) {
+        try (android.database.Cursor c = getContentResolver().query(uri, null, null, null, null)) {
+            if (c != null && c.moveToFirst()) { int i = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME); if (i >= 0 && c.getString(i) != null) return c.getString(i); }
+        } catch (Throwable ignored) {}
+        String last = uri.getLastPathSegment();
+        return last == null ? "file" : last;
     }
-    private void showMore(){Sheets.actions(this,"Conversation",title,
-        Sheets.Item.of(R.drawable.ic_assistant,0xff3f82d0,"Change model","Pick the model for this conversation",this::showModelPicker),
-        Sheets.Item.of(R.drawable.ic_info,0xff4d675f,"Session info",model,this::showSessionInfo),
-        Sheets.Item.of(R.drawable.ic_compose,0xff318f88,"Capture inbox","The dump inbox: voice, photo, text",this::openCaptureLane),
-        Sheets.Item.of(R.drawable.ic_edit,0xff3f82d0,"Rename","Change the conversation title",()->prompt("Rename conversation",title,this::rename)),
-        Sheets.Item.of(R.drawable.ic_fork,0xff7658b6,"Fork","Branch from this context",()->prompt("Fork conversation",title+" fork",this::forkSession)),
-        Sheets.Item.of(R.drawable.ic_skills,0xff916239,"Installed skills","Browse assistant capabilities",()->loadCatalog(true)),
-        Sheets.Item.of(R.drawable.ic_tools,0xff4d675f,"Available tools","Inspect connected toolsets",()->loadCatalog(false)),
-        Sheets.Item.of(R.drawable.ic_share,0xff3f82d0,"Export chat","Share the loaded messages as text",this::shareTranscript),
-        Sheets.Item.of(R.drawable.ic_settings,0xff7658b6,"Settings","Connection, voice and appearance",()->startActivity(new Intent(this,SettingsActivity.class))),
-        Sheets.Item.danger(R.drawable.ic_delete,"Delete conversation","Remove session and transcript",this::deleteSession));}
-    private void showSessionInfo(){Sheets.info(this,title,"Current Hermes conversation",new String[][]{{"Session",sessionId},{"Model",n(model,"Default provider model")},{"Endpoint",store.endpoint()}});}
 
-    /** The header's model line. Tapping it switches model, so it reads as interactive. */
-    private String modelLine(){return (model==null||model.isEmpty()||"null".equalsIgnoreCase(model)?"Default model":model)+"  ▾";}
+    private void refreshAttachBar() {
+        attachThumbs.removeAllViews();
+        for (int i = 0; i < pendingImages.size(); i++) {
+            final int idx = i;
+            ImageView iv = new ImageView(this); iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            iv.setBackground(Ui.round(this, Ui.RAISED, 8)); iv.setClipToOutline(true);
+            Bitmap b = MarkdownView.load(pendingImages.get(i), null);
+            if (b != null) iv.setImageBitmap(b);
+            iv.setOnClickListener(v -> { pendingImages.remove(idx); refreshAttachBar(); });
+            iv.setContentDescription("Image " + (i + 1) + ", tap to remove");
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(56), dp(56)); p.setMargins(0, dp(2), dp(6), dp(2));
+            attachThumbs.addView(iv, p);
+        }
+        for (int i = 0; i < pendingFiles.size(); i++) {
+            final int idx = i;
+            TextView chip = Ui.text(this, "📎 " + pendingFiles.get(i)[0] + "  ×", 12, Ui.TEXT, false);
+            chip.setPadding(dp(10), dp(8), dp(10), dp(8)); chip.setBackground(Ui.round(this, Ui.RAISED, 99));
+            chip.setOnClickListener(v -> { pendingFiles.remove(idx); refreshAttachBar(); });
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2); p.setMargins(0, dp(2), dp(6), dp(2)); p.gravity = Gravity.CENTER_VERTICAL;
+            attachThumbs.addView(chip, p);
+        }
+        int total = pendingImages.size() + pendingFiles.size();
+        attachLabel.setText(total == 0 ? "" : total + " attachment" + (total == 1 ? "" : "s") + " · tap one to remove");
+        attachBar.setVisibility(total == 0 ? View.GONE : View.VISIBLE);
+        updateComposerState(composer.getText().toString());
+    }
 
-    /** Model picker: the gateway's catalog, filtered as he types, applied server-side. */
-    private void showModelPicker(){
-        final String sid=sessionId;
-        network.submit(()->{
-            try{
-                final List<HermesApi.ModelOption> options=api.modelOptions();
-                final List<Sheets.Choice> choices=new ArrayList<>();
-                for(HermesApi.ModelOption o:options)choices.add(new Sheets.Choice(o.id,o.current?o.provider+" · current":o.provider,o.current));
-                // 291 models are unusable as a flat list: put the active one first, keep the rest grouped.
-                java.util.Collections.sort(choices,new java.util.Comparator<Sheets.Choice>(){public int compare(Sheets.Choice x,Sheets.Choice y){return (y.selected?1:0)-(x.selected?1:0);}});
-                runOnUiThread(()->{
-                    if(choices.isEmpty()){toast("The gateway reported no usable models");return;}
-                    Sheets.picker(this,"Model","Now: "+(model.isEmpty()?"default provider model":model)+" · "+choices.size()+" available",choices,choice->{
-                        HermesApi.ModelOption pick=null;
-                        for(HermesApi.ModelOption o:options)if(o.id.equals(choice.title)&&(choice.subtitle==null||choice.subtitle.startsWith(o.provider))){pick=o;break;}
-                        final String provider=pick==null?"":pick.provider;
-                        network.submit(()->{
-                            HermesApi.Result r=api.setSessionModel(sid,provider,choice.title);
-                            runOnUiThread(()->{toast(r.text);if(r.ok){model=choice.title;if(subView!=null)subView.setText(modelLine());}});
+    private void clearAttachments() { pendingImages.clear(); pendingFiles.clear(); if (attachBar != null) refreshAttachBar(); }
+
+    // ── menus ───────────────────────────────────────────────────────────────────────────────────
+
+    private void openCaptureLane() {
+        if (!store.essentialsReady()) { toast("Set the capture URL and token in Settings first"); return; }
+        startActivity(new Intent(this, EssentialsActivity.class).putExtra(EssentialsActivity.EXTRA_BASE, store.essentialsBase()).putExtra(EssentialsActivity.EXTRA_TOKEN, store.essentialsToken()));
+    }
+
+    private void showMore() {
+        Sheets.actions(this, "Conversation", title,
+                Sheets.Item.of(R.drawable.ic_assistant, 0xff3f82d0, "Change model", "Pick the model for this conversation", this::showModelPicker),
+                Sheets.Item.of(R.drawable.ic_edit, 0xff3f82d0, "Rename", "Change the conversation title", () -> prompt("Rename conversation", title, this::rename)),
+                Sheets.Item.of(R.drawable.ic_session, 0xff7658b6, pinned ? "Unpin" : "Pin", "Keep it at the top of the list", this::togglePin),
+                Sheets.Item.of(R.drawable.ic_fork, 0xff7658b6, "Fork", "Branch from this context", () -> prompt("Fork conversation", title + " fork", this::forkSession)),
+                Sheets.Item.of(R.drawable.ic_skills, 0xff916239, "Skills", "Browse and use installed skills", () -> startActivity(new Intent(this, CatalogActivity.class).putExtra(CatalogActivity.EXTRA_SKILLS, true))),
+                Sheets.Item.of(R.drawable.ic_tools, 0xff4d675f, "Toolsets", "What Hermes can use", () -> startActivity(new Intent(this, CatalogActivity.class).putExtra(CatalogActivity.EXTRA_SKILLS, false))),
+                Sheets.Item.of(R.drawable.ic_clock, 0xff916239, "Scheduled jobs", "Recurring and one-off tasks", () -> startActivity(new Intent(this, JobsActivity.class))),
+                Sheets.Item.of(R.drawable.ic_pulse, 0xff318f88, "Server status", "Health, platforms and usage", () -> startActivity(new Intent(this, StatusActivity.class))),
+                Sheets.Item.of(R.drawable.ic_info, 0xff4d675f, "Conversation info", "Id, model, endpoint", this::showSessionInfo),
+                Sheets.Item.of(R.drawable.ic_share, 0xff3f82d0, "Export chat", "Share the transcript as text", this::shareTranscript),
+                Sheets.Item.of(R.drawable.ic_archive, 0xff4d675f, "Archive", "Hide it, keep the transcript", this::archiveCurrent),
+                Sheets.Item.of(R.drawable.ic_settings, 0xff7658b6, "Settings", "Connection, voice and assistant", () -> startActivity(new Intent(this, SettingsActivity.class))),
+                Sheets.Item.danger(R.drawable.ic_delete, "Delete conversation", "Remove session and transcript", this::deleteSession));
+    }
+
+    private void showSessionInfo() {
+        Sheets.info(this, title, "Current Hermes conversation", new String[][]{{"Conversation", sessionId}, {"Model", n(model, "Default provider model")}, {"Messages loaded", String.valueOf(history.size())}, {"Server", store.endpoint()}});
+    }
+
+    private String modelLine() { return (model == null || model.isEmpty() ? "Default model" : model) + "  ▾"; }
+
+    private void showModelPicker() {
+        final String sid = sessionId;
+        toast("Loading models…");
+        network.submit(() -> {
+            try {
+                final List<HermesApi.ModelOption> options = api.modelOptions();
+                final List<Sheets.Choice> choices = new ArrayList<>();
+                for (HermesApi.ModelOption o : options) choices.add(new Sheets.Choice(o.id, o.current ? o.provider + " · gateway default" : o.provider, o.id.equals(model)));
+                java.util.Collections.sort(choices, (x, y) -> (y.selected ? 1 : 0) - (x.selected ? 1 : 0));
+                runOnUiThread(() -> {
+                    if (choices.isEmpty()) { toast("The gateway reported no usable models"); return; }
+                    Sheets.picker(this, "Model", "Now: " + (model.isEmpty() ? "default provider model" : model) + " · " + choices.size() + " available", choices, choice -> {
+                        HermesApi.ModelOption pick = null;
+                        for (HermesApi.ModelOption o : options) if (o.id.equals(choice.title) && (choice.subtitle == null || choice.subtitle.startsWith(o.provider))) { pick = o; break; }
+                        final String provider = pick == null ? "" : pick.provider;
+                        network.submit(() -> {
+                            HermesApi.Result r = api.setSessionModel(sid, provider, choice.title);
+                            runOnUiThread(() -> { toast(r.text); if (r.ok && sid.equals(sessionId)) { model = choice.title; subView.setText(modelLine()); } });
                         });
                     });
                 });
-            }catch(Exception e){runOnUiThread(()->toast("Could not load models: "+e.getMessage()));}
+            } catch (Exception e) { runOnUiThread(() -> toast("Could not load models: " + HermesApi.friendly(e))); }
         });
     }
 
-    /** Long-press on a conversation in the drawer. */
-    private void showSessionActions(final HermesApi.SessionInfo si){
-        Sheets.actions(this,si.displayTitle(),si.pinned?"Pinned conversation":"Conversation actions",
-            Sheets.Item.of(R.drawable.ic_edit,0xff3f82d0,"Rename","Change the title",()->prompt("Rename conversation",si.displayTitle(),value->network.submit(()->{HermesApi.Result r=api.renameSession(si.id,value);runOnUiThread(()->{toast(r.text);loadDrawerSessions();});}))),
-            Sheets.Item.of(R.drawable.ic_session,0xff7658b6,si.pinned?"Unpin":"Pin",si.pinned?"Move out of the pinned group":"Keep this at the top of the drawer",()->network.submit(()->{HermesApi.Result r=api.pinSession(si.id,!si.pinned);runOnUiThread(()->{toast(r.text);loadDrawerSessions();});})),
-            Sheets.Item.of(R.drawable.ic_fork,0xff916239,"Fork","Branch a copy of this context",()->prompt("Fork conversation",si.displayTitle()+" fork",value->network.submit(()->{try{api.forkSession(si.id,value);runOnUiThread(()->{toast("Forked");loadDrawerSessions();});}catch(Exception e){runOnUiThread(()->toast("Fork failed: "+e.getMessage()));}}))),
-            Sheets.Item.of(R.drawable.ic_info,0xff4d675f,"Session info",n(si.model,""),()->Sheets.info(this,si.displayTitle(),"Conversation",new String[][]{{"Session",si.id},{"Model",n(si.model,"Default provider model")},{"Messages",String.valueOf(si.messageCount)}})),
-            Sheets.Item.danger(R.drawable.ic_delete,"Delete","Remove the session and its transcript",()->Sheets.confirm(this,"Delete conversation?","This permanently removes the server-side session and transcript.","Delete",true,()->network.submit(()->{
-                HermesApi.Result r=api.deleteSession(si.id);
-                runOnUiThread(()->{
-                    toast(r.text);
-                    if(si.id.equals(sessionId)){startActivity(new Intent(this,MainActivity.class));finish();}
-                    else loadDrawerSessions();
-                });
-            }))));
+    private void showActionSheet() {
+        Sheets.actions(this, "Quick actions", "Fast paths into real assistant work",
+                Sheets.Item.of(R.drawable.ic_voice, 0xff7658b6, "Talk", "Hands-free conversation", this::startVoice),
+                Sheets.Item.of(R.drawable.ic_next, 0xff3f82d0, "Next actions", "Prioritise the current context", () -> sendText("Give me the three highest-value next actions from our current context and offer to execute the first.", false)),
+                Sheets.Item.of(R.drawable.ic_server, 0xff4d675f, "Audit server", "Check critical homelab services", () -> sendText("Audit the homelab critical services now. Failures first.", false)),
+                Sheets.Item.of(R.drawable.ic_home, 0xff318f88, "Home Assistant", "Anything requiring attention", () -> sendText("Check Home Assistant now and show anything requiring attention.", false)),
+                Sheets.Item.of(R.drawable.ic_skills, 0xff916239, "Use a skill", "Pick from installed skills", () -> startActivity(new Intent(this, CatalogActivity.class).putExtra(CatalogActivity.EXTRA_SKILLS, true))),
+                Sheets.Item.of(R.drawable.ic_clock, 0xff916239, "Schedule this", "Turn a prompt into a recurring job", () -> startActivity(new Intent(this, JobsActivity.class).putExtra(JobsActivity.EXTRA_PROMPT, composer.getText().toString()))),
+                Sheets.Item.of(R.drawable.ic_new, Ui.BLUE, "New conversation", "Start with clean context", () -> createSession("New conversation")));
     }
-    private void prompt(String title,String value,java.util.function.Consumer<String> done){Sheets.input(this,title,"Changes apply to the current server-side session.",value,"Enter a title",done);}
 
-    private void showActionSheet(){Sheets.actions(this,"Hermes actions","Fast paths into real assistant work",
-        Sheets.Item.of(R.drawable.ic_server,0xff4d675f,"Audit server","Check critical homelab services",()->sendText("Audit the homelab critical services now. Failures first.")),
-        Sheets.Item.of(R.drawable.ic_home,0xff318f88,"Home Assistant","Show anything requiring attention",()->sendText("Check Home Assistant now and show anything requiring attention.")),
-        Sheets.Item.of(R.drawable.ic_next,0xff3f82d0,"Next actions","Prioritize the current context",()->sendText("Give me the three highest-value next actions from our current context and offer to execute the first.")),
-        Sheets.Item.of(R.drawable.ic_skills,0xff916239,"Skills","Browse installed capabilities",()->loadCatalog(true)),
-        Sheets.Item.of(R.drawable.ic_tools,0xff4d675f,"Tools","Browse connected toolsets",()->loadCatalog(false)),
-        Sheets.Item.of(R.drawable.ic_new,Ui.BLUE,"New conversation","Start with clean context",()->createSession("New conversation")));}
+    /** Skill picked in the catalog: prime the composer. */
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        handleAttachmentResult(request, result, data);
+        if (request == VOICE_REQ && result == RESULT_OK && data != null) {
+            ArrayList<String> r = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
+            if (r != null && !r.isEmpty()) {
+                String spoken = r.get(0);
+                CompanionCommand c = CompanionCommand.parse(spoken);
+                if (c != null) executeCommand(c); else sendText(spoken, true);
+            }
+        }
+    }
 
-    private void loadCatalog(boolean skills){network.submit(()->{try{List<String> items=skills?api.skills():api.toolsets();runOnUiThread(()->showCatalog(skills?"Installed skills":"Available tools",items));}catch(Exception e){runOnUiThread(()->toast(e.getMessage()));}});}
-    private void showCatalog(String title,List<String> items){Sheets.list(this,title,items.size()+" available",items);}
+    // ── voice ───────────────────────────────────────────────────────────────────────────────────
 
-    private void startVoice(){if(Build.VERSION.SDK_INT>=23&&checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=android.content.pm.PackageManager.PERMISSION_GRANTED){requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},MIC_REQ);return;}try{Intent i=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM).putExtra(RecognizerIntent.EXTRA_LANGUAGE,Locale.getDefault().toLanguageTag()).putExtra(RecognizerIntent.EXTRA_PROMPT,"Speak to Hermes").putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,3);voiceAutoSend=true;startActivityForResult(i,VOICE_REQ);}catch(Exception e){toast("No speech recognizer installed");}}
-    @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);handleAttachmentResult(request,result,data);if(request==VOICE_REQ&&result==RESULT_OK&&data!=null){ArrayList<String> r=data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);if(r!=null&&!r.isEmpty()){composer.setText(r.get(0));composer.setSelection(composer.length());if(voiceAutoSend){voiceAutoSend=false;sendComposer();}}}}
-    @Override public void onRequestPermissionsResult(int request,String[] p,int[] g){super.onRequestPermissionsResult(request,p,g);if(request==MIC_REQ&&g.length>0&&g[0]==android.content.pm.PackageManager.PERMISSION_GRANTED)startVoice();}
-    private void openAssistantSettings(){try{startActivity(new Intent("android.settings.VOICE_INPUT_SETTINGS"));}catch(Exception e){startActivity(new Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS));}}
-    private void initTts(){tts=new TextToSpeech(this,status->{if(status==TextToSpeech.SUCCESS)tts.setLanguage(Locale.getDefault());});}
+    private void startVoice() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, MIC_REQ); return; }
+        if (tts != null) tts.stop();
+        try {
+            Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag()).putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to Hermes")
+                    .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3);
+            startActivityForResult(i, VOICE_REQ);
+        } catch (Exception e) { toast("No speech recognizer installed"); }
+    }
 
-    private void systemBubble(String text,int color){TextView v=Ui.text(this,text,12,color,true);v.setGravity(Gravity.CENTER);v.setPadding(dp(12),dp(7),dp(12),dp(7));v.setBackground(Ui.round(this,0xcc1c2535,99));LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-2,-2);p.gravity=Gravity.CENTER_HORIZONTAL;p.setMargins(0,dp(6),0,dp(6));messages.addView(v,p);scrollBottom();}
-    private void datePill(String day){TextView v=Ui.text(this,day.toUpperCase(Locale.ROOT),10,Ui.SUB,true);v.setLetterSpacing(.06f);v.setGravity(Gravity.CENTER);v.setPadding(dp(12),dp(5),dp(12),dp(5));v.setBackground(Ui.round(this,0xcc2a303a,99));LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-2,-2);p.gravity=Gravity.CENTER_HORIZONTAL;p.setMargins(0,dp(8),0,dp(6));messages.addView(v,p);}
-    private void scrollBottom(){scroller.post(()->scroller.fullScroll(View.FOCUS_DOWN));}
-    private void toast(String s){Toast.makeText(this,s==null?"Done":s,Toast.LENGTH_SHORT).show();}
-    private void copy(String s){((ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Hermes",s));toast("Copied");}
-    private static String n(String s,String f){return s==null||s.isEmpty()?f:s;}
-    private static String time(double ts){return ts<=0?new SimpleDateFormat("HH:mm",Locale.getDefault()).format(new Date()):new SimpleDateFormat("HH:mm",Locale.getDefault()).format(new Date((long)(ts*1000)));}
-    private static String day(double ts){if(ts<=0)return "Today";java.util.Calendar a=java.util.Calendar.getInstance(),b=java.util.Calendar.getInstance();b.setTimeInMillis((long)(ts*1000));if(a.get(java.util.Calendar.YEAR)==b.get(java.util.Calendar.YEAR)&&a.get(java.util.Calendar.DAY_OF_YEAR)==b.get(java.util.Calendar.DAY_OF_YEAR))return "Today";a.add(java.util.Calendar.DAY_OF_YEAR,-1);if(a.get(java.util.Calendar.YEAR)==b.get(java.util.Calendar.YEAR)&&a.get(java.util.Calendar.DAY_OF_YEAR)==b.get(java.util.Calendar.DAY_OF_YEAR))return "Yesterday";return new SimpleDateFormat("d MMMM",Locale.getDefault()).format(b.getTime());}
-    private static String host(String endpoint){try{java.net.URL u=new java.net.URL(endpoint);return u.getHost();}catch(Exception e){return endpoint;}}
-    private static String toolLabel(String name){if(name==null)return "Tool";String x=name.replace('_',' ');return Character.toUpperCase(x.charAt(0))+x.substring(1);}
-    private static String toolGlyph(String n){if("terminal".equals(n))return ">_";if(n!=null&&n.startsWith("web"))return "W";if(n!=null&&n.contains("file"))return "F";if(n!=null&&n.contains("browser"))return "B";return "T";}
-    private static int toolColor(String n){if("terminal".equals(n))return 0xff4f635f;if(n!=null&&n.startsWith("web"))return 0xff4f86c6;if(n!=null&&n.contains("file"))return 0xffb07a47;return 0xff6f64c2;}
+    @Override public void onRequestPermissionsResult(int request, String[] p, int[] g) {
+        super.onRequestPermissionsResult(request, p, g);
+        if (request == MIC_REQ && g.length > 0 && g[0] == PackageManager.PERMISSION_GRANTED) startVoice();
+    }
 
-    private final class ChatCanvasView extends View {private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);ChatCanvasView(){super(ChatActivity.this);p.setStrokeWidth(dp(1));}protected void onDraw(Canvas c){c.drawColor(Ui.BG);p.setColor(0x0d94a1b3);for(int y=dp(28);y<getHeight();y+=dp(62))for(int x=((y/dp(62))%2)*dp(32);x<getWidth();x+=dp(64)){c.drawCircle(x,y,dp(1),p);c.drawLine(x,y,x+dp(18),y+dp(18),p);}}}
-    private void shareTranscript(){StringBuilder sb=new StringBuilder();sb.append(title==null?"Hermes":title).append(" · Hermes session\n\n");for(HermesApi.Message m:history){if("tool".equals(m.role))continue;String body=(m.content==null?"":m.content.trim());if(m.toolName!=null&&!m.toolName.isEmpty()){sb.append("• tool: ").append(m.toolName).append("\n");continue;}if(body.isEmpty())continue;sb.append("user".equals(m.role)?"You: ":"Hermes: ").append(body).append("\n\n");}Intent i=new Intent(Intent.ACTION_SEND);i.setType("text/plain");i.putExtra(Intent.EXTRA_SUBJECT,title+" · Hermes transcript");i.putExtra(Intent.EXTRA_TEXT,sb.toString().trim());try{startActivity(Intent.createChooser(i,"Export conversation"));}catch(Exception e){toast("Nothing to share yet");}}
-    @Override public void onBackPressed(){
-        if(drawerDialog!=null&&drawerDialog.isShowing()){drawerDialog.dismiss();return;}
-        if(replyBar.getVisibility()==View.VISIBLE){clearReply();return;}
-        if(commandPanel.getVisibility()==View.VISIBLE){commandPanel.setVisibility(View.GONE);return;}
+    private void openAssistantSettings() {
+        try { startActivity(new Intent(Settings.ACTION_VOICE_INPUT_SETTINGS)); }
+        catch (Exception e) { startActivity(new Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)); }
+    }
+
+    private void initTts() {
+        tts = new TextToSpeech(this, status -> {
+            if (status != TextToSpeech.SUCCESS) return;
+            ttsReady = true;
+            tts.setLanguage(Locale.getDefault());
+            tts.setSpeechRate(store.speechRate());
+            tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                public void onStart(String id) {}
+                public void onError(String id) {}
+                public void onDone(String id) {
+                    // Hands-free: when a spoken reply finishes, listen for the follow-up.
+                    if ("converse".equals(id)) runOnUiThread(() -> { if (resumed && !busy()) startVoice(); });
+                }
+            });
+        });
+    }
+
+    private void speak(String text, boolean thenListen) {
+        if (tts == null || !ttsReady) { toast("Voice not ready yet"); return; }
+        if (text == null || text.trim().isEmpty()) return;
+        tts.setSpeechRate(store.speechRate());
+        tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, thenListen ? "converse" : "hermes");
+    }
+
+    // ── small helpers ───────────────────────────────────────────────────────────────────────────
+
+    private TextView systemBubble(String text, int color) {
+        TextView v = Ui.text(this, text, 12, color, true);
+        v.setGravity(Gravity.CENTER); v.setPadding(dp(12), dp(7), dp(12), dp(7)); v.setBackground(Ui.round(this, 0xcc1c2535, 14));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2); p.gravity = Gravity.CENTER_HORIZONTAL; p.setMargins(dp(12), dp(6), dp(12), dp(6));
+        messages.addView(v, p);
+        scrollBottom();
+        return v;
+    }
+    private TextView pill(String text, int color) {
+        TextView v = Ui.text(this, text, 12, color, true);
+        v.setGravity(Gravity.CENTER); v.setPadding(dp(14), dp(8), dp(14), dp(8)); v.setBackground(Ui.round(this, 0xcc2a303a, 99));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2); p.gravity = Gravity.CENTER_HORIZONTAL; p.setMargins(0, dp(4), 0, dp(8));
+        messages.addView(v, p);
+        return v;
+    }
+    private void datePill(String day) {
+        TextView v = Ui.text(this, day.toUpperCase(Locale.ROOT), 10, Ui.SUB, true);
+        v.setLetterSpacing(.06f); v.setGravity(Gravity.CENTER); v.setPadding(dp(12), dp(5), dp(12), dp(5)); v.setBackground(Ui.round(this, 0xcc2a303a, 99));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2); p.gravity = Gravity.CENTER_HORIZONTAL; p.setMargins(0, dp(8), 0, dp(6));
+        messages.addView(v, p);
+    }
+    private boolean isNearBottom() {
+        View child = scroller.getChildAt(0);
+        return child == null || child.getBottom() - (scroller.getHeight() + scroller.getScrollY()) < dp(160);
+    }
+    private void scrollBottom() { scroller.post(() -> scroller.fullScroll(View.FOCUS_DOWN)); }
+    private void toast(String s) { Toast.makeText(this, s == null ? "Done" : s, Toast.LENGTH_SHORT).show(); }
+    private void copy(String s) { ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Hermes", s)); toast("Copied"); }
+    private static String n(String s, String f) { return s == null || s.isEmpty() ? f : s; }
+    private static String time(double ts) { return new SimpleDateFormat("HH:mm", Locale.getDefault()).format(ts <= 0 ? new Date() : new Date((long) (ts * 1000))); }
+    private static String day(double ts) {
+        if (ts <= 0) return "Today";
+        java.util.Calendar a = java.util.Calendar.getInstance(), b = java.util.Calendar.getInstance(); b.setTimeInMillis((long) (ts * 1000));
+        if (a.get(java.util.Calendar.YEAR) == b.get(java.util.Calendar.YEAR) && a.get(java.util.Calendar.DAY_OF_YEAR) == b.get(java.util.Calendar.DAY_OF_YEAR)) return "Today";
+        a.add(java.util.Calendar.DAY_OF_YEAR, -1);
+        if (a.get(java.util.Calendar.YEAR) == b.get(java.util.Calendar.YEAR) && a.get(java.util.Calendar.DAY_OF_YEAR) == b.get(java.util.Calendar.DAY_OF_YEAR)) return "Yesterday";
+        return new SimpleDateFormat("d MMMM", Locale.getDefault()).format(b.getTime());
+    }
+    static String relTime(double ts) {
+        if (ts <= 0) return "";
+        long t = (long) (ts * 1000), diff = System.currentTimeMillis() - t;
+        if (diff < 60_000) return "now";
+        if (diff < 3_600_000) return (diff / 60_000) + "m";
+        if (diff < 86_400_000) return (diff / 3_600_000) + "h";
+        if (diff < 2 * 86_400_000L) return "yesterday";
+        return new SimpleDateFormat("d MMM", Locale.getDefault()).format(new Date(t));
+    }
+    static String host(String endpoint) { try { return new java.net.URL(endpoint).getHost(); } catch (Exception e) { return endpoint; } }
+
+    private final class ChatCanvasView extends View {
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        ChatCanvasView() { super(ChatActivity.this); p.setStrokeWidth(dp(1)); }
+        @Override protected void onDraw(Canvas c) {
+            c.drawColor(Ui.BG); p.setColor(0x0d94a1b3);
+            for (int y = dp(28); y < getHeight(); y += dp(62))
+                for (int x = ((y / dp(62)) % 2) * dp(32); x < getWidth(); x += dp(64)) { c.drawCircle(x, y, dp(1), p); c.drawLine(x, y, x + dp(18), y + dp(18), p); }
+        }
+    }
+
+    private void shareTranscript() {
+        StringBuilder sb = new StringBuilder();
+        sb.append(title == null ? "Hermes" : title).append(" · Hermes conversation\n\n");
+        for (HermesApi.Message m : history) {
+            if ("tool".equals(m.role)) continue;
+            for (HermesApi.ToolCall t : m.toolCalls) sb.append("• ").append(Tools.label(t.name)).append(": ").append(t.summary()).append('\n');
+            String body = "user".equals(m.role) ? m.content.trim() : DeviceActions.parse(m.content).cleanText.trim();
+            if (body.isEmpty()) continue;
+            sb.append("user".equals(m.role) ? "You: " : "Hermes: ").append(body).append("\n\n");
+        }
+        Intent i = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT, title + " · Hermes transcript").putExtra(Intent.EXTRA_TEXT, sb.toString().trim());
+        try { startActivity(Intent.createChooser(i, "Export conversation")); } catch (Exception e) { toast("Nothing to share yet"); }
+    }
+
+    @Override public void onBackPressed() {
+        if (drawerDialog != null && drawerDialog.isShowing()) { drawerDialog.dismiss(); return; }
+        if (replyBar.getVisibility() == View.VISIBLE) { clearReply(); return; }
+        if (commandPanel.getVisibility() == View.VISIBLE) { commandPanel.setVisibility(View.GONE); return; }
         moveTaskToBack(true);
     }
-    @Override protected void onDestroy(){super.onDestroy();network.shutdownNow();if(tts!=null)tts.shutdown();}
 }

@@ -1,0 +1,120 @@
+package cloud.stormlabs.hermescompanion;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.RemoteInput;
+import android.content.Context;
+import android.content.Intent;
+import android.os.Build;
+
+/** Every notification the companion posts: live-run status, approvals and finished replies. */
+final class Notifier {
+    private Notifier() {}
+
+    static final String CH_RUNS = "runs", CH_RESULTS = "results", CH_APPROVALS = "approvals";
+    static final int ID_RUNNING = 4100;
+    static final String KEY_REPLY = "reply_text";
+
+    static void channels(Context c) {
+        if (Build.VERSION.SDK_INT < 26) return;
+        NotificationManager nm = c.getSystemService(NotificationManager.class);
+        if (nm == null) return;
+        NotificationChannel runs = new NotificationChannel(CH_RUNS, "Working", NotificationManager.IMPORTANCE_LOW);
+        runs.setDescription("Shown while Hermes is working in the background");
+        runs.setShowBadge(false);
+        NotificationChannel results = new NotificationChannel(CH_RESULTS, "Replies", NotificationManager.IMPORTANCE_DEFAULT);
+        results.setDescription("Hermes finished a reply while you were away");
+        NotificationChannel approvals = new NotificationChannel(CH_APPROVALS, "Approvals", NotificationManager.IMPORTANCE_HIGH);
+        approvals.setDescription("Hermes needs your permission to run a command");
+        nm.createNotificationChannel(runs);
+        nm.createNotificationChannel(results);
+        nm.createNotificationChannel(approvals);
+    }
+
+    private static NotificationManager nm(Context c) { return (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE); }
+    private static int resultId(String sessionId) { return 5000 + (sessionId.hashCode() & 0xfff); }
+    private static int approvalId(String sessionId) { return 9000 + (sessionId.hashCode() & 0xfff); }
+
+    static PendingIntent openChat(Context c, String sessionId, String title) {
+        Intent i = new Intent(c, MainActivity.class).putExtra(MainActivity.EXTRA_OPEN_CHAT, true)
+                .putExtra(MainActivity.EXTRA_SESSION, sessionId).putExtra(ChatActivity.EXTRA_TITLE, title)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        return PendingIntent.getActivity(c, sessionId.hashCode(), i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    static PendingIntent action(Context c, String action, String sessionId, String extra, boolean mutable) {
+        Intent i = new Intent(c, RunActionReceiver.class).setAction(action).putExtra(RunActionReceiver.EXTRA_SESSION, sessionId);
+        if (extra != null) i.putExtra(RunActionReceiver.EXTRA_CHOICE, extra);
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT | (mutable && Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : PendingIntent.FLAG_IMMUTABLE);
+        return PendingIntent.getBroadcast(c, (action + sessionId + extra).hashCode(), i, flags);
+    }
+
+    static Notification.Builder builder(Context c, String channel) {
+        channels(c);
+        Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(c, channel) : new Notification.Builder(c);
+        return b.setSmallIcon(R.drawable.ic_launcher_mono).setColor(Ui.BLUE);
+    }
+
+    /** The foreground-service notification: what is running, with a Stop button for one run. */
+    static Notification running(Context c, java.util.List<RunManager.LiveRun> runs) {
+        Notification.Builder b = builder(c, CH_RUNS).setOngoing(true).setOnlyAlertOnce(true).setShowWhen(true);
+        if (runs.isEmpty()) return b.setContentTitle("Hermes").setContentText("Finishing up…").build();
+        RunManager.LiveRun r = runs.get(0);
+        String title = runs.size() == 1 ? "Hermes is working · " + r.sessionTitle : "Hermes is working on " + runs.size() + " conversations";
+        String text = r.approval != null ? "Waiting for your approval" : r.lastToolLine.isEmpty() ? "Thinking…" : r.lastToolLine;
+        b.setContentTitle(title).setContentText(text).setWhen(r.startedAt).setUsesChronometer(true)
+                .setContentIntent(openChat(c, r.sessionId, r.sessionTitle));
+        if (runs.size() == 1) b.addAction(new Notification.Action.Builder(null, "Stop", action(c, RunActionReceiver.ACTION_STOP, r.sessionId, null, false)).build());
+        return b.build();
+    }
+
+    static void approval(Context c, RunManager.LiveRun run) {
+        HermesApi.Approval a = run.approval;
+        if (a == null) return;
+        String cmd = a.command.isEmpty() ? a.description : a.command;
+        Notification.Builder b = builder(c, CH_APPROVALS)
+                .setContentTitle("Approve command? · " + run.sessionTitle)
+                .setContentText(cmd)
+                .setStyle(new Notification.BigTextStyle().bigText((a.description.isEmpty() ? "" : a.description + "\n\n") + cmd))
+                .setCategory(Notification.CATEGORY_REMINDER)
+                .setAutoCancel(true)
+                .setContentIntent(openChat(c, run.sessionId, run.sessionTitle));
+        if (Build.VERSION.SDK_INT < 26) b.setPriority(Notification.PRIORITY_HIGH);
+        if (a.choices.contains("once")) b.addAction(new Notification.Action.Builder(null, "Allow once", action(c, RunActionReceiver.ACTION_APPROVE, run.sessionId, "once", false)).build());
+        if (a.choices.contains("session")) b.addAction(new Notification.Action.Builder(null, "This session", action(c, RunActionReceiver.ACTION_APPROVE, run.sessionId, "session", false)).build());
+        b.addAction(new Notification.Action.Builder(null, "Deny", action(c, RunActionReceiver.ACTION_APPROVE, run.sessionId, "deny", false)).build());
+        post(c, approvalId(run.sessionId), b.build());
+    }
+
+    static void result(Context c, RunManager.LiveRun run) {
+        boolean failed = run.error != null || (run.outcome != null && !run.outcome.completed());
+        String body = run.error != null ? run.error : Markdown.plain(run.finalText());
+        if (body.trim().isEmpty()) body = failed ? "The run did not finish" : "Done";
+        if (run.error == null && run.outcome != null && "cancelled".equals(run.outcome.status)) body = "Stopped. " + body;
+        if (!run.pendingActions.isEmpty()) body = body + "\n\nTap to run on this phone: " + run.pendingActions.get(0).describe()
+                + (run.pendingActions.size() > 1 ? " +" + (run.pendingActions.size() - 1) : "");
+        Notification.Builder b = builder(c, CH_RESULTS)
+                .setContentTitle((failed ? "Hermes hit a problem · " : "Hermes · ") + run.sessionTitle)
+                .setContentText(body)
+                .setStyle(new Notification.BigTextStyle().bigText(body.length() > 4000 ? body.substring(0, 4000) + "…" : body))
+                .setAutoCancel(true)
+                .setCategory(Notification.CATEGORY_MESSAGE)
+                .setContentIntent(openChat(c, run.sessionId, run.sessionTitle));
+        RemoteInput input = new RemoteInput.Builder(KEY_REPLY).setLabel("Reply to Hermes").build();
+        b.addAction(new Notification.Action.Builder(null, "Reply", action(c, RunActionReceiver.ACTION_REPLY, run.sessionId, run.sessionTitle, true))
+                .addRemoteInput(input).build());
+        post(c, resultId(run.sessionId), b.build());
+    }
+
+    static void cancelResult(Context c, String sessionId) { try { nm(c).cancel(resultId(sessionId)); } catch (Throwable ignored) {} }
+    static void cancelApproval(Context c, String sessionId) { try { nm(c).cancel(approvalId(sessionId)); } catch (Throwable ignored) {} }
+
+    static void post(Context c, int id, Notification n) {
+        try {
+            if (Build.VERSION.SDK_INT >= 33 && c.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return;
+            nm(c).notify(id, n);
+        } catch (Throwable ignored) {}
+    }
+}

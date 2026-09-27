@@ -1,0 +1,175 @@
+package cloud.stormlabs.hermescompanion;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * The phone-side half of Hermes: actions the agent asks the companion to perform on the device.
+ *
+ * Hermes executes its tools on the server, so it cannot set a timer or open the dialer on the
+ * phone. Each turn the companion describes the device and this protocol in an ephemeral system
+ * message; the agent answers with fenced {@code device} blocks, which are stripped from the
+ * visible reply and executed locally by {@link DeviceActionRunner}. Anything that would contact
+ * another person (call, SMS, email) only pre-fills the relevant app — the user always sends.
+ *
+ * Pure Java so the parser is unit-testable.
+ */
+public final class DeviceActions {
+    private DeviceActions() {}
+
+    public static final class Action {
+        public final String type; public final JSONObject args;
+        Action(String type, JSONObject args) { this.type = type; this.args = args; }
+        public String str(String k) { return HermesApi.clean(args.optString(k, "")); }
+
+        /** One line for chips, toasts and confirmations. */
+        public String describe() {
+            switch (type) {
+                case "set_timer": {
+                    long s = args.optLong("seconds", args.optLong("minutes", 0) * 60);
+                    String label = str("label");
+                    return "Timer · " + duration(s) + (label.isEmpty() ? "" : " · " + label);
+                }
+                case "set_alarm": {
+                    String label = str("label");
+                    return String.format(Locale.ROOT, "Alarm · %02d:%02d", args.optInt("hour", 0), args.optInt("minute", 0)) + (label.isEmpty() ? "" : " · " + label);
+                }
+                case "show_alarms": return "Show alarms";
+                case "call": return "Call " + first(str("contact"), str("number"));
+                case "sms": return "Text " + first(str("contact"), str("number"));
+                case "email": return "Email " + str("to");
+                case "navigate": return "Navigate to " + str("destination");
+                case "map_search": return "Map · " + str("query");
+                case "open_url": return "Open " + str("url");
+                case "web_search": return "Search · " + str("query");
+                case "open_app": return "Open " + first(str("name"), str("package"));
+                case "calendar_event": return "Event · " + str("title");
+                case "play_music": return "Play · " + str("query");
+                case "media": return "Media · " + str("command");
+                case "flashlight": return "Flashlight " + (args.optBoolean("on", true) ? "on" : "off");
+                case "volume": return "Volume · " + (args.has("level") ? args.optInt("level") + "%" : str("direction"));
+                case "open_settings": return "Settings · " + str("page");
+                case "copy": return "Copy to clipboard";
+                case "share": return "Share text";
+                case "camera": return "Open camera";
+                case "capture": return "Save to inbox";
+                default: return type.replace('_', ' ');
+            }
+        }
+    }
+
+    public static final class Parsed {
+        public final String cleanText; public final List<Action> actions;
+        Parsed(String cleanText, List<Action> actions) { this.cleanText = cleanText; this.actions = actions; }
+    }
+
+    static final String[] SUPPORTED = {
+            "set_timer", "set_alarm", "show_alarms", "call", "sms", "email", "navigate", "map_search", "open_url",
+            "web_search", "open_app", "calendar_event", "play_music", "media", "flashlight", "volume",
+            "open_settings", "copy", "share", "camera", "capture"};
+
+    private static final Pattern FENCED = Pattern.compile("```\\s*(?:device|hermes-device)[^\\n]*\\n(.*?)```", Pattern.DOTALL | Pattern.CASE_INSENSITIVE);
+    private static final Pattern TAGGED = Pattern.compile("<device>(.*?)</device>", Pattern.DOTALL | Pattern.CASE_INSENSITIVE);
+
+    public static Parsed parse(String text) {
+        List<Action> actions = new ArrayList<>();
+        if (text == null || text.isEmpty()) return new Parsed(text == null ? "" : text, actions);
+        String out = extract(FENCED, text, actions);
+        out = extract(TAGGED, out, actions);
+        out = out.replaceAll("\\n{3,}", "\n\n").trim();
+        return new Parsed(out, actions);
+    }
+
+    /** For live streaming: hide finished device blocks and one still being typed at the tail. */
+    public static String stripForDisplay(String text) {
+        if (text == null || text.isEmpty()) return "";
+        String out = FENCED.matcher(text).replaceAll("");
+        out = TAGGED.matcher(out).replaceAll("");
+        Matcher open = Pattern.compile("```\\s*(?:device|hermes-device)", Pattern.CASE_INSENSITIVE).matcher(out);
+        if (open.find()) out = out.substring(0, open.start());
+        int tag = out.toLowerCase(Locale.ROOT).lastIndexOf("<device>");
+        if (tag >= 0) out = out.substring(0, tag);
+        return out;
+    }
+
+    private static String extract(Pattern p, String text, List<Action> into) {
+        Matcher m = p.matcher(text);
+        StringBuffer sb = new StringBuffer();
+        while (m.find()) {
+            readJson(m.group(1).trim(), into);
+            m.appendReplacement(sb, "");
+        }
+        m.appendTail(sb);
+        return sb.toString();
+    }
+
+    private static void readJson(String raw, List<Action> into) {
+        try {
+            if (raw.startsWith("[")) {
+                JSONArray arr = new JSONArray(raw);
+                for (int i = 0; i < arr.length(); i++) { JSONObject o = arr.optJSONObject(i); if (o != null) add(o, into); }
+            } else if (raw.startsWith("{")) {
+                add(new JSONObject(raw), into);
+            } else {
+                // One JSON object per line is also accepted.
+                for (String line : raw.split("\\n")) { String l = line.trim(); if (l.startsWith("{")) add(new JSONObject(l), into); }
+            }
+        } catch (Exception ignored) { /* a malformed block is dropped, never shown as raw JSON */ }
+    }
+
+    private static void add(JSONObject o, List<Action> into) {
+        String type = HermesApi.clean(o.optString("action", o.optString("type", ""))).toLowerCase(Locale.ROOT);
+        if (type.isEmpty()) return;
+        for (String s : SUPPORTED) if (s.equals(type)) { into.add(new Action(type, o)); return; }
+    }
+
+    /** The protocol description sent (ephemerally) with every turn when device actions are on. */
+    public static String instructions() {
+        return "DEVICE ACTIONS: You are also the user's on-device assistant. You cannot touch the phone with your own tools, "
+                + "but the companion app executes actions you request. To act on the phone, add one fenced block per action "
+                + "at the END of your reply, exactly like:\n"
+                + "```device\n{\"action\":\"set_timer\",\"seconds\":300,\"label\":\"Tea\"}\n```\n"
+                + "Blocks are hidden from the user and run immediately, so also say in plain words what you did. Available actions:\n"
+                + "- set_timer {seconds, label?}\n"
+                + "- set_alarm {hour 0-23, minute, label?, days? [1=Sun..7=Sat]}\n"
+                + "- show_alarms {}\n"
+                + "- call {number? | contact?}  (opens the dialer prefilled; the user presses call)\n"
+                + "- sms {number? | contact?, body}  (opens messaging prefilled; the user sends)\n"
+                + "- email {to, subject?, body?}  (opens a compose screen; the user sends)\n"
+                + "- navigate {destination, mode? driving|walking|bicycling|transit}\n"
+                + "- map_search {query}\n"
+                + "- open_url {url}\n"
+                + "- web_search {query}\n"
+                + "- open_app {name? | package?}\n"
+                + "- calendar_event {title, start 'YYYY-MM-DDTHH:MM' local, end?, all_day?, location?, description?}\n"
+                + "- play_music {query}\n"
+                + "- media {command play|pause|toggle|next|previous}\n"
+                + "- flashlight {on true|false}\n"
+                + "- volume {level 0-100 | direction up|down|mute|unmute, stream? media|ring|alarm}\n"
+                + "- open_settings {page wifi|bluetooth|display|sound|battery|location|airplane|notifications|app|data}\n"
+                + "- copy {text}\n"
+                + "- share {text}\n"
+                + "- camera {mode? photo|video}\n"
+                + "- capture {text}  (files a note into the user's capture inbox)\n"
+                + "Only emit a device block when the user wants something done on their phone. Never invent phone numbers; "
+                + "use contact names when you don't know the number.";
+    }
+
+    static String duration(long seconds) {
+        if (seconds <= 0) return "0s";
+        long h = seconds / 3600, m = (seconds % 3600) / 60, s = seconds % 60;
+        StringBuilder b = new StringBuilder();
+        if (h > 0) b.append(h).append("h ");
+        if (m > 0) b.append(m).append("m ");
+        if (s > 0 && h == 0) b.append(s).append("s");
+        return b.toString().trim();
+    }
+
+    private static String first(String a, String b) { return a == null || a.isEmpty() ? (b == null ? "" : b) : a; }
+}
