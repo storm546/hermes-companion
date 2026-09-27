@@ -185,7 +185,8 @@ public final class RunManager {
                 break;
             default:
         }
-        RunService.refresh(app);
+        // Deltas arrive per token; the ongoing notification only needs status changes.
+        if (!UPDATE_DELTA.equals(kind) && !UPDATE_REASONING.equals(kind)) RunService.refresh(app);
     }
 
     private void notifyObservers(LiveRun run, String kind) { for (Observer o : observers) try { o.onRunUpdate(run, kind); } catch (Throwable ignored) {} }
