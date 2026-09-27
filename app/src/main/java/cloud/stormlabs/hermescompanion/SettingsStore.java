@@ -100,6 +100,8 @@ public final class SettingsStore {
     public void hubUrl(String v) { prefs.edit().putString("hub_url", UrlUtils.normalize(v)).apply(); }
     public long lastEventId() { return prefs.getLong("last_event_id", 0); }
     public void lastEventId(long v) { prefs.edit().putLong("last_event_id", v).apply(); }
+    public boolean notificationPermissionAsked() { return prefs.getBoolean("notification_permission_asked", false); }
+    public void notificationPermissionAsked() { prefs.edit().putBoolean("notification_permission_asked", true).apply(); }
     /** The UnifiedPush endpoint URL last registered with the hub, or "" when not registered. */
     public String pushEndpoint() { return prefs.getString("push_endpoint", ""); }
     public void pushEndpoint(String v) { prefs.edit().putString("push_endpoint", v == null ? "" : v).apply(); }

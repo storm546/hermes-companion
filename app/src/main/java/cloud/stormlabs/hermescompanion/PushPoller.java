@@ -7,6 +7,8 @@ import android.app.job.JobService;
 import android.content.ComponentName;
 import android.content.Context;
 
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -51,9 +53,21 @@ public final class PushPoller extends JobService {
             long newest = since;
             for (HubApi.Event e : events) {
                 if (e.id > newest) newest = e.id;
-                if (!firstRun && e.id > since) Notifier.event(c, e);
+            }
+            if (!firstRun) {
+                List<HubApi.Event> fresh = newEvents(events, since);
+                int hidden = fresh.size() > 3 ? fresh.size() - 2 : 0;
+                for (int i = hidden; i < fresh.size(); i++) Notifier.event(c, fresh.get(i));
+                if (!fresh.isEmpty()) Notifier.eventSummary(c, hidden);
             }
             if (newest > since) store.lastEventId(newest);
         } catch (Exception ignored) { /* try again next interval */ }
+    }
+
+    static List<HubApi.Event> newEvents(List<HubApi.Event> events, long since) {
+        List<HubApi.Event> fresh = new ArrayList<>();
+        for (HubApi.Event e : events) if (e.id > since && !e.body.trim().isEmpty()) fresh.add(e);
+        fresh.sort(Comparator.comparingLong(e -> e.id));
+        return fresh;
     }
 }

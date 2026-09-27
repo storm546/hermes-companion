@@ -11,6 +11,7 @@ import android.graphics.Color;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Shader;
+import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.view.Gravity;
@@ -26,7 +27,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public final class SettingsActivity extends Activity {
-    private static final int LOCATION_REQ = 201, CONTACTS_REQ = 202, CALENDAR_REQ = 203;
+    private static final int LOCATION_REQ = 201, CONTACTS_REQ = 202, CALENDAR_REQ = 203, NOTIFY_REQ = 204;
 
     private SettingsStore store;
     private LinearLayout body;
@@ -368,6 +369,8 @@ public final class SettingsActivity extends Activity {
     }
 
     private String pushStatusLabel() {
+        if (Build.VERSION.SDK_INT >= 33 && !hasPermission(Manifest.permission.POST_NOTIFICATIONS))
+            return "Notifications blocked — tap to allow";
         if (store.apiKey().isEmpty()) return "Off";
         if (store.pushEnabled()) return "UnifiedPush via " + distributorLabel(store.pushDistributor());
         return "Polling every 15 min";
@@ -376,6 +379,15 @@ public final class SettingsActivity extends Activity {
     private static String distributorLabel(String pkg) { return PushReceiver.NTFY_PACKAGE.equals(pkg) ? "ntfy" : pkg; }
 
     private void onPushRowTapped() {
+        if (Build.VERSION.SDK_INT >= 33 && !hasPermission(Manifest.permission.POST_NOTIFICATIONS)) {
+            if (store.notificationPermissionAsked() && !shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS))
+                openNotificationSettings();
+            else {
+                store.notificationPermissionAsked();
+                requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, NOTIFY_REQ);
+            }
+            return;
+        }
         String distributor = PushReceiver.findDistributor(this);
         if (distributor == null) {
             Sheets.confirm(this, "Install ntfy for push", "Install the ntfy app (F-Droid) for instant push; polling fallback is active.",

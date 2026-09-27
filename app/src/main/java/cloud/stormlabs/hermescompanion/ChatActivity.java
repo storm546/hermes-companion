@@ -81,7 +81,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
     private final ExecutorService network = Executors.newCachedThreadPool();
     private final Handler ui = new Handler(Looper.getMainLooper());
     private String sessionId, title, model;
-    private boolean pinned, resumed, lastInputVoice, notifyAsked, liveDirty, hasMore;
+    private boolean pinned, resumed, lastInputVoice, liveDirty, hasMore;
     private int loadedCount;
 
     private TextView titleView, subView, runStrip, replyText, attachLabel, jumpButton;
@@ -148,6 +148,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
 
     @Override protected void onResume() {
         super.onResume();
+        askNotificationPermission();
         resumed = true;
         runs.addObserver(this);
         runs.setVisibleSession(sessionId);
@@ -831,7 +832,6 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         if (!pendingFiles.isEmpty()) shown += (shown.isEmpty() ? "" : "\n") + "📎 " + pendingFiles.size() + " file" + (pendingFiles.size() == 1 ? "" : "s");
         lastDraft = text;
         clearAttachments();
-        askNotificationPermission();
         RunManager.LiveRun run = runs.start(api, sessionId, title, payload, DeviceContext.systemMessage(this, store, voice, null), shown);
         if (run == null) { toast("Hermes is already working here"); return; }
         run.voice = voice;
@@ -866,8 +866,8 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
     }
 
     private void askNotificationPermission() {
-        if (notifyAsked || Build.VERSION.SDK_INT < 33) return;
-        notifyAsked = true;
+        if (Build.VERSION.SDK_INT < 33 || store.notificationPermissionAsked()) return;
+        store.notificationPermissionAsked();
         if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, NOTIFY_REQ);
     }

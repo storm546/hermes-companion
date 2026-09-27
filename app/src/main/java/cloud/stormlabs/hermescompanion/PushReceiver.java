@@ -82,8 +82,10 @@ public final class PushReceiver extends BroadcastReceiver {
                 if (text == null || text.trim().isEmpty()) return;
                 try {
                     HubApi.Event event = new HubApi.Event(new JSONObject(text));
+                    if (event.body.trim().isEmpty()) return;
                     if (event.id > store.lastEventId()) store.lastEventId(event.id);
                     Notifier.event(c, event);
+                    Notifier.eventSummary(c, 0);
                 } catch (Exception ignored) { /* not a recognizable event payload */ }
                 break;
             }

@@ -116,9 +116,11 @@ final class Notifier {
     }
 
     private static int eventId(long id) { return 6000 + (int) (id & 0xfff); }
+    private static final int ID_EVENT_SUMMARY = 5999;
 
     /** A hermes-hub event pushed or polled in: alerts, jobs, briefings, proposals. */
     static void event(Context c, HubApi.Event e) {
+        if (e.body.trim().isEmpty()) return;
         boolean urgent = "5".equals(e.priority) || "high".equalsIgnoreCase(e.priority);
         String title = e.title.isEmpty() ? "Hermes" : e.title;
         Notification.Builder b = builder(c, urgent ? CH_ALERTS : CH_EVENTS)
@@ -126,6 +128,7 @@ final class Notifier {
                 .setContentText(e.body)
                 .setStyle(new Notification.BigTextStyle().bigText(e.body))
                 .setAutoCancel(true)
+                .setGroup(CH_EVENTS)
                 .setCategory(Notification.CATEGORY_MESSAGE)
                 .setContentIntent(eventTarget(c, e, title));
         if (!e.sessionId.isEmpty()) {
@@ -134,6 +137,16 @@ final class Notifier {
                     .addRemoteInput(input).build());
         }
         post(c, eventId(e.id), b.build());
+    }
+
+    static void eventSummary(Context c, int hidden) {
+        String title = hidden > 0 ? hidden + " more updates from Hermes" : "Hermes updates";
+        Intent i = new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        PendingIntent target = PendingIntent.getActivity(c, ID_EVENT_SUMMARY, i,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        post(c, ID_EVENT_SUMMARY, builder(c, CH_EVENTS).setContentTitle(title)
+                .setContentIntent(target).setAutoCancel(true).setOnlyAlertOnce(true)
+                .setGroup(CH_EVENTS).setGroupSummary(true).build());
     }
 
     /** Where tapping the event notification lands: its session, its job, a linked URL, or just the app. */
