@@ -11,6 +11,7 @@ build/
 *.keystore
 .env
 .env.*
+__pycache__/
 
 # Local agent worktrees
 .claude/
