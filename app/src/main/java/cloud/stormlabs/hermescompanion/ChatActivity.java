@@ -442,7 +442,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         LinearLayout row = new LinearLayout(this); row.setPadding(dp(6), 0, 0, dp(4));
         String clean = DeviceActions.parse(m.content).cleanText;
         row.addView(miniAction(R.drawable.ic_copy, "Copy", () -> copy(clean)));
-        row.addView(miniAction(R.drawable.ic_voice, "Read aloud", () -> speak(Markdown.speakable(m.content), false)));
+        row.addView(miniAction(R.drawable.ic_speaker, "Read aloud", () -> speak(Markdown.speakable(m.content), false)));
         row.addView(miniAction(R.drawable.ic_share, "Share", () -> shareText(Markdown.plain(m.content))));
         row.addView(miniAction(R.drawable.ic_reply, "Reply", () -> beginReply(m)));
         return row;
@@ -1114,7 +1114,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
                 Sheets.Item.of(R.drawable.ic_copy, 0xff4d675f, "Copy", "Copy the whole message", () -> copy(mine ? m.content : DeviceActions.parse(m.content).cleanText)),
                 Sheets.Item.of(R.drawable.ic_edit, 0xff916239, "Select text", "Pick out part of it", () -> selectText(plain)),
                 Sheets.Item.of(R.drawable.ic_send, 0xff3f82d0, mine ? "Edit & resend" : "Use as draft", "Load it into the composer", () -> loadIntoComposer(mine ? m.content : plain)),
-                Sheets.Item.of(R.drawable.ic_voice, 0xff7658b6, "Read aloud", "Speak this message", () -> speak(mine ? m.content : Markdown.speakable(m.content), false)),
+                Sheets.Item.of(R.drawable.ic_speaker, 0xff7658b6, "Read aloud", "Speak this message", () -> speak(mine ? m.content : Markdown.speakable(m.content), false)),
                 Sheets.Item.of(R.drawable.ic_share, 0xff318f88, "Share", "Send to another app", () -> shareText(plain)));
     }
 
@@ -1329,20 +1329,17 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
     }
 
     private void showMore() {
-        Sheets.actions(this, "Conversation", title,
-                Sheets.Item.of(R.drawable.ic_assistant, 0xff3f82d0, "Change model", "Pick the model for this conversation", this::showModelPicker),
-                Sheets.Item.of(R.drawable.ic_edit, 0xff3f82d0, "Rename", "Change the conversation title", () -> prompt("Rename conversation", title, this::rename)),
-                Sheets.Item.of(R.drawable.ic_session, 0xff7658b6, pinned ? "Unpin" : "Pin", "Keep it at the top of the list", this::togglePin),
-                Sheets.Item.of(R.drawable.ic_fork, 0xff7658b6, "Fork", "Branch from this context", () -> prompt("Fork conversation", title + " fork", this::forkSession)),
-                Sheets.Item.of(R.drawable.ic_skills, 0xff916239, "Skills", "Browse and use installed skills", () -> startActivity(new Intent(this, CatalogActivity.class).putExtra(CatalogActivity.EXTRA_SKILLS, true))),
-                Sheets.Item.of(R.drawable.ic_tools, 0xff4d675f, "Toolsets", "What Hermes can use", () -> startActivity(new Intent(this, CatalogActivity.class).putExtra(CatalogActivity.EXTRA_SKILLS, false))),
-                Sheets.Item.of(R.drawable.ic_clock, 0xff916239, "Scheduled jobs", "Recurring and one-off tasks", () -> startActivity(new Intent(this, JobsActivity.class))),
-                Sheets.Item.of(R.drawable.ic_pulse, 0xff318f88, "Server status", "Health, platforms and usage", () -> startActivity(new Intent(this, StatusActivity.class))),
-                Sheets.Item.of(R.drawable.ic_info, 0xff4d675f, "Conversation info", "Id, model, endpoint", this::showSessionInfo),
-                Sheets.Item.of(R.drawable.ic_share, 0xff3f82d0, "Export chat", "Share the transcript as text", this::shareTranscript),
-                Sheets.Item.of(R.drawable.ic_archive, 0xff4d675f, "Archive", "Hide it, keep the transcript", this::archiveCurrent),
-                Sheets.Item.of(R.drawable.ic_settings, 0xff7658b6, "Settings", "Connection, voice and assistant", () -> startActivity(new Intent(this, SettingsActivity.class))),
-                Sheets.Item.danger(R.drawable.ic_delete, "Delete conversation", "Remove session and transcript", this::deleteSession));
+        Sheets.Item[] tiles = {
+                Sheets.Item.of(R.drawable.ic_assistant, 0xff3f82d0, "Model", null, this::showModelPicker),
+                Sheets.Item.of(R.drawable.ic_edit, 0xff4d7fc4, "Rename", null, () -> prompt("Rename conversation", title, this::rename)),
+                Sheets.Item.of(R.drawable.ic_session, 0xff7658b6, pinned ? "Unpin" : "Pin", null, this::togglePin),
+                Sheets.Item.of(R.drawable.ic_fork, 0xff916239, "Fork", null, () -> prompt("Fork conversation", title + " fork", this::forkSession)),
+                Sheets.Item.of(R.drawable.ic_share, 0xff318f88, "Export", null, this::shareTranscript),
+                Sheets.Item.of(R.drawable.ic_archive, 0xff4d675f, "Archive", null, this::archiveCurrent),
+                Sheets.Item.of(R.drawable.ic_info, 0xff5d6673, "Info", null, this::showSessionInfo),
+                Sheets.Item.of(R.drawable.ic_settings, 0xff5d56a0, "Settings", null, () -> startActivity(new Intent(this, SettingsActivity.class)))};
+        Sheets.grid(this, title, tiles,
+                Sheets.Item.danger(R.drawable.ic_delete, "Delete conversation", "Remove the session and its transcript", this::deleteSession));
     }
 
     private void showSessionInfo() {
