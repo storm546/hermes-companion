@@ -1,6 +1,7 @@
 package cloud.stormlabs.hermescompanion;
 
 import android.app.Activity;
+import android.app.Dialog;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -22,20 +23,23 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.text.DateFormat;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /** Hermes' scheduled cron jobs: list, run, pause/resume, edit and create. */
 public final class JobsActivity extends Activity {
     public static final String EXTRA_SKILLS = "skills", EXTRA_PROMPT = "prompt";
-    /** Deep-linked from a hub job event; not yet used to focus a specific job. */
+    /** Deep-linked from a hub job event. */
     public static final String EXTRA_JOB_ID = "job_id";
 
     private final ExecutorService network = Executors.newSingleThreadExecutor();
     private SettingsStore store;
     private HermesApi api;
+    private HubApi hub;
 
     private FrameLayout content;
     private List<HermesApi.Job> jobs = new ArrayList<>();
@@ -56,6 +60,7 @@ public final class JobsActivity extends Activity {
         Ui.legacyWindowInsets(this);
         store = new SettingsStore(this);
         api = new HermesApi(store.endpoint(), store.apiKey(), store.sessionId());
+        hub = new HubApi(store.hubUrl(), store.apiKey());
         getWindow().setStatusBarColor(Ui.BAR);
         getWindow().setNavigationBarColor(Ui.BG);
         buildFrame();
@@ -206,6 +211,7 @@ public final class JobsActivity extends Activity {
 
     private void showJobActions(HermesApi.Job job) {
         List<Sheets.Item> items = new ArrayList<>();
+        items.add(Sheets.Item.of(R.drawable.ic_clock, Ui.BLUE, "Run history", "Recent job outputs", () -> showRunHistory(job.id, job.title())));
         items.add(Sheets.Item.of(R.drawable.ic_bolt, Ui.BLUE, "Run now", "Trigger this job immediately", () -> runAction(() -> api.runJob(job.id), "run " + job.title())));
         if (job.paused()) items.add(Sheets.Item.of(R.drawable.ic_next, Ui.GREEN, "Resume", "Let it fire on schedule again", () -> runAction(() -> api.resumeJob(job.id), "resume " + job.title())));
         else items.add(Sheets.Item.of(R.drawable.ic_stop, Ui.AMBER, "Pause", "Stop it from firing on schedule", () -> runAction(() -> api.pauseJob(job.id), "pause " + job.title())));
@@ -214,6 +220,48 @@ public final class JobsActivity extends Activity {
                 Sheets.confirm(this, "Delete " + job.title() + "?", "This removes the job and its schedule permanently.", "Delete", true,
                         () -> runAction(() -> api.deleteJob(job.id), "delete " + job.title()))));
         Sheets.actions(this, job.title(), job.schedule, items.toArray(new Sheets.Item[0]));
+    }
+
+    private void showRunHistory(String id, String title) {
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout rows = new LinearLayout(this);
+        rows.setOrientation(LinearLayout.VERTICAL);
+        rows.setPadding(dp(16), dp(8), dp(16), dp(16));
+        rows.addView(Ui.text(this, "Loading run history…", 14, Ui.SUB, false));
+        scroll.addView(rows);
+        Dialog sheet = Sheets.tall(this, title, "Run history", scroll);
+        network.submit(() -> {
+            try {
+                List<HubApi.JobOutput> outputs = hub.jobOutputs(id, 100);
+                outputs.sort((a, b) -> Double.compare(b.ts, a.ts));
+                runOnUiThread(() -> {
+                    if (!sheet.isShowing()) return;
+                    rows.removeAllViews();
+                    if (outputs.isEmpty()) rows.addView(Ui.text(this, "No runs recorded yet", 14, Ui.SUB, false));
+                    for (HubApi.JobOutput output : outputs) {
+                        LinearLayout card = new LinearLayout(this);
+                        card.setOrientation(LinearLayout.VERTICAL);
+                        card.setPadding(dp(14), dp(12), dp(14), dp(14));
+                        card.setBackground(Ui.round(this, Ui.SURFACE, 12));
+                        String when = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
+                                .format(new Date((long) (output.ts * 1000)));
+                        TextView heading = Ui.text(this, when + (output.name.isEmpty() ? "" : "  ·  " + output.name), 12, Ui.SUB, true);
+                        heading.setPadding(0, 0, 0, dp(8));
+                        card.addView(heading);
+                        card.addView(MarkdownView.render(this, output.text, Ui.TEXT, 14, null, null));
+                        LinearLayout.LayoutParams p = match(-2);
+                        p.bottomMargin = dp(10);
+                        rows.addView(card, p);
+                    }
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    if (!sheet.isShowing()) return;
+                    rows.removeAllViews();
+                    rows.addView(Ui.text(this, "Couldn't load run history\n" + HermesApi.friendly(e), 14, Ui.RED, false));
+                });
+            }
+        });
     }
 
     private interface JobResultCall { HermesApi.Result run(); }
@@ -231,7 +279,16 @@ public final class JobsActivity extends Activity {
         network.submit(() -> {
             try {
                 List<HermesApi.Job> loaded = api.jobs();
-                runOnUiThread(() -> { jobs = loaded; loading = false; if (!editing) renderList(); });
+                runOnUiThread(() -> {
+                    jobs = loaded; loading = false;
+                    if (!editing) renderList();
+                    String target = getIntent().getStringExtra(EXTRA_JOB_ID);
+                    if (target != null && !target.isEmpty() && !editing) {
+                        getIntent().removeExtra(EXTRA_JOB_ID);
+                        for (HermesApi.Job job : jobs) if (target.equals(job.id)) { showRunHistory(job.id, job.title()); return; }
+                        showRunHistory(target, target);
+                    }
+                });
             } catch (Exception e) {
                 String friendly = HermesApi.friendly(e);
                 boolean unavailable = friendly != null && (friendly.contains("HTTP 501") || friendly.toLowerCase(Locale.ROOT).contains("cron module"));

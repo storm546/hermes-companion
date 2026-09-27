@@ -1,6 +1,7 @@
 package cloud.stormlabs.hermescompanion;
 
 import android.app.Activity;
+import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.os.Bundle;
 import android.view.Gravity;
@@ -96,6 +97,14 @@ public final class StatusActivity extends Activity {
 
     private void render() {
         body.removeAllViews();
+        LinearLayout homelab = new LinearLayout(this);
+        homelab.setGravity(Gravity.CENTER_VERTICAL);
+        homelab.setPadding(dp(16), 0, dp(16), 0);
+        homelab.setBackground(Ui.ripple(this, Ui.SURFACE, 16));
+        homelab.addView(Ui.text(this, "Homelab", 16, Ui.TEXT, true), new LinearLayout.LayoutParams(0, -2, 1));
+        homelab.addView(Ui.text(this, "HOST & SERVICES  ›", 11, Ui.BLUE, true));
+        homelab.setOnClickListener(v -> startActivity(new Intent(this, OpsActivity.class)));
+        body.addView(homelab, match(56));
         overviewCard();
         if (health != null) {
             JSONObject metrics = health.optJSONObject("metrics_today");
