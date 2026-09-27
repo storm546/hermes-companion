@@ -398,10 +398,9 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
                 groupedWithPrevious = m.role.equals(lastRole);
                 addBubble(m, messages);
                 lastRole = m.role;
-                if (m == lastReply) {
-                    if (actionReport != null && sessionId.equals(actionReportSession)) messages.addView(actionChip(actionReport), toolParams());
-                    messages.addView(replyActions(m), match(-2));
-                }
+                String report = "assistant".equals(m.role) ? actionReports.get(replyKey(sessionId, m.content)) : null;
+                if (report != null) messages.addView(actionChip(report), toolParams());
+                if (m == lastReply) messages.addView(replyActions(m), match(-2));
             } else if (!m.toolCalls.isEmpty()) lastRole = "tool";
             for (HermesApi.ToolCall t : m.toolCalls) messages.addView(toolCard(t), toolParams());
         }
@@ -437,8 +436,12 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
 
     private MarkdownView.Fetcher fetcher() { return url -> api.fetchBytes(url, 8 * 1024 * 1024); }
 
-    /** What the last device actions did, shown under the reply that asked for them. */
-    private String actionReport, actionReportSession;
+    /** What device actions did, keyed by the reply that asked for them (session + reply text). */
+    private static final java.util.Map<String, String> actionReports = new java.util.HashMap<>();
+
+    private static String replyKey(String session, String reply) {
+        return session + "\u0000" + DeviceActions.parse(reply == null ? "" : reply).cleanText.trim();
+    }
 
     /** Set while rendering history: a bubble right after one from the same sender sits tighter. */
     private boolean groupedWithPrevious;
@@ -732,8 +735,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
             if (!run.pendingActions.isEmpty()) {
                 List<DeviceActionRunner.Outcome> results = DeviceActionRunner.runAll(this, run.pendingActions);
                 // Kept past the transcript reload so the user sees what actually happened on the phone.
-                actionReport = DeviceActionRunner.summary(results);
-                actionReportSession = sessionId;
+                actionReports.put(replyKey(sessionId, run.finalText()), DeviceActionRunner.summary(results));
             }
         }
         if (run.voice && !run.spoken && store.speakReplies()) { run.spoken = true; speak(Markdown.speakable(run.finalText()), store.conversationMode()); }
