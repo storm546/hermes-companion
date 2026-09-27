@@ -761,6 +761,7 @@ public final class HermesApi {
         if (code < 200 || code >= 300) throw new IllegalStateException(errorText(code, response));
         String trim = response.trim();
         if (trim.isEmpty()) return new JSONObject();
+        if (trim.startsWith("<")) throw new IllegalStateException("The server answered with a web page, not the Hermes API. Check the URL and port point at the Hermes API server.");
         return trim.startsWith("[") ? new JSONArray(trim) : new JSONObject(trim);
     }
 
@@ -805,6 +806,9 @@ public final class HermesApi {
         } catch (Exception ignored) {}
         String b = body == null ? "" : body.trim();
         if (code == 401) return "HTTP 401: the API key was rejected";
+        if (code == 403) return "HTTP 403: the server refused this key" + (b.isEmpty() || b.startsWith("<") ? "" : " — " + b.substring(0, Math.min(b.length(), 200)));
+        if (code == 404) return "HTTP 404: this URL has no Hermes API here. Check the host, port and any path prefix.";
+        if (code == 502 || code == 503 || code == 504) return "HTTP " + code + ": a proxy in front of Hermes couldn't reach it — is the Hermes gateway running?";
         return "HTTP " + code + (b.isEmpty() ? "" : ": " + b.substring(0, Math.min(b.length(), 300)));
     }
     static String friendly(Exception e) {
@@ -812,6 +816,9 @@ public final class HermesApi {
         if (e instanceof java.net.UnknownHostException) return "Can't resolve the server host — check the URL or your network";
         if (e instanceof java.net.ConnectException) return "Can't connect to the server — is Hermes running and reachable?";
         if (e instanceof java.net.SocketTimeoutException) return "The server took too long to respond";
+        if (e instanceof javax.net.ssl.SSLException) return "Secure connection failed (" + (m == null ? "TLS error" : m) + "). If the server uses plain HTTP, use an http:// URL";
+        if (e instanceof java.net.NoRouteToHostException) return "No route to the server — are you on the right network or Tailscale?";
+        if (e instanceof org.json.JSONException) return "The server's reply wasn't Hermes API JSON — check the URL points at the Hermes API server";
         if (e instanceof IllegalStateException && m != null) return m;
         return e.getClass().getSimpleName() + (m == null || m.isEmpty() ? "" : ": " + m);
     }

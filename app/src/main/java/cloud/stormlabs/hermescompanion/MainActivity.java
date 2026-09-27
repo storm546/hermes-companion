@@ -39,14 +39,14 @@ public final class MainActivity extends Activity {
         }
         openChat();
     }
-    private void openChat(){if(store.apiKey().isEmpty()){startActivity(new Intent(this,ConnectionActivity.class));finish();return;}String direct=getIntent().getStringExtra(EXTRA_SESSION);if(direct!=null&&!direct.isEmpty()){store.sessionId(direct);Intent i=new Intent(this,ChatActivity.class).putExtra(ChatActivity.EXTRA_SESSION_ID,direct).putExtra(ChatActivity.EXTRA_TITLE,getIntent().getStringExtra(ChatActivity.EXTRA_TITLE)).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);forwardChatExtras(i);startActivity(i);finish();return;}HermesApi api=new HermesApi(store.endpoint(),store.apiKey(),store.sessionId());network.submit(()->{try{List<HermesApi.SessionInfo> list=api.listSessions();HermesApi.SessionInfo chosen=null;String wanted=store.sessionId();for(HermesApi.SessionInfo s:list)if(s.id.equals(wanted)){chosen=s;break;}if(chosen==null)for(HermesApi.SessionInfo s:list)if("api_server".equals(s.source)){chosen=s;break;}if(chosen==null&&!list.isEmpty())chosen=list.get(0);if(chosen==null)chosen=api.createSession("Mobile");HermesApi.SessionInfo target=chosen;runOnUiThread(()->open(target));}catch(Exception e){runOnUiThread(()->{status.setText("Can't reach Hermes · tap to retry");status.setTextColor(Ui.RED);status.setOnClickListener(v->{status.setText("Opening conversation…");openChat();});});}});}
+    private void openChat(){if(store.apiKey().isEmpty()){startActivity(new Intent(this,ConnectionActivity.class));finish();return;}String direct=getIntent().getStringExtra(EXTRA_SESSION);if(direct!=null&&!direct.isEmpty()){store.sessionId(direct);Intent i=new Intent(this,ChatActivity.class).putExtra(ChatActivity.EXTRA_SESSION_ID,direct).putExtra(ChatActivity.EXTRA_TITLE,getIntent().getStringExtra(ChatActivity.EXTRA_TITLE)).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);forwardChatExtras(i);startActivity(i);finish();return;}HermesApi api=new HermesApi(store.endpoint(),store.apiKey(),store.sessionId());network.submit(()->{try{List<HermesApi.SessionInfo> list=api.listSessions();HermesApi.SessionInfo chosen=null;String wanted=store.sessionId();for(HermesApi.SessionInfo s:list)if(s.id.equals(wanted)){chosen=s;break;}if(chosen==null)for(HermesApi.SessionInfo s:list)if("api_server".equals(s.source)){chosen=s;break;}if(chosen==null&&!list.isEmpty())chosen=list.get(0);if(chosen==null)chosen=api.createSession("Mobile");HermesApi.SessionInfo target=chosen;runOnUiThread(()->open(target));}catch(Exception e){runOnUiThread(()->showFailure(e,this::openChat));}});}
     /** "New conversation" shortcut: always creates a fresh session rather than reopening the last one. */
     private void newChat(){
         if(store.apiKey().isEmpty()){startActivity(new Intent(this,ConnectionActivity.class));finish();return;}
         HermesApi api=new HermesApi(store.endpoint(),store.apiKey(),store.sessionId());
         network.submit(()->{
             try{HermesApi.SessionInfo s=api.createSession("New conversation");runOnUiThread(()->open(s));}
-            catch(Exception e){runOnUiThread(()->{status.setText("Can't reach Hermes · tap to retry");status.setTextColor(Ui.RED);status.setOnClickListener(v->{status.setText("Opening conversation…");newChat();});});}
+            catch(Exception e){runOnUiThread(()->showFailure(e,this::newChat));}
         });
     }
     private void open(HermesApi.SessionInfo s){store.sessionId(s.id);Intent i=new Intent(this,ChatActivity.class).putExtra(ChatActivity.EXTRA_SESSION_ID,s.id).putExtra(ChatActivity.EXTRA_TITLE,s.displayTitle()).putExtra(ChatActivity.EXTRA_MODEL,s.model).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);forwardChatExtras(i);startActivity(i);finish();}
@@ -72,6 +72,21 @@ public final class MainActivity extends Activity {
         }
     }
     /** A new intent while we are already on screen (widget, tile, ASSIST) must still route. */
+
+    /** Say why the server could not be reached, and offer retry or the connection settings. */
+    private void showFailure(Exception e,Runnable retry){
+        String why=HermesApi.friendly(e);
+        status.setText("Can't reach Hermes at "+store.endpoint()+"\n"+why+"\n\nTap to retry");
+        status.setGravity(Gravity.CENTER);status.setTextColor(Ui.RED);
+        status.setOnClickListener(v->{status.setText("Opening conversation…");status.setTextColor(Ui.SUB);retry.run();});
+        if(settingsLink==null){
+            settingsLink=Ui.text(this,"CONNECTION SETTINGS",13,Ui.BLUE,true);
+            settingsLink.setPadding(Ui.dp(this,16),Ui.dp(this,12),Ui.dp(this,16),Ui.dp(this,12));
+            settingsLink.setOnClickListener(v->startActivity(new Intent(this,ConnectionActivity.class)));
+            ((android.view.ViewGroup)status.getParent()).addView(settingsLink);
+        }
+    }
+    private TextView settingsLink;
     @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);try{route();}catch(Throwable t){CrashReporter.show(this,t);}}
     @Override protected void onDestroy(){super.onDestroy();network.shutdownNow();}
 }
