@@ -154,7 +154,8 @@ public final class JobsActivity extends Activity {
         card.addView(schedule, match(-2));
 
         StringBuilder runInfo = new StringBuilder();
-        if (!job.nextRunAt.isEmpty()) runInfo.append("Next ").append(TimeFmt.relative(job.nextRunAt));
+        // A paused job keeps its stale next_run_at; "next 4mo ago" would only confuse.
+        if (!job.nextRunAt.isEmpty() && !job.paused()) runInfo.append("Next ").append(TimeFmt.relative(job.nextRunAt));
         if (!job.lastRunAt.isEmpty()) {
             if (runInfo.length() > 0) runInfo.append("  ·  ");
             runInfo.append("Last ").append(TimeFmt.relative(job.lastRunAt));

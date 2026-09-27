@@ -302,7 +302,11 @@ public final class CatalogActivity extends Activity {
         TextView t = Ui.text(this, "Couldn't load this catalog", 16, Ui.TEXT, true);
         t.setGravity(Gravity.CENTER);
         box.addView(t, match(-2));
-        TextView s = Ui.text(this, error == null ? "" : error, 13, Ui.SUB, false);
+        String why = error == null ? "" : error;
+        if (why.contains("500") && why.toLowerCase(java.util.Locale.ROOT).contains("skills"))
+            why += "\n\nThe Hermes server failed while listing skills. This usually means its install is half-updated "
+                    + "(api_server.py and tools/skills_tool.py from different versions) — updating Hermes fixes it.";
+        TextView s = Ui.text(this, why, 13, Ui.SUB, false);
         s.setGravity(Gravity.CENTER);
         s.setLineSpacing(0, 1.2f);
         s.setPadding(0, dp(8), 0, 0);

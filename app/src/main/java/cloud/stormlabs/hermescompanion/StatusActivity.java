@@ -287,9 +287,19 @@ public final class StatusActivity extends Activity {
         TextView k = Ui.text(this, key, 13, Ui.SUB, false);
         LinearLayout.LayoutParams kp = new LinearLayout.LayoutParams(0, -2, 1);
         row.addView(k, kp);
-        TextView v = Ui.text(this, value == null || value.isEmpty() ? "—" : value, 13, Ui.TEXT, false);
-        v.setMaxLines(2);
-        row.addView(v);
+        String shown = value == null || value.isEmpty() ? "—" : value;
+        TextView v = Ui.text(this, shown, 13, Ui.TEXT, false);
+        v.setMaxLines(3);
+        v.setGravity(Gravity.END);
+        // Long values (timestamps, paths) take the row's width below the label instead of crushing it.
+        if (shown.length() > 26) {
+            row.setOrientation(LinearLayout.VERTICAL); row.setGravity(Gravity.START);
+            kp.width = -1; kp.weight = 0; k.setLayoutParams(kp);
+            v.setGravity(Gravity.START); v.setPadding(0, dp(2), 0, 0);
+            row.addView(v, new LinearLayout.LayoutParams(-1, -2));
+        } else {
+            row.addView(v, new LinearLayout.LayoutParams(-2, -2));
+        }
         card.addView(row, match(-2));
     }
 
