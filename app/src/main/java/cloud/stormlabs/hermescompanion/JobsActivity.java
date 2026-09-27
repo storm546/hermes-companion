@@ -38,7 +38,7 @@ public final class JobsActivity extends Activity {
 
     private final ExecutorService network = Executors.newSingleThreadExecutor();
     private SettingsStore store;
-    private HermesApi api;
+    private AgentBackend api;
     private HubApi hub;
 
     private FrameLayout content;
@@ -59,7 +59,7 @@ public final class JobsActivity extends Activity {
         super.onCreate(b);
         Ui.legacyWindowInsets(this);
         store = new SettingsStore(this);
-        api = new HermesApi(store.endpoint(), store.apiKey(), store.sessionId());
+        api = Backends.create(store);
         hub = new HubApi(store.hubUrl(), store.apiKey());
         getWindow().setStatusBarColor(Ui.BAR);
         getWindow().setNavigationBarColor(Ui.BG);

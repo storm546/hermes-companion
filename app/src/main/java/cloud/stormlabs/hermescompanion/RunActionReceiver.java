@@ -36,7 +36,7 @@ public final class RunActionReceiver extends BroadcastReceiver {
                 CharSequence text = results == null ? null : results.getCharSequence(Notifier.KEY_REPLY);
                 if (text == null || text.toString().trim().isEmpty()) return;
                 SettingsStore store = new SettingsStore(c);
-                HermesApi api = new HermesApi(store.endpoint(), store.apiKey(), store.sessionId());
+                AgentBackend api = Backends.create(store);
                 String title = intent.getStringExtra(EXTRA_CHOICE);
                 Notifier.cancelResult(c, session);
                 RunManager.LiveRun started = rm.start(api, session, title, text.toString().trim(), DeviceContext.systemMessage(c, store), text.toString().trim());

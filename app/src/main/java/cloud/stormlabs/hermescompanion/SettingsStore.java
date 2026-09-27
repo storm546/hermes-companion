@@ -22,6 +22,8 @@ public final class SettingsStore {
     private final SharedPreferences prefs;
 
     public SettingsStore(Context context) { prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE); }
+    public String serverType() { return prefs.getString("server_type", "Hermes"); }
+    public void serverType(String value) { prefs.edit().putString("server_type", value).apply(); }
     public String endpoint() { return UrlUtils.normalize(prefs.getString("endpoint", "")); }
     public void endpoint(String value) { prefs.edit().putString("endpoint", UrlUtils.normalize(value)).apply(); }
     public String sessionId() {

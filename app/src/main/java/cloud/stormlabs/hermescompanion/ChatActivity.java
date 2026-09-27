@@ -81,7 +81,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
             {"home", "Check Home Assistant"}, {"next", "Highest-value next actions"}, {"settings", "Companion settings"},
             {"assistant", "Set Hermes as the phone's assistant"}};
 
-    private SettingsStore store; private HermesApi api; private RunManager runs;
+    private SettingsStore store; private AgentBackend api; private RunManager runs;
     private final ExecutorService network = Executors.newCachedThreadPool();
     private final Handler ui = new Handler(Looper.getMainLooper());
     private String sessionId, title, model;
@@ -180,7 +180,22 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         if (speaker != null) speaker.shutdown();
     }
 
-    private HermesApi client() { return new HermesApi(store.endpoint(), store.apiKey(), store.sessionId()); }
+    private AgentBackend client() { return Backends.create(store); }
+    private Capabilities features() { return api.capabilitiesForUi(); }
+    private Sheets.Item[] visibleItems(Sheets.Item... items) {
+        List<Sheets.Item> visible = new ArrayList<>();
+        Capabilities c = features();
+        for (Sheets.Item item : items) {
+            String title = item.title;
+            if ((title.equals("Skills") || title.equals("Use a skill")) && !c.skills) continue;
+            if ((title.equals("Schedule") || title.equals("Schedule this")) && !c.jobs) continue;
+            if ((title.equals("Audit server")) && !c.hub) continue;
+            if (title.equals("Recall") && !c.sessionSearch) continue;
+            if ((title.equals("Camera") || title.equals("Photos") || title.equals("Receipt") || title.equals("Take photo") || title.equals("Choose photos")) && !c.images) continue;
+            visible.add(item);
+        }
+        return visible.toArray(new Sheets.Item[0]);
+    }
     private void saveDraft() { if (composer != null && sessionId != null) store.draft(sessionId, composer.getText().toString()); }
 
     // ── layout ──────────────────────────────────────────────────────────────────────────────────
@@ -308,10 +323,10 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
 
     private void updateComposerState(String text) {
         boolean has = !text.trim().isEmpty() || hasAttachments();
-        if (has) { sendMic.setImageResource(R.drawable.ic_send); sendMic.setContentDescription(busy() ? "Steer the run" : "Send"); }
+        if (has) { sendMic.setImageResource(R.drawable.ic_send); sendMic.setContentDescription(busy() ? (features().steer ? "Steer the run" : "Wait for the current run") : "Send"); }
         else if (busy()) { sendMic.setImageResource(R.drawable.ic_stop); sendMic.setContentDescription("Stop"); }
         else { sendMic.setImageResource(R.drawable.ic_mic); sendMic.setContentDescription("Talk to Hermes"); }
-        composer.setHint(busy() ? "Steer Hermes while it works…" : "Message Hermes");
+        composer.setHint(busy() ? (features().steer ? "Steer Hermes while it works…" : "Wait for the current run…") : "Message Hermes");
         renderCommandSuggestions(text);
     }
 
@@ -322,7 +337,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         String needle = q.substring(1).toLowerCase(Locale.ROOT);
         int count = 0;
         for (String[] c : COMMANDS) {
-            if (!c[0].startsWith(needle)) continue;
+            if (!c[0].startsWith(needle) || !features().allowsCommand(c[0])) continue;
             LinearLayout row = new LinearLayout(this); row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(dp(16), dp(6), dp(12), dp(6)); row.setBackground(Ui.ripple(this, Color.TRANSPARENT, 0));
             TextView cmd = Ui.text(this, "/" + c[0], 14, Ui.BLUE, true); cmd.setTypeface(Typeface.MONOSPACE);
@@ -414,7 +429,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
             if ("tool".equals(m.role) && m.pairedToolResult) continue;
             if ("tool".equals(m.role)) { for (HermesApi.ToolCall t : m.toolCalls) messages.addView(toolCard(t), toolParams()); continue; }
             if ("system".equals(m.role)) continue;
-            if (!m.reasoning.isEmpty() && store.showReasoning() && !"user".equals(m.role)) messages.addView(reasoningBlock(m.reasoning, false), toolParams());
+            if (!m.reasoning.isEmpty() && store.showReasoning() && features().reasoning && !"user".equals(m.role)) messages.addView(reasoningBlock(m.reasoning, false), toolParams());
             if ("user".equals(m.role) && m.content.startsWith(DeviceActionRunner.RESULTS_PREFIX)) {
                 messages.addView(resultsCard(m.content), toolParams());
                 lastRole = "tool";
@@ -704,13 +719,13 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
             reasoning = run.reasoning.toString(); text = run.text.toString();
             tools = new ArrayList<>(run.tools); commentary = new ArrayList<>(run.commentary);
         }
-        if (!reasoning.trim().isEmpty() && store.showReasoning()) liveBox.addView(reasoningBlock(reasoning, text.isEmpty()), toolParams());
+        if (!reasoning.trim().isEmpty() && store.showReasoning() && features().reasoning) liveBox.addView(reasoningBlock(reasoning, text.isEmpty()), toolParams());
         for (String c : commentary) {
             TextView t = Ui.text(this, c.trim(), 13, Ui.SUB, false); t.setPadding(dp(14), dp(4), dp(14), dp(4));
             liveBox.addView(t, match(-2));
         }
         for (HermesApi.ToolCall t : tools) liveBox.addView(toolCard(t), toolParams());
-        if (run.approval != null) liveBox.addView(approvalCard(run), toolParams());
+        if (features().approvals && run.approval != null) liveBox.addView(approvalCard(run), toolParams());
         String shown = DeviceActions.stripForDisplay(text);
         LinearLayout wrap = new LinearLayout(this);
         LinearLayout bubble = new LinearLayout(this); bubble.setOrientation(LinearLayout.VERTICAL);
@@ -861,6 +876,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         if (!automatic) agentRound = 0;
         RunManager.LiveRun live = runs.active(sessionId);
         if (live != null) {
+            if (!features().steer) { toast("Wait for the current run to finish"); return; }
             runs.steer(live, text, r -> toast(r.ok ? "Hermes will take that into account" : r.text));
             return;
         }
@@ -920,6 +936,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
     }
 
     private void executeCommand(CompanionCommand c) {
+        if (!features().allowsCommand(c.name)) return;
         switch (c.name) {
             case "new": case "clear": createSession(c.args.isEmpty() ? "New conversation" : c.args); break;
             case "sessions": showSessionsDrawer(); break;
@@ -968,11 +985,11 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         HorizontalScrollView shortcutsScroll = new HorizontalScrollView(this); shortcutsScroll.setHorizontalScrollBarEnabled(false);
         LinearLayout shortcuts = new LinearLayout(this); shortcuts.setPadding(dp(10), dp(8), dp(10), dp(4));
         shortcuts.addView(drawerTile(R.drawable.ic_new, Ui.BLUE, "New", () -> createSession("New conversation")), new LinearLayout.LayoutParams(dp(68), dp(66)));
-        shortcuts.addView(drawerTile(R.drawable.ic_bolt, Ui.AMBER, "Needs you", () -> { drawerFilter = "needs"; renderDrawerChips(); renderDrawerList(drawerSearch.getText().toString()); }), new LinearLayout.LayoutParams(dp(68), dp(66)));
-        shortcuts.addView(drawerTile(R.drawable.ic_clock, 0xff916239, "Agents", () -> startActivity(new Intent(this, JobsActivity.class))), new LinearLayout.LayoutParams(dp(68), dp(66)));
-        shortcuts.addView(drawerTile(R.drawable.ic_skills, 0xff7658b6, "Skills", () -> startActivity(new Intent(this, CatalogActivity.class).putExtra(CatalogActivity.EXTRA_SKILLS, true))), new LinearLayout.LayoutParams(dp(68), dp(66)));
+        if (features().approvals) shortcuts.addView(drawerTile(R.drawable.ic_bolt, Ui.AMBER, "Needs you", () -> { drawerFilter = "needs"; renderDrawerChips(); renderDrawerList(drawerSearch.getText().toString()); }), new LinearLayout.LayoutParams(dp(68), dp(66)));
+        if (features().jobs) shortcuts.addView(drawerTile(R.drawable.ic_clock, 0xff916239, "Agents", () -> startActivity(new Intent(this, JobsActivity.class))), new LinearLayout.LayoutParams(dp(68), dp(66)));
+        if (features().skills) shortcuts.addView(drawerTile(R.drawable.ic_skills, 0xff7658b6, "Skills", () -> startActivity(new Intent(this, CatalogActivity.class).putExtra(CatalogActivity.EXTRA_SKILLS, true))), new LinearLayout.LayoutParams(dp(68), dp(66)));
         shortcuts.addView(drawerTile(R.drawable.ic_pulse, 0xff318f88, "Status", () -> startActivity(new Intent(this, StatusActivity.class))), new LinearLayout.LayoutParams(dp(68), dp(66)));
-        shortcuts.addView(drawerTile(R.drawable.ic_server, 0xff4d675f, "Homelab", () -> startActivity(new Intent(this, OpsActivity.class))), new LinearLayout.LayoutParams(dp(68), dp(66)));
+        if (features().hub) shortcuts.addView(drawerTile(R.drawable.ic_server, 0xff4d675f, "Homelab", () -> startActivity(new Intent(this, OpsActivity.class))), new LinearLayout.LayoutParams(dp(68), dp(66)));
         shortcuts.addView(drawerTile(R.drawable.ic_home, 0xff318f88, "Home", () -> startActivity(new Intent(this, HomeActivity.class))), new LinearLayout.LayoutParams(dp(68), dp(66)));
         if (store.essentialsReady()) shortcuts.addView(drawerTile(R.drawable.ic_compose, 0xff4d675f, "Capture", this::openCaptureLane), new LinearLayout.LayoutParams(dp(68), dp(66)));
         shortcuts.addView(drawerTile(R.drawable.ic_settings, 0xff5d56a0, "Settings", () -> startActivity(new Intent(this, SettingsActivity.class))), new LinearLayout.LayoutParams(dp(68), dp(66)));
@@ -1326,7 +1343,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
 
     /** The composer's single "+" menu: attach and act in one tap, quick prompts below. */
     private void showPlusSheet() {
-        Sheets.Item[] tiles = {
+        Sheets.Item[] tiles = visibleItems(
                 Sheets.Item.of(R.drawable.ic_camera, Ui.BLUE, "Camera", null, this::takePhoto),
                 Sheets.Item.of(R.drawable.ic_image, 0xff318f88, "Photos", null, this::pickPhoto),
                 Sheets.Item.of(R.drawable.ic_file, 0xff916239, "File", null, this::pickFile),
@@ -1339,19 +1356,19 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
                 Sheets.Item.of(R.drawable.ic_home, 0xff318f88, "Shopping", null, () -> Sheets.input(this, "Add to shopping list", "What should Hermes add?", "", "Milk, bread…", items -> sendText("Add to my Home Assistant shopping list: " + items + ". Reply with the updated list.", false))),
                 Sheets.Item.of(R.drawable.ic_skills, 0xffb0793f, "Skills", null, () -> startActivity(new Intent(this, CatalogActivity.class).putExtra(CatalogActivity.EXTRA_SKILLS, true))),
                 Sheets.Item.of(R.drawable.ic_clock, 0xff916239, "Schedule", null, () -> startActivity(new Intent(this, JobsActivity.class).putExtra(JobsActivity.EXTRA_PROMPT, composer.getText().toString()))),
-                Sheets.Item.of(R.drawable.ic_new, 0xff4d675f, "New chat", null, () -> createSession("New conversation"))};
-        Sheets.grid(this, "Add to message", tiles,
+                Sheets.Item.of(R.drawable.ic_new, 0xff4d675f, "New chat", null, () -> createSession("New conversation")));
+        Sheets.grid(this, "Add to message", tiles, visibleItems(
                 Sheets.Item.of(R.drawable.ic_next, 0xff3f82d0, "Next actions", "Prioritise the current context", () -> sendText("Give me the three highest-value next actions from our current context and offer to execute the first.", false)),
                 Sheets.Item.of(R.drawable.ic_server, 0xff4d675f, "Audit server", "Check critical homelab services", () -> sendText("Audit the homelab critical services now. Failures first.", false)),
-                Sheets.Item.of(R.drawable.ic_home, 0xff318f88, "Home Assistant", "Anything requiring attention", () -> sendText("Check Home Assistant now and show anything requiring attention.", false)));
+                Sheets.Item.of(R.drawable.ic_home, 0xff318f88, "Home Assistant", "Anything requiring attention", () -> sendText("Check Home Assistant now and show anything requiring attention.", false))));
     }
 
     private void showAttachSheet() {
-        Sheets.actions(this, "Attach", "Photos go to Hermes as images; text files are sent inline",
+        Sheets.actions(this, "Attach", "Photos go to Hermes as images; text files are sent inline", visibleItems(
                 Sheets.Item.of(R.drawable.ic_attach, Ui.BLUE, "Take photo", "Use the camera", this::takePhoto),
                 Sheets.Item.of(R.drawable.ic_attach, 0xff4d675f, "Choose photos", "Up to " + MAX_IMAGES + " from the gallery", this::pickPhoto),
                 Sheets.Item.of(R.drawable.ic_share, 0xff916239, "Choose file", "Text, code, logs, CSV, JSON…", this::pickFile),
-                Sheets.Item.of(R.drawable.ic_copy, 0xff7658b6, "Paste clipboard", "Attach what you copied", this::pasteClipboard));
+                Sheets.Item.of(R.drawable.ic_copy, 0xff7658b6, "Paste clipboard", "Attach what you copied", this::pasteClipboard)));
     }
 
     private boolean receiptPhoto;
@@ -1573,14 +1590,14 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
     }
 
     private void showActionSheet() {
-        Sheets.actions(this, "Quick actions", "Fast paths into real assistant work",
+        Sheets.actions(this, "Quick actions", "Fast paths into real assistant work", visibleItems(
                 Sheets.Item.of(R.drawable.ic_voice, 0xff7658b6, "Talk", "Hands-free conversation", this::startVoice),
                 Sheets.Item.of(R.drawable.ic_next, 0xff3f82d0, "Next actions", "Prioritise the current context", () -> sendText("Give me the three highest-value next actions from our current context and offer to execute the first.", false)),
                 Sheets.Item.of(R.drawable.ic_server, 0xff4d675f, "Audit server", "Check critical homelab services", () -> sendText("Audit the homelab critical services now. Failures first.", false)),
                 Sheets.Item.of(R.drawable.ic_home, 0xff318f88, "Home Assistant", "Anything requiring attention", () -> sendText("Check Home Assistant now and show anything requiring attention.", false)),
                 Sheets.Item.of(R.drawable.ic_skills, 0xff916239, "Use a skill", "Pick from installed skills", () -> startActivity(new Intent(this, CatalogActivity.class).putExtra(CatalogActivity.EXTRA_SKILLS, true))),
                 Sheets.Item.of(R.drawable.ic_clock, 0xff916239, "Schedule this", "Turn a prompt into a recurring job", () -> startActivity(new Intent(this, JobsActivity.class).putExtra(JobsActivity.EXTRA_PROMPT, composer.getText().toString()))),
-                Sheets.Item.of(R.drawable.ic_new, Ui.BLUE, "New conversation", "Start with clean context", () -> createSession("New conversation")));
+                Sheets.Item.of(R.drawable.ic_new, Ui.BLUE, "New conversation", "Start with clean context", () -> createSession("New conversation"))));
     }
 
     @Override protected void onActivityResult(int request, int result, Intent data) {

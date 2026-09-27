@@ -46,8 +46,8 @@ public final class RunManager {
         /** The prompt was spoken, so the reply should be read aloud. */
         public volatile boolean voice;
         final HermesApi.StreamHandle handle = new HermesApi.StreamHandle();
-        final HermesApi api;
-        LiveRun(HermesApi api, String sessionId, String sessionTitle, String userText, boolean presence) {
+        final AgentBackend api;
+        LiveRun(AgentBackend api, String sessionId, String sessionTitle, String userText, boolean presence) {
             this.api = api; this.sessionId = sessionId; this.sessionTitle = sessionTitle == null ? "Hermes" : sessionTitle; this.userText = userText; this.presence = presence;
         }
         public boolean active() { return outcome == null && error == null; }
@@ -88,11 +88,11 @@ public final class RunManager {
     public synchronized void forget(String sessionId) { LiveRun r = bySession.get(sessionId); if (r != null && !r.active()) bySession.remove(sessionId); }
 
     /** Start a turn in {@code sessionId}. Returns null if that session already has a live run. */
-    public LiveRun start(HermesApi api, String sessionId, String title, Object payload, String systemMessage, String userText) {
+    public LiveRun start(AgentBackend api, String sessionId, String title, Object payload, String systemMessage, String userText) {
         return start(api, sessionId, title, payload, systemMessage, userText, false);
     }
 
-    public LiveRun start(HermesApi api, String sessionId, String title, Object payload, String systemMessage, String userText, boolean presence) {
+    public LiveRun start(AgentBackend api, String sessionId, String title, Object payload, String systemMessage, String userText, boolean presence) {
         final LiveRun run;
         synchronized (this) {
             LiveRun existing = bySession.get(sessionId);

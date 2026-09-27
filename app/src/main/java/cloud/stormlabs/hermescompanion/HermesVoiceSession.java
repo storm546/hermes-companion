@@ -43,7 +43,7 @@ public final class HermesVoiceSession extends VoiceInteractionSession implements
     private final ExecutorService bg = Executors.newCachedThreadPool();
 
     private SettingsStore store;
-    private HermesApi api;
+    private AgentBackend api;
     private RunManager runs;
 
     // Resolved lazily on first show, cached across shows within this session's lifetime.
@@ -74,7 +74,7 @@ public final class HermesVoiceSession extends VoiceInteractionSession implements
     @Override public void onCreate() {
         super.onCreate();
         store = new SettingsStore(getContext());
-        api = new HermesApi(store.endpoint(), store.apiKey(), store.sessionId());
+        api = Backends.create(store);
         runs = RunManager.get(getContext());
     }
 
@@ -453,7 +453,7 @@ public final class HermesVoiceSession extends VoiceInteractionSession implements
     private void renderApproval(RunManager.LiveRun run) {
         approvalRow.removeAllViews();
         View scroller = (View) approvalRow.getParent();
-        if (run.approval == null) { scroller.setVisibility(View.GONE); return; }
+        if (!api.capabilitiesForUi().approvals || run.approval == null) { scroller.setVisibility(View.GONE); return; }
         scroller.setVisibility(View.VISIBLE);
         for (String choice : run.approval.choices) {
             boolean deny = "deny".equals(choice);

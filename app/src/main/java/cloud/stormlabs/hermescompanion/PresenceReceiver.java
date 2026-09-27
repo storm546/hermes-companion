@@ -61,7 +61,7 @@ public final class PresenceReceiver extends BroadcastReceiver {
         new Thread(() -> {
             try {
                 SettingsStore store = new SettingsStore(app);
-                HermesApi api = new HermesApi(store.endpoint(), store.apiKey(), store.sessionId());
+                AgentBackend api = Backends.create(store);
                 String sid = api.ensureSession("Home").id; store.homeSessionId(sid);
                 RunManager manager = RunManager.get(app);
                 RunManager.LiveRun run = manager.start(api, sid, "Home", phrase, DeviceContext.systemMessage(app, store), phrase, true);

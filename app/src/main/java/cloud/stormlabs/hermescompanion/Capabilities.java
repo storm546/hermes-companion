@@ -1,0 +1,27 @@
+package cloud.stormlabs.hermescompanion;
+
+/** Features the selected backend can expose in the app. */
+public final class Capabilities {
+    public final boolean jobs, skills, toolsets, approvals, steer, reasoning, sessionSearch, images, hub;
+
+    public Capabilities(boolean jobs, boolean skills, boolean toolsets, boolean approvals,
+            boolean steer, boolean reasoning, boolean sessionSearch, boolean images, boolean hub) {
+        this.jobs = jobs; this.skills = skills; this.toolsets = toolsets;
+        this.approvals = approvals; this.steer = steer; this.reasoning = reasoning;
+        this.sessionSearch = sessionSearch; this.images = images; this.hub = hub;
+    }
+
+    public static final Capabilities HERMES = new Capabilities(true, true, true, true, true, true, true, true, true);
+
+    /** Keeps command suggestions and command execution behind the same capability check. */
+    public boolean allowsCommand(String name) {
+        switch (name) {
+            case "jobs": return jobs;
+            case "skills": return skills;
+            case "tools": return toolsets;
+            case "steer": return steer;
+            case "server": return hub;
+            default: return true;
+        }
+    }
+}

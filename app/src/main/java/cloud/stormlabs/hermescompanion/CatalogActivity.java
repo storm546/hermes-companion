@@ -31,7 +31,7 @@ public final class CatalogActivity extends Activity {
 
     private final ExecutorService network = Executors.newSingleThreadExecutor();
     private SettingsStore store;
-    private HermesApi api;
+    private AgentBackend api;
     private boolean skillsMode;
 
     private LinearLayout body;
@@ -49,7 +49,7 @@ public final class CatalogActivity extends Activity {
         super.onCreate(b);
         Ui.legacyWindowInsets(this);
         store = new SettingsStore(this);
-        api = new HermesApi(store.endpoint(), store.apiKey(), store.sessionId());
+        api = Backends.create(store);
         skillsMode = getIntent().getBooleanExtra(EXTRA_SKILLS, true);
         getWindow().setStatusBarColor(Ui.BAR);
         getWindow().setNavigationBarColor(Ui.BG);

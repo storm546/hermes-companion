@@ -26,7 +26,8 @@ import java.util.Map;
  * reasoning, commentary, tool progress, approvals, terminal run status), run control
  * (stop/steer/approve/status), the cron jobs API, skills/toolsets, model catalog and health.
  */
-public final class HermesApi {
+public final class HermesApi implements AgentBackend {
+    @Override public Capabilities capabilitiesForUi() { return Capabilities.HERMES; }
     public static final class Message {
         public final long id;
         public final String role, content, toolName;

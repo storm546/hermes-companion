@@ -88,6 +88,9 @@ public final class SettingsActivity extends Activity {
                 v -> startActivity(new Intent(this, PermissionCentreActivity.class)));
 
         LinearLayout connection = section("CONNECTION");
+        addRow(connection, R.drawable.ic_server, 0xff4d675f, "Server type", store.serverType(), true,
+                v -> Sheets.picker(this, "Server type", "Choose the agent server", java.util.Collections.singletonList(
+                        new Sheets.Choice("Hermes", "Hermes", true)), choice -> { store.serverType(choice.title); render(); }));
         addRow(connection, R.drawable.ic_link, 0xff3f82d0, "Hermes server",
                 host(store.endpoint()), true, v -> startActivity(new Intent(this, ConnectionActivity.class)));
         addRow(connection, R.drawable.ic_compose, 0xff318f88, "Essentials capture",
@@ -103,7 +106,7 @@ public final class SettingsActivity extends Activity {
                     try { store.dailyTokenBudget(Integer.parseInt(value)); render(); }
                     catch (NumberFormatException e) { Toast.makeText(this, "Enter a whole number", Toast.LENGTH_SHORT).show(); }
                 }));
-        addRow(connection, R.drawable.ic_clock, 0xff916239, "Scheduled jobs",
+        if (Backends.create(store).capabilitiesForUi().jobs) addRow(connection, R.drawable.ic_clock, 0xff916239, "Scheduled jobs",
                 "Cron-scheduled runs on your server", false, v -> startActivity(new Intent(this, JobsActivity.class)));
 
         LinearLayout assistant = section("ASSISTANT");
@@ -161,7 +164,7 @@ public final class SettingsActivity extends Activity {
                 v -> openSpeechRatePicker());
 
         LinearLayout chat = section("CHAT");
-        addToggle(chat, R.drawable.ic_tools, 0xff4d675f, "Show reasoning",
+        if (Backends.create(store).capabilitiesForUi().reasoning) addToggle(chat, R.drawable.ic_tools, 0xff4d675f, "Show reasoning",
                 "Show the model's thinking as it streams in", store.showReasoning(),
                 checked -> store.showReasoning(checked));
         addToggle(chat, R.drawable.ic_compose, 0xff318f88, "Open capture inbox first",
@@ -170,10 +173,10 @@ public final class SettingsActivity extends Activity {
         addRow(chat, R.drawable.ic_settings, 0xff916239, "Notifications",
                 "Alerts, sounds and priority", false, v -> openNotificationSettings());
 
-        LinearLayout hub = section("HUB & PUSH");
-        addRow(hub, R.drawable.ic_server, 0xff4d675f, "Hub URL", host(store.hubUrl()), true, v -> editHubUrl());
-        addRow(hub, R.drawable.ic_pulse, 0xff3f82d0, "Push notifications", pushStatusLabel(), true, v -> onPushRowTapped());
-        addRow(hub, R.drawable.ic_send, 0xff318f88, "Send test notification", "POST /notify to the hub", false, v -> sendTestNotification());
+        LinearLayout hub = Backends.create(store).capabilitiesForUi().hub ? section("HUB & PUSH") : null;
+        if (hub != null) addRow(hub, R.drawable.ic_server, 0xff4d675f, "Hub URL", host(store.hubUrl()), true, v -> editHubUrl());
+        if (hub != null) addRow(hub, R.drawable.ic_pulse, 0xff3f82d0, "Push notifications", pushStatusLabel(), true, v -> onPushRowTapped());
+        if (hub != null) addRow(hub, R.drawable.ic_send, 0xff318f88, "Send test notification", "POST /notify to the hub", false, v -> sendTestNotification());
 
         LinearLayout interfaceGroup = section("INTERFACE");
         addRow(interfaceGroup, R.drawable.ic_palette, 0xff916239, "Appearance",
@@ -288,7 +291,7 @@ public final class SettingsActivity extends Activity {
     }
 
     private void checkConnection() {
-        HermesApi api = new HermesApi(store.endpoint(), store.apiKey(), store.sessionId());
+        AgentBackend api = Backends.create(store);
         network.submit(() -> {
             HermesApi.Result r = api.health();
             runOnUiThread(() -> {

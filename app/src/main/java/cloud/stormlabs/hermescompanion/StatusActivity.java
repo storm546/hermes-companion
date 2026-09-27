@@ -25,7 +25,7 @@ public final class StatusActivity extends Activity {
 
     private final ExecutorService network = Executors.newSingleThreadExecutor();
     private SettingsStore store;
-    private HermesApi api;
+    private AgentBackend api;
     private LinearLayout body;
 
     private volatile boolean healthLoading = true, capsLoading = true;
@@ -42,7 +42,7 @@ public final class StatusActivity extends Activity {
         super.onCreate(b);
         Ui.legacyWindowInsets(this);
         store = new SettingsStore(this);
-        api = new HermesApi(store.endpoint(), store.apiKey(), store.sessionId());
+        api = Backends.create(store);
         getWindow().setStatusBarColor(Ui.BAR);
         getWindow().setNavigationBarColor(Ui.BG);
         build();
@@ -104,7 +104,7 @@ public final class StatusActivity extends Activity {
         homelab.addView(Ui.text(this, "Homelab", 16, Ui.TEXT, true), new LinearLayout.LayoutParams(0, -2, 1));
         homelab.addView(Ui.text(this, "HOST & SERVICES  ›", 11, Ui.BLUE, true));
         homelab.setOnClickListener(v -> startActivity(new Intent(this, OpsActivity.class)));
-        body.addView(homelab, match(56));
+        if (api.capabilitiesForUi().hub) body.addView(homelab, match(56));
         overviewCard();
         if (health != null) {
             JSONObject metrics = health.optJSONObject("metrics_today");

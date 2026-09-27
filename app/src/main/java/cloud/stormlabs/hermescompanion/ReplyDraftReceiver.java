@@ -34,7 +34,7 @@ public final class ReplyDraftReceiver extends BroadcastReceiver {
             PendingResult pending = goAsync();
             Executors.newSingleThreadExecutor().execute(() -> {
                 try {
-                    HermesApi api = new HermesApi(store.endpoint(), store.apiKey(), store.sessionId());
+                    AgentBackend api = Backends.create(store);
                     String session = api.ensureSession("Reply drafts").id;
                     String prompt = "Write ONE short reply in my voice to this message. Reply with ONLY the message text. Sender: "
                             + source.sender + "\nMessage: " + source.message;

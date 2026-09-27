@@ -144,7 +144,7 @@ public final class HomeActivity extends Activity implements RunManager.Observer 
         reply.setText("Hermes is starting…");
         network.submit(() -> {
             try {
-                HermesApi api = new HermesApi(store.endpoint(), store.apiKey(), store.sessionId());
+                AgentBackend api = Backends.create(store);
                 String sid = api.ensureSession("Home").id; store.homeSessionId(sid);
                 watchedSession = sid;
                 RunManager.LiveRun run = runs.start(api, sid, "Home", phrase, DeviceContext.systemMessage(this, store), phrase);
