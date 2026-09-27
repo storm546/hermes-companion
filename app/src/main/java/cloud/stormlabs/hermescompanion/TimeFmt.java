@@ -1,0 +1,59 @@
+package cloud.stormlabs.hermescompanion;
+
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.util.Locale;
+
+/**
+ * Turns a server timestamp (ISO-8601, or a raw epoch in seconds/millis) into a short, human
+ * relative label. Every parse is wrapped so a timestamp the server changes shape on never crashes
+ * a screen — it just falls back to showing the raw text.
+ */
+public final class TimeFmt {
+    private TimeFmt() {}
+
+    public static String relative(String raw) {
+        if (raw == null) return "";
+        String v = raw.trim();
+        if (v.isEmpty()) return "";
+        try {
+            long epochMillis = toEpochMillis(v);
+            long diffMs = epochMillis - System.currentTimeMillis();
+            boolean future = diffMs > 0;
+            long abs = Math.abs(diffMs);
+            long sec = abs / 1000, min = sec / 60, hr = min / 60, day = hr / 24, week = day / 7;
+            String amount;
+            if (sec < 45) return future ? "in a moment" : "just now";
+            else if (min < 60) amount = min + "m";
+            else if (hr < 24) amount = hr + "h";
+            else if (day < 7) amount = day + "d";
+            else if (week < 8) amount = week + "w";
+            else amount = (day / 30) + "mo";
+            return future ? "in " + amount : amount + " ago";
+        } catch (Exception e) {
+            return v.length() > 28 ? v.substring(0, 28) : v;
+        }
+    }
+
+    private static long toEpochMillis(String v) {
+        if (v.matches("\\d+(\\.\\d+)?")) {
+            double d = Double.parseDouble(v);
+            // Server timestamps in seconds are ~1.7e9; in millis they're ~1.7e12.
+            return (long) (d > 3_000_000_000.0 ? d : d * 1000);
+        }
+        try { return Instant.parse(v).toEpochMilli(); }
+        catch (Exception e) { return OffsetDateTime.parse(v).toInstant().toEpochMilli(); }
+    }
+
+    public static String humanizeKey(String key) {
+        if (key == null || key.isEmpty()) return "";
+        String[] parts = key.replace('_', ' ').replace('-', ' ').trim().split("\\s+");
+        StringBuilder b = new StringBuilder();
+        for (String p : parts) {
+            if (p.isEmpty()) continue;
+            if (b.length() > 0) b.append(' ');
+            b.append(Character.toUpperCase(p.charAt(0))).append(p.length() > 1 ? p.substring(1).toLowerCase(Locale.ROOT) : "");
+        }
+        return b.toString();
+    }
+}
