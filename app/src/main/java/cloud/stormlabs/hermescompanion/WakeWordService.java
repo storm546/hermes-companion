@@ -314,11 +314,8 @@ public final class WakeWordService extends Service {
         config.setModelConfig(model);
         config.setMaxActivePaths(4);
         config.setKeywordsFile(keywords.getAbsolutePath());
-        // Tuned on recordings from the test phone's own mic plus 120 lookalike/general-speech clips:
-        // 0.15 caught 9/10 wakes (0.25: 7/10) with no false wakes. A higher score (1.5–2.0) is what
-        // added false wakes; the decoy keywords matter more than the threshold.
         config.setKeywordsScore(1.0f);
-        config.setKeywordsThreshold(0.15f);
+        config.setKeywordsThreshold(0.25f);
         config.setNumTrailingBlanks(1);
         return config;
     }
