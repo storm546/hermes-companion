@@ -60,7 +60,7 @@ public final class JobsActivity extends Activity {
         Ui.legacyWindowInsets(this);
         store = new SettingsStore(this);
         api = Backends.create(store);
-        hub = new HubApi(store.hubUrl(), store.apiKey());
+        hub = new HubApi(store.hubUrl(), store.hubKey());
         getWindow().setStatusBarColor(Ui.BAR);
         getWindow().setNavigationBarColor(Ui.BG);
         buildFrame();

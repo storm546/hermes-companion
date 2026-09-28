@@ -458,7 +458,7 @@ public final class SettingsActivity extends Activity {
                     store.hubUrl(value);
                     render();
                     network.submit(() -> {
-                        HermesApi.Result r = new HubApi(store.hubUrl(), store.apiKey()).health();
+                        HermesApi.Result r = new HubApi(store.hubUrl(), store.hubKey()).health();
                         runOnUiThread(() -> Toast.makeText(this, r.text, Toast.LENGTH_LONG).show());
                     });
                 });
@@ -499,7 +499,7 @@ public final class SettingsActivity extends Activity {
     private void sendTestNotification() {
         network.submit(() -> {
             String result;
-            try { new HubApi(store.hubUrl(), store.apiKey()).notify("Test from phone", "Push works", "info", null, null, null, null); result = "Sent"; }
+            try { new HubApi(store.hubUrl(), store.hubKey()).notify("Test from phone", "Push works", "info", null, null, null, null); result = "Sent"; }
             catch (Exception e) { result = HermesApi.friendly(e); }
             String r = result;
             runOnUiThread(() -> Toast.makeText(this, r, Toast.LENGTH_LONG).show());

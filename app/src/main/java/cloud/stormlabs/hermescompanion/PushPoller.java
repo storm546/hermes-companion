@@ -49,7 +49,7 @@ public final class PushPoller extends JobService {
             if (store.apiKey().isEmpty()) return;
             long since = store.lastEventId();
             boolean firstRun = since <= 0;
-            List<HubApi.Event> events = new HubApi(store.hubUrl(), store.apiKey()).events(since, 50);
+            List<HubApi.Event> events = new HubApi(store.hubUrl(), store.hubKey()).events(since, 50);
             long newest = since;
             for (HubApi.Event e : events) {
                 if (e.id > newest) newest = e.id;

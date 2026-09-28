@@ -38,7 +38,7 @@ public final class OpsActivity extends Activity {
         super.onCreate(b);
         Ui.legacyWindowInsets(this);
         SettingsStore store = new SettingsStore(this);
-        hub = new HubApi(store.hubUrl(), store.apiKey());
+        hub = new HubApi(store.hubUrl(), store.hubKey());
         getWindow().setStatusBarColor(Ui.BAR);
         getWindow().setNavigationBarColor(Ui.BG);
         LinearLayout root = new LinearLayout(this);

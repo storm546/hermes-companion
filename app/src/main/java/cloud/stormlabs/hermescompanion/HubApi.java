@@ -124,6 +124,17 @@ public final class HubApi {
         return requestJson("POST", "/notify", req).optLong("id", 0);
     }
 
+    /** Hermes profiles this server serves at /p/&lt;name&gt;, each with its own key (main key only). */
+    public List<String[]> serverProfiles() throws Exception {
+        JSONArray arr = requestJson("GET", "/profiles", null).optJSONArray("profiles");
+        List<String[]> out = new ArrayList<>();
+        if (arr != null) for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.optJSONObject(i);
+            if (o != null && !o.optString("name").isEmpty() && !o.optString("key").isEmpty()) out.add(new String[]{o.optString("name"), o.optString("key")});
+        }
+        return out;
+    }
+
     public List<Event> events(long since, int limit) throws Exception {
         JSONObject root = requestJson("GET", "/events?since=" + since + "&limit=" + limit, null);
         JSONArray arr = root.optJSONArray("events");

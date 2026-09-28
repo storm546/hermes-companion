@@ -1143,7 +1143,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
                 if (drawerSearchTask != null) ui.removeCallbacks(drawerSearchTask);
                 drawerSearchTask = () -> network.submit(() -> {
                     try {
-                        List<HubApi.SearchResult> found = new HubApi(store.hubUrl(), store.apiKey()).search(q, 30);
+                        List<HubApi.SearchResult> found = new HubApi(store.hubUrl(), store.hubKey()).search(q, 30);
                         runOnUiThread(() -> { if (q.equals(drawerSearchState) && drawerDialog != null && drawerDialog.isShowing()) { drawerMessages = found; drawerSearching = false; renderDrawerList(q); } });
                     } catch (Exception e) {
                         runOnUiThread(() -> { if (q.equals(drawerSearchState) && drawerDialog != null && drawerDialog.isShowing()) { drawerSearchError = true; drawerSearching = false; renderDrawerList(q); } });
@@ -1484,7 +1484,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
             try {
                 byte[] data = readAll(uri, 20 * 1024 * 1024 + 1);
                 if (data.length > 20 * 1024 * 1024) throw new IllegalStateException("File is over 20 MB");
-                String path = new HubApi(store.hubUrl(), store.apiKey()).uploadFile(name, mime, data);
+                String path = new HubApi(store.hubUrl(), store.hubKey()).uploadFile(name, mime, data);
                 if (path.isEmpty()) throw new IllegalStateException("Hub returned no file path");
                 runOnUiThread(() -> documentActions(path));
             } catch (Throwable t) { runOnUiThread(() -> toast("Upload failed: " + t.getMessage())); }

@@ -70,7 +70,7 @@ public final class PushReceiver extends BroadcastReceiver {
                 store.pushEndpoint(endpoint);
                 PendingResult result = goAsync();
                 new Thread(() -> {
-                    try { new HubApi(store.hubUrl(), store.apiKey()).registerPush(endpoint); }
+                    try { new HubApi(store.hubUrl(), store.hubKey()).registerPush(endpoint); }
                     catch (Exception ignored) { /* the poller still covers delivery */ }
                     finally { result.finish(); }
                 }).start();

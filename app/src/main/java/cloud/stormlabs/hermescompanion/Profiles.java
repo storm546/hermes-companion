@@ -45,10 +45,48 @@ final class Profiles {
             String sub = (current ? "Current · " : "") + ("Hermes".equals(p.type) ? "" : p.type + " · ") + where(p.endpoint);
             items.add(Sheets.Item.of(R.drawable.ic_session, current ? Ui.GREEN : Ui.BLUE, p.name, sub, () -> { if (!current) switchTo(a, p.id); }));
         }
-        items.add(Sheets.Item.of(R.drawable.ic_new, Ui.BLUE, "Add profile", "Another Hermes profile or server",
-                () -> a.startActivity(new Intent(a, ConnectionActivity.class).putExtra(ConnectionActivity.EXTRA_NEW_PROFILE, true))));
+        items.add(Sheets.Item.of(R.drawable.ic_new, Ui.BLUE, "Add profile", "Another Hermes profile or server", () -> add(a)));
         if (all.size() > 1) items.add(Sheets.Item.of(R.drawable.ic_settings, 0xff4d675f, "Remove a profile", null, () -> remove(a)));
         Sheets.actions(a, "Profiles", "Talk to another Hermes profile or server", items.toArray(new Sheets.Item[0]));
+    }
+
+    /** Offer this server's own profiles (keys come from the hub, main key only), else manual entry. */
+    private static void add(Activity a) {
+        SettingsStore store = new SettingsStore(a);
+        String root = serverRoot(store.endpoint());
+        new Thread(() -> {
+            List<String[]> offered = new ArrayList<>();
+            try {
+                java.util.Set<String> have = new java.util.HashSet<>();
+                for (SettingsStore.Profile p : store.profiles()) have.add(UrlUtils.normalize(p.endpoint));
+                for (String[] p : new HubApi(store.hubUrl(), store.hubKey()).serverProfiles())
+                    if (!have.contains(root + "/p/" + p[0])) offered.add(p);
+            } catch (Exception ignored) {
+                // Older hub or unreachable: manual entry still works.
+            }
+            a.runOnUiThread(() -> {
+                if (a.isFinishing()) return;
+                if (offered.isEmpty()) { manual(a); return; }
+                List<Sheets.Item> items = new ArrayList<>();
+                for (String[] p : offered) {
+                    String name = p[0].substring(0, 1).toUpperCase(Locale.ROOT) + p[0].substring(1);
+                    items.add(Sheets.Item.of(R.drawable.ic_session, Ui.BLUE, name, "On this server · switch to it",
+                            () -> { store.addProfile(name, "Hermes", root + "/p/" + p[0], p[1]); restart(a); }));
+                }
+                if (offered.size() > 1) items.add(Sheets.Item.of(R.drawable.ic_new, Ui.GREEN, "Add all " + offered.size(), "Keep " + store.profileName() + " open",
+                        () -> {
+                            for (String[] p : offered) store.saveProfile(p[0].substring(0, 1).toUpperCase(Locale.ROOT) + p[0].substring(1), "Hermes", root + "/p/" + p[0], p[1]);
+                            android.widget.Toast.makeText(a, "Added " + offered.size() + " profiles", android.widget.Toast.LENGTH_SHORT).show();
+                            show(a);
+                        }));
+                items.add(Sheets.Item.of(R.drawable.ic_link, 0xff4d675f, "Another server", "Enter its URL and key", () -> manual(a)));
+                Sheets.actions(a, "Add profile", "Profiles on " + where(root), items.toArray(new Sheets.Item[0]));
+            });
+        }, "profiles").start();
+    }
+
+    private static void manual(Activity a) {
+        a.startActivity(new Intent(a, ConnectionActivity.class).putExtra(ConnectionActivity.EXTRA_NEW_PROFILE, true));
     }
 
     private static void remove(Activity a) {

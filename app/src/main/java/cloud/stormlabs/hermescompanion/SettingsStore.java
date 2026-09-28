@@ -94,6 +94,35 @@ public final class SettingsStore {
                 .apply();
     }
 
+    /** Saves a profile without switching to it ("Add all" from the server's list). */
+    public void saveProfile(String name, String type, String endpoint, String key) {
+        JSONArray saved = savedProfiles();
+        JSONObject o = new JSONObject();
+        try {
+            o.put("id", UUID.randomUUID().toString()).put("name", name == null ? "" : name.trim()).put("type", type)
+                    .put("endpoint", UrlUtils.normalize(endpoint)).put("key", seal(Keys.clean(key), KEY_ALIAS));
+        } catch (Exception e) { throw new IllegalStateException("Could not protect API key", e); }
+        saved.put(o);
+        prefs.edit().putString("profiles", saved.toString()).apply();
+    }
+
+    /**
+     * The hub only accepts the server's main key; a /p/&lt;profile&gt; profile's own key gets 401
+     * there, so push, events, search and ops would break while switched to one.
+     */
+    public String hubKey() {
+        String root = Profiles.serverRoot(endpoint());
+        if (root.equals(endpoint())) return apiKey();
+        JSONArray saved = savedProfiles();
+        for (int i = 0; i < saved.length(); i++) {
+            JSONObject o = saved.optJSONObject(i);
+            if (o == null || !root.equals(UrlUtils.normalize(o.optString("endpoint")))) continue;
+            String key = unsealPacked(o.optString("key"), KEY_ALIAS);
+            if (!key.isEmpty()) return key;
+        }
+        return apiKey();
+    }
+
     /** False if {@code id} is already active or unknown. */
     public boolean switchProfile(String id) {
         if (id == null || id.equals(profileId())) return false;
@@ -297,9 +326,10 @@ public final class SettingsStore {
                 Base64.encodeToString(cipher.doFinal(value.getBytes(StandardCharsets.UTF_8)), Base64.NO_WRAP);
     }
 
-    private String unseal(String prefKey, String alias) {
+    private String unseal(String prefKey, String alias) { return unsealPacked(prefs.getString(prefKey, ""), alias); }
+
+    private String unsealPacked(String packed, String alias) {
         try {
-            String packed = prefs.getString(prefKey, "");
             if (packed == null || packed.isEmpty()) return "";
             String[] parts = packed.split("\\.", 2);
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
