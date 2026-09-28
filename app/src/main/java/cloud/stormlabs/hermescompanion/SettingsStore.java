@@ -89,8 +89,15 @@ public final class SettingsStore {
     }
     public void whisperAddress(String v) { prefs.edit().putString("whisper", v == null ? "" : v.trim()).apply(); }
     /** Whisper language: "auto" leaves it to the server. */
-    public String speechLanguage() { return prefs.getString("speech_lang", "auto"); }
-    public void speechLanguage(String v) { prefs.edit().putString("speech_lang", v).apply(); }
+    /** Whisper language code, or "auto". Defaults to English: whisper-tiny's language guess is wrong
+     *  too often on short phone clips, and the old "auto" default is read as English too. */
+    public String speechLanguage() {
+        String v = prefs.getString("speech_language", null);
+        if (v != null) return v;
+        String old = prefs.getString("speech_lang", "auto");
+        return "auto".equals(old) ? "en" : old;
+    }
+    public void speechLanguage(String v) { prefs.edit().putString("speech_language", v).apply(); }
     public String speechRecognition() { return prefs.getString("speech_recognition", "auto"); }
     public void speechRecognition(String v) { prefs.edit().putString("speech_recognition", v).apply(); }
     /** Text-to-speech engine package; empty picks the first non-Google engine installed. */

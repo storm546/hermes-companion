@@ -451,7 +451,7 @@ public final class SettingsActivity extends Activity {
                 });
     }
 
-    private static final String[][] LANGUAGES = {{"auto", "Auto / server default"}, {"en", "English"}, {"el", "Greek"}, {"de", "German"}, {"bg", "Bulgarian"},
+    private static final String[][] LANGUAGES = {{"en", "English"}, {"auto", "Auto-detect (often wrong on-device)"}, {"el", "Greek"}, {"de", "German"}, {"bg", "Bulgarian"},
             {"fr", "French"}, {"es", "Spanish"}, {"it", "Italian"}, {"nl", "Dutch"}, {"pl", "Polish"}, {"ru", "Russian"}, {"tr", "Turkish"}};
 
     private static String languageLabel(String code) {
@@ -462,7 +462,7 @@ public final class SettingsActivity extends Activity {
     private void pickLanguage() {
         java.util.List<Sheets.Choice> choices = new java.util.ArrayList<>();
         for (String[] l : LANGUAGES) choices.add(new Sheets.Choice(l[1], l[0], l[0].equals(store.speechLanguage())));
-        Sheets.picker(this, "Speech language", "Whisper tiny detects language automatically; server uses its own default.", choices, c -> { store.speechLanguage(c.subtitle); render(); });
+        Sheets.picker(this, "Speech language", "Pick the language you speak. Auto-detect guesses from each clip and often picks the wrong one.", choices, c -> { store.speechLanguage(c.subtitle); render(); });
     }
 
     private String speechRecognitionLabel() {
