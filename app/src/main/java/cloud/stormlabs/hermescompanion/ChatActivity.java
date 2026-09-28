@@ -878,6 +878,14 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
     private void sendText(String text, boolean voice) { sendText(text, voice, false); }
 
     private void sendText(String text, boolean voice, boolean automatic) {
+        // First message in a placeholder-titled chat names it; only when the whole history is loaded.
+        boolean first = !hasMore && AutoTitle.isPlaceholder(title);
+        if (first) for (HermesApi.Message m : history) if ("user".equals(m.role)) { first = false; break; }
+        String newTitle = first ? AutoTitle.fromMessage(text) : "";
+        sendText(text, voice, automatic, newTitle.isEmpty() ? null : newTitle);
+    }
+
+    private void sendText(String text, boolean voice, boolean automatic, String newTitle) {
         if (!features().images && !pendingImages.isEmpty()) { toast("This server does not support images; remove the image before sending"); return; }
         if (!automatic) agentRound = 0;
         RunManager.LiveRun live = runs.active(sessionId);
@@ -903,6 +911,15 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         clearAttachments();
         RunManager.LiveRun run = runs.start(api, sessionId, title, payload, DeviceContext.systemMessage(this, store, voice, null), shown);
         if (run == null) { toast("Hermes is already working here"); return; }
+        if (newTitle != null) {
+            final String sid = sessionId;
+            network.submit(() -> {
+                HermesApi.Result result = api.renameSession(sid, newTitle);
+                if (result.ok) runOnUiThread(() -> {
+                    if (sid.equals(sessionId)) { title = newTitle; titleView.setText(newTitle); }
+                });
+            });
+        }
         run.voice = voice;
         if (history.isEmpty()) messages.removeAllViews();
         renderLive(run);
@@ -1090,13 +1107,13 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         drawerChips.removeAllViews();
         int[] counts = new int[4];
         for (HermesApi.SessionInfo si : drawerSessions) { counts[0]++; String k = kindOf(si); counts[k.equals("chats") ? 1 : k.equals("auto") ? 2 : 3]++; }
-        String[][] chips = {{"all", "All"}, {"chats", "Chats"}, {"auto", "Automations"}, {"other", "Platforms"}, {"needs", "Needs you"}};
+        String[][] chips = {{"all", "All"}, {"chats", "Chats"}, {"auto", "Auto"}, {"other", "Other"}, {"needs", "Needs you"}};
         for (int i = 0; i < chips.length; i++) {
             if (i > 0 && i < 4 && counts[i] == 0) continue;
             final String key = chips[i][0];
             boolean on = key.equals(drawerFilter);
             TextView c = Ui.text(this, chips[i][1] + (i < 4 && counts[i] > 0 ? "  " + counts[i] : ""), 12.5f, on ? Color.WHITE : Ui.SUB, on);
-            c.setGravity(Gravity.CENTER); c.setPadding(dp(12), 0, dp(12), 0);
+            c.setGravity(Gravity.CENTER); c.setPadding(dp(10), 0, dp(10), 0);
             c.setBackground(on ? Ui.round(this, Ui.BLUE_DARK, 99) : Ui.stroke(this, Color.TRANSPARENT, Ui.LINE, 99));
             c.setOnClickListener(v -> { drawerFilter = key; renderDrawerChips(); renderDrawerList(drawerSearch == null ? "" : drawerSearch.getText().toString()); });
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, dp(32)); p.setMargins(0, 0, dp(6), 0);
@@ -1251,6 +1268,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
     /** Pull pinned state and unread flag; opening a conversation marks it read. */
     private void refreshSessionMeta() {
         final String sid = sessionId;
+        final String titleAtRequest = title;
         network.submit(() -> {
             try {
                 HermesApi.SessionInfo s = api.getSession(sid);
@@ -1259,7 +1277,9 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
                     if (!sid.equals(sessionId)) return;
                     pinned = s.pinned;
                     if (!s.model.isEmpty() && !s.model.equals(model)) { model = s.model; subView.setText(modelLine()); }
-                    if (!s.displayTitle().equals(title) && !s.title.isEmpty()) { title = s.displayTitle(); titleView.setText(title); }
+                    if (!s.displayTitle().equals(title) && !s.title.isEmpty() && title.equals(titleAtRequest)) {
+                        title = s.displayTitle(); titleView.setText(title);
+                    }
                 });
             } catch (Exception ignored) {}
         });
