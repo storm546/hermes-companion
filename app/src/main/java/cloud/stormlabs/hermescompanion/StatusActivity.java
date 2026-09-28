@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.os.Bundle;
+import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.GridLayout;
@@ -129,12 +130,22 @@ public final class StatusActivity extends Activity {
         LinearLayout statusRow = new LinearLayout(this);
         statusRow.setGravity(Gravity.CENTER_VERTICAL);
         statusRow.setPadding(dp(14), dp(10), dp(14), dp(6));
-        View dot = dot(healthy ? Ui.GREEN : Ui.RED);
+        int statusColor = healthy ? Ui.GREEN : Ui.RED;
+        View dot = dot(statusColor);
         statusRow.addView(dot, new LinearLayout.LayoutParams(dp(10), dp(10)));
         TextView label = Ui.text(this, status.isEmpty() ? (healthy ? "Online" : "Unknown") : status, 16, Ui.TEXT, true);
         label.setPadding(dp(10), 0, 0, 0);
         statusRow.addView(label);
         card.addView(statusRow, match(-2));
+
+        JSONObject readiness = h.optJSONObject("readiness");
+        for (String line : ReadinessChecks.lines(readiness == null ? null : readiness.optJSONObject("checks"))) {
+            TextView reason = Ui.text(this, line, 13, statusColor, false);
+            reason.setSingleLine(true);
+            reason.setEllipsize(TextUtils.TruncateAt.END);
+            reason.setPadding(dp(14), dp(2), dp(14), dp(2));
+            card.addView(reason, match(-2));
+        }
 
         kv(card, "Version", firstText(h, "version", "hermes_version", "app_version"));
         kv(card, "Gateway state", firstText(h, "gateway_state", "gateway"));
