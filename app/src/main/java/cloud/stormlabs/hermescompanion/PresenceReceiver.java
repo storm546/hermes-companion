@@ -44,7 +44,9 @@ public final class PresenceReceiver extends BroadcastReceiver {
     }
 
     @Override public void onReceive(Context context, Intent intent) {
-        if (Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction())) { sync(context); return; }
+        // The app's only boot/update hook, so it also brings back the wake word.
+        if (Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction())) { sync(context); WakeWordService.onBoot(context); return; }
+        if (Intent.ACTION_MY_PACKAGE_REPLACED.equals(intent.getAction())) { WakeWordService.onBoot(context); return; }
         if (!ACTION.equals(intent.getAction()) || intent.getData() == null) return;
         String id = intent.getData().getSchemeSpecificPart();
         boolean entering = intent.getBooleanExtra(LocationManager.KEY_PROXIMITY_ENTERING, false);

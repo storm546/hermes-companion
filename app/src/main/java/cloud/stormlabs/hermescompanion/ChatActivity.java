@@ -157,6 +157,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
 
     @Override protected void onResume() {
         super.onResume();
+        WakeWordService.ensure(this);
         askNotificationPermission();
         resumed = true;
         runs.addObserver(this);

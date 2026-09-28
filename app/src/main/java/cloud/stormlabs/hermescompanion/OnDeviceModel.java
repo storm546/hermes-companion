@@ -23,18 +23,25 @@ final class OnDeviceModel {
 
     interface Progress { void update(int percent); }
     static File directory(Context context) { return new File(context.getFilesDir(), "whisper-tiny"); }
-    static boolean installed(Context context) {
-        for (String name : FILES) if (!new File(directory(context), name).isFile()) return false;
+    static boolean installed(Context context) { return present(directory(context), FILES); }
+
+    static void install(Context context, Progress progress) throws Exception {
+        fetch(context, directory(context), URL, SHA256, DOWNLOAD_SIZE, FILES, progress);
+    }
+
+    static boolean present(File dir, String[] files) {
+        for (String name : files) if (!new File(dir, name).isFile()) return false;
         return true;
     }
 
-    static void install(Context context, Progress progress) throws Exception {
-        File archive = new File(context.getCacheDir(), "whisper-tiny.tar.bz2");
-        File staging = new File(context.getFilesDir(), "whisper-tiny.download");
+    /** Downloads a .tar.bz2, checks its SHA-256 and installs only {@code files} into {@code target}. */
+    static void fetch(Context context, File target, String url, String sha256, long size, String[] files, Progress progress) throws Exception {
+        File archive = new File(context.getCacheDir(), target.getName() + ".tar.bz2");
+        File staging = new File(context.getFilesDir(), target.getName() + ".download");
         delete(staging);
         if (!staging.mkdirs()) throw new IllegalStateException("Cannot create model directory");
         try {
-            HttpURLConnection conn = (HttpURLConnection) new URL(URL).openConnection();
+            HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
             conn.setConnectTimeout(15000);
             conn.setReadTimeout(30000);
             try {
@@ -45,18 +52,18 @@ final class OnDeviceModel {
                     byte[] buffer = new byte[65536]; int n;
                     while ((n = in.read(buffer)) != -1) {
                         out.write(buffer, 0, n); digest.update(buffer, 0, n); received += n;
-                        progress.update((int) Math.min(99, received * 100 / DOWNLOAD_SIZE));
+                        progress.update((int) Math.min(99, received * 100 / size));
                     }
                 }
                 StringBuilder hash = new StringBuilder();
                 for (byte b : digest.digest()) hash.append(String.format(java.util.Locale.US, "%02x", b & 255));
-                if (!SHA256.equals(hash.toString())) throw new IllegalStateException("Model checksum mismatch");
+                if (!sha256.equals(hash.toString())) throw new IllegalStateException("Model checksum mismatch");
             } finally { conn.disconnect(); }
             try (TarArchiveInputStream tar = new TarArchiveInputStream(new BZip2CompressorInputStream(new java.io.BufferedInputStream(new FileInputStream(archive), 1 << 16)))) {
                 TarArchiveEntry entry; int found = 0;
-                while (found < FILES.length && (entry = tar.getNextTarEntry()) != null) {
+                while (found < files.length && (entry = tar.getNextTarEntry()) != null) {
                     String name = entry.getName();
-                    for (String expected : FILES) if (name.equals(expected) || name.endsWith("/" + expected)) {
+                    for (String expected : files) if (name.equals(expected) || name.endsWith("/" + expected)) {
                         if (!entry.isFile()) throw new IllegalStateException("Invalid model file");
                         try (FileOutputStream out = new FileOutputStream(new File(staging, expected))) {
                             byte[] buffer = new byte[65536]; int n;
@@ -66,15 +73,15 @@ final class OnDeviceModel {
                     }
                 }
             }
-            for (String name : FILES) if (!new File(staging, name).isFile()) throw new IllegalStateException("Model archive is incomplete");
-            delete(directory(context));
-            if (!staging.renameTo(directory(context))) throw new IllegalStateException("Cannot install model");
+            if (!present(staging, files)) throw new IllegalStateException("Model archive is incomplete");
+            delete(target);
+            if (!staging.renameTo(target)) throw new IllegalStateException("Cannot install model");
             progress.update(100);
         } finally { archive.delete(); delete(staging); }
     }
 
     static void delete(Context context) { delete(directory(context)); }
-    private static void delete(File path) {
+    static void delete(File path) {
         if (path.isDirectory()) {
             File[] children = path.listFiles();
             if (children != null) for (File child : children) delete(child);

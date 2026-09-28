@@ -8,6 +8,8 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <uses-permission android:name="android.permission.READ_CALENDAR" />
@@ -103,6 +105,7 @@
 <activity android:name=".HomeActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
 <receiver android:name=".PresenceReceiver" android:exported="false">
     <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /></intent-filter>
+    <intent-filter><action android:name="android.intent.action.MY_PACKAGE_REPLACED" /></intent-filter>
 </receiver>
 
 <!-- "Ask Hermes" from any app: text selection menu, share sheet (text + images). -->
@@ -135,6 +138,13 @@
     android:exported="false"
     android:foregroundServiceType="dataSync" />
 
+<!-- Always-on "Hermes" wake word (Settings > Voice); on-device keyword spotting. -->
+<!-- Required for the assistant role to activate HermesVoiceInteractionService (see voice_interaction_service.xml). -->
+<service android:name=".HermesRecognitionService" android:exported="true">
+    <intent-filter><action android:name="android.speech.RecognitionService" /></intent-filter>
+    <meta-data android:name="android.speech" android:resource="@xml/recognition_service" />
+</service>
+<service android:name=".WakeWordService" android:exported="false" android:foregroundServiceType="microphone" />
 <receiver android:name=".RunActionReceiver" android:exported="false" />
 <receiver android:name=".ReplyDraftReceiver" android:exported="false" />
 <service

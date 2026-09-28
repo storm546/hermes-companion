@@ -27,7 +27,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public final class SettingsActivity extends Activity {
-    private static final int LOCATION_REQ = 201, CONTACTS_REQ = 202, CALENDAR_REQ = 203, NOTIFY_REQ = 204;
+    private static final int LOCATION_REQ = 201, CONTACTS_REQ = 202, CALENDAR_REQ = 203, NOTIFY_REQ = 204, WAKE_REQ = 205;
 
     private SettingsStore store;
     private LinearLayout body;
@@ -48,6 +48,7 @@ public final class SettingsActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        WakeWordService.ensure(this);
         if (body != null) { render(); checkConnection(); }
     }
 
@@ -79,6 +80,12 @@ public final class SettingsActivity extends Activity {
     }
 
     private void render() {
+        // An old build stored the wake flag with no engine behind it, and a revoked mic permission
+        // stops the service without passing through here: never show it on when it can't listen.
+        if (store.wakeEnabled() && (!WakeWordService.modelInstalled(this) || checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)) {
+            store.wakeEnabled(false);
+            WakeWordService.stop(this);
+        }
         body.removeAllViews();
         body.addView(hero(), match(-2));
 
@@ -170,6 +177,8 @@ public final class SettingsActivity extends Activity {
         addToggle(voice, R.drawable.ic_mic, 0xffb0793f, "Conversation mode",
                 "Keep listening after each spoken reply", store.conversationMode(),
                 checked -> store.conversationMode(checked));
+        addToggle(voice, R.drawable.ic_mic, 0xff7658b6, "Wake word \"Hermes\"", wakeSubtitle(),
+                store.wakeEnabled(), checked -> onWakeToggled(checked));
         addRow(voice, R.drawable.ic_voice, 0xff4d675f, "Speech rate", speechRateLabel(), false,
                 v -> openSpeechRatePicker());
 
@@ -359,7 +368,65 @@ public final class SettingsActivity extends Activity {
         if (requestCode == LOCATION_REQ) store.shareLocation(granted);
         if (requestCode == CALENDAR_REQ && !granted) store.allowCalendar(false);
         if (requestCode == CONTACTS_REQ && !granted) store.allowContacts(false);
+        if (requestCode == WAKE_REQ && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) { enableWake(); return; }
         if (body != null) render();
+    }
+
+    /** Says what the wake word will actually do: that depends on being the default assistant. */
+    private String wakeSubtitle() {
+        if (!store.wakeEnabled()) return "Say \"Hermes\" hands-free · on-device, mic stays on";
+        if (!WakeWordService.isRunning()) return "Paused · open Hermes to resume";
+        if (HermesVoiceInteractionService.active()) return "Listening · opens over any app";
+        boolean held = Build.VERSION.SDK_INT >= 29 && getSystemService(android.app.role.RoleManager.class).isRoleHeld(android.app.role.RoleManager.ROLE_ASSISTANT);
+        // An older build's assistant registration was incomplete; picking Hermes again activates the overlay.
+        return held ? "Listening · pick Hermes as default assistant again" : "Listening · make Hermes the default assistant";
+    }
+
+    private void onWakeToggled(boolean on) {
+        if (!on) { store.wakeEnabled(false); WakeWordService.stop(this); render(); return; }
+        boolean needNotify = android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED;
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED || needNotify) {
+            requestPermissions(needNotify ? new String[]{Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS}
+                    : new String[]{Manifest.permission.RECORD_AUDIO}, WAKE_REQ);
+            render();
+            return;
+        }
+        enableWake();
+    }
+
+    /** Model first (one-time ~18 MB), then start listening and ask to be spared from Doze. */
+    private void enableWake() {
+        if (!WakeWordService.modelInstalled(this)) {
+            android.app.ProgressDialog progress = new android.app.ProgressDialog(this);
+            progress.setTitle("Downloading wake-word model");
+            progress.setMessage("About 18 MB from GitHub, once · 0%");
+            progress.setProgressStyle(android.app.ProgressDialog.STYLE_HORIZONTAL);
+            progress.setMax(100);
+            progress.setCancelable(false);
+            progress.show();
+            network.submit(() -> {
+                try {
+                    WakeWordService.installModel(this, percent -> runOnUiThread(() -> {
+                        progress.setProgress(percent);
+                        progress.setMessage(percent >= 99 ? "Verifying and installing…" : "About 18 MB from GitHub, once · " + percent + "%");
+                    }));
+                    runOnUiThread(() -> { progress.dismiss(); enableWake(); });
+                } catch (Exception e) {
+                    runOnUiThread(() -> { progress.dismiss(); render(); Toast.makeText(this, "Wake-word model download failed: " + e.getMessage(), Toast.LENGTH_LONG).show(); });
+                }
+            });
+            return;
+        }
+        store.wakeEnabled(true);
+        WakeWordService.start(this);
+        try {
+            android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
+            if (pm != null && !pm.isIgnoringBatteryOptimizations(getPackageName()))
+                startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, android.net.Uri.parse("package:" + getPackageName())));
+        } catch (Throwable ignored) {
+            // Not fatal: it still listens, Doze just pauses it more often.
+        }
+        if (body != null) body.postDelayed(this::render, 600);
     }
 
     private String speechRateLabel() {

@@ -16,7 +16,8 @@ final class Notifier {
     static final String CH_RUNS = "runs", CH_RESULTS = "results", CH_APPROVALS = "approvals";
     static final String CH_EVENTS = "hermes-events", CH_ALERTS = "alerts";
     static final String CH_DRAFTS = "reply-drafts";
-    static final int ID_RUNNING = 4100;
+    static final String CH_WAKE = "wake", CH_WAKE_HIT = "wake_hit";
+    static final int ID_RUNNING = 4100, ID_WAKE = 4200, ID_WAKE_HIT = 4201, ID_WAKE_PAUSED = 4202;
     static final String KEY_REPLY = "reply_text";
 
     static void channels(Context c) {
@@ -42,7 +43,56 @@ final class Notifier {
         nm.createNotificationChannel(events);
         nm.createNotificationChannel(alerts);
         nm.createNotificationChannel(drafts);
+        NotificationChannel wake = new NotificationChannel(CH_WAKE, "Wake word", NotificationManager.IMPORTANCE_LOW);
+        wake.setDescription("Shown while Hermes listens on this phone for its name");
+        wake.setShowBadge(false);
+        NotificationChannel wakeHit = new NotificationChannel(CH_WAKE_HIT, "Wake word heard", NotificationManager.IMPORTANCE_HIGH);
+        wakeHit.setDescription("Tap to talk when Hermes can't open over the current app");
+        wakeHit.setShowBadge(false);
+        nm.createNotificationChannel(wake);
+        nm.createNotificationChannel(wakeHit);
     }
+
+    /** The wake word's foreground-service notification: required while it listens in the background. */
+    static Notification wake(Context c) {
+        PendingIntent off = PendingIntent.getBroadcast(c, ID_WAKE,
+                new Intent(c, RunActionReceiver.class).setAction(RunActionReceiver.ACTION_STOP_WAKE), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        return builder(c, CH_WAKE).setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false)
+                .setContentTitle("Listening for \"Hermes\"")
+                .setContentText("On this phone only · say \"Hermes\" and your question")
+                .setContentIntent(openSettings(c))
+                .addAction(new Notification.Action.Builder(null, "Turn off", off).build())
+                .build();
+    }
+
+    private static PendingIntent openSettings(Context c) {
+        return PendingIntent.getActivity(c, ID_WAKE, new Intent(c, SettingsActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    static void cancelWake(Context c) { try { nm(c).cancel(ID_WAKE); } catch (Throwable ignored) {} }
+
+    /** Heads-up fallback when the wake word fires but Android won't let us open over the current app. */
+    static void wakeHeard(Context c, Intent open, String command) {
+        PendingIntent pi = PendingIntent.getActivity(c, ID_WAKE_HIT, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        post(c, ID_WAKE_HIT, builder(c, CH_WAKE_HIT).setAutoCancel(true).setTimeoutAfter(20_000)
+                .setCategory(Notification.CATEGORY_CALL)
+                .setContentTitle(command.isEmpty() ? "Hermes heard you · tap to talk" : "Ask Hermes · tap to send")
+                .setContentText(command.isEmpty() ? "Make Hermes the default assistant to skip this tap" : command)
+                .setContentIntent(pi).build());
+    }
+
+    static void cancelWakeHeard(Context c) { try { nm(c).cancel(ID_WAKE_HIT); } catch (Throwable ignored) {} }
+
+    /** After a reboot Android won't give a background-started service the mic; one tap resumes it. */
+    static void wakePaused(Context c) {
+        post(c, ID_WAKE_PAUSED, builder(c, CH_WAKE).setAutoCancel(true)
+                .setContentTitle("Wake word paused")
+                .setContentText("Tap to resume listening for \"Hermes\"")
+                .setContentIntent(openSettings(c)).build());
+    }
+
+    static void cancelWakePaused(Context c) { try { nm(c).cancel(ID_WAKE_PAUSED); } catch (Throwable ignored) {} }
 
     private static NotificationManager nm(Context c) { return (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE); }
     private static int resultId(String sessionId) { return 5000 + (sessionId.hashCode() & 0xfff); }
