@@ -382,8 +382,12 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
                 runOnUiThread(() -> {
                     if (!sid.equals(sessionId)) return;
                     messages.removeAllViews();
-                    TextView err = systemBubble("Could not load this conversation · tap to retry\n" + HermesApi.friendly(e), Ui.RED);
-                    err.setOnClickListener(v -> loadMessages(true));
+                    String error = HermesApi.friendly(e);
+                    boolean missing = HermesApi.isSessionNotFound(error);
+                    if (missing) forgetMissingSession(sid);
+                    TextView err = systemBubble(missing ? "This conversation was deleted · tap to start a new one"
+                            : "Could not load this conversation · tap to retry\n" + error, Ui.RED);
+                    err.setOnClickListener(v -> { if (missing) createSession("New conversation"); else loadMessages(true); });
                 });
             }
         });
@@ -809,9 +813,17 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         liveBox.removeAllViews();
         updateRunStrip(null);
         if (run.error != null && !"Cancelled".equals(run.error)) {
-            TextView err = systemBubble("Failed: " + run.error + " · tap to retry", Ui.RED);
+            boolean missing = HermesApi.isSessionNotFound(run.error);
+            if (missing) forgetMissingSession(run.sessionId);
+            TextView err = systemBubble(missing ? "This conversation no longer exists on the server · tap to send in a new conversation"
+                    : "Failed: " + run.error + " · tap to retry", Ui.RED);
             final String retry = run.userText;
-            err.setOnClickListener(v -> { runs.forget(sessionId); ViewGroup p = (ViewGroup) err.getParent(); if (p != null) p.removeView(err); if (retry != null) sendText(retry, false); });
+            err.setOnClickListener(v -> {
+                runs.forget(run.sessionId);
+                if (missing) { createSession("New conversation", retry); return; }
+                ViewGroup p = (ViewGroup) err.getParent(); if (p != null) p.removeView(err);
+                if (retry != null) sendText(retry, false);
+            });
             return;
         }
         HermesApi.RunOutcome o = run.outcome;
@@ -1286,10 +1298,17 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
     }
 
     private void createSession(String name) {
+        createSession(name, null);
+    }
+    private void createSession(String name, String text) {
         network.submit(() -> {
-            try { HermesApi.SessionInfo s = api.createSession(name); runOnUiThread(() -> switchSession(s)); }
+            try { HermesApi.SessionInfo s = api.createSession(name); runOnUiThread(() -> { switchSession(s); if (text != null) sendText(text, false); }); }
             catch (Exception e) { runOnUiThread(() -> toast(HermesApi.friendly(e))); }
         });
+    }
+    private void forgetMissingSession(String id) {
+        if (id.equals(store.sessionId())) store.sessionId("");
+        if (id.equals(store.assistantSessionId())) store.assistantSessionId("");
     }
     private void forkSession(String name) {
         network.submit(() -> {

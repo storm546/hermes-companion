@@ -812,6 +812,9 @@ public class HermesApi implements AgentBackend {
         if (code == 502 || code == 503 || code == 504) return "HTTP " + code + ": a proxy in front of Hermes couldn't reach it — is the Hermes gateway running?";
         return "HTTP " + code + (b.isEmpty() ? "" : ": " + b.substring(0, Math.min(b.length(), 300)));
     }
+    static boolean isSessionNotFound(String error) {
+        return error != null && error.startsWith("HTTP 404: Session not found: ");
+    }
     static String friendly(Exception e) {
         String m = e.getMessage();
         if (e instanceof java.net.UnknownHostException) return "Can't resolve the server host — check the URL or your network";

@@ -104,6 +104,14 @@ public class HermesApiProtocolTest {
         assertTrue(r.errors.toString(), r.errors.get(0).contains("Invalid API key"));
     }
 
+    @Test public void sessionNotFoundOnlyMatchesMissingSession() {
+        String body = "{\"error\":{\"message\":\"Session not found: <id>\",\"type\":\"invalid_request_error\",\"code\":\"session_not_found\"}}";
+        assertTrue(HermesApi.isSessionNotFound(HermesApi.errorText(404, body)));
+        assertFalse(HermesApi.isSessionNotFound(HermesApi.errorText(404, "{\"error\":{\"message\":\"Route not found\"}}")));
+        assertFalse(HermesApi.isSessionNotFound(HermesApi.errorText(404, "")));
+        assertFalse(HermesApi.isSessionNotFound(null));
+    }
+
     @Test public void droppedStreamRecoversFromRunStatus() throws Exception {
         // Headers promise more body than is sent, so the reader hits EOF mid-stream.
         server.on("POST /api/sessions/s1/chat/stream", (req, sock) -> {
