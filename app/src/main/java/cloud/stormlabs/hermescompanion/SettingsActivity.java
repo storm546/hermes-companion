@@ -17,6 +17,7 @@ import android.provider.Settings;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -24,6 +25,9 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -31,7 +35,9 @@ public final class SettingsActivity extends Activity {
     private static final int LOCATION_REQ = 201, CONTACTS_REQ = 202, CALENDAR_REQ = 203, NOTIFY_REQ = 204, WAKE_REQ = 205;
 
     private SettingsStore store;
+    private ScrollView scroll;
     private LinearLayout body;
+    private final List<TextView> sectionTitles = new ArrayList<>();
     private TextView connectionState;
     private final ExecutorService network = Executors.newSingleThreadExecutor();
 
@@ -68,7 +74,7 @@ public final class SettingsActivity extends Activity {
         bar.addView(Ui.text(this, "Settings", 19, Ui.TEXT, true), new LinearLayout.LayoutParams(0, -2, 1));
         root.addView(bar, match(56));
 
-        ScrollView scroll = new ScrollView(this);
+        scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
@@ -88,6 +94,7 @@ public final class SettingsActivity extends Activity {
             WakeWordService.stop(this);
         }
         body.removeAllViews();
+        sectionTitles.clear();
         body.addView(hero(), match(-2));
 
         LinearLayout trust = section("TRUST & CONTROL");
@@ -225,6 +232,32 @@ public final class SettingsActivity extends Activity {
         foot.setGravity(Gravity.CENTER);
         foot.setPadding(0, dp(20), 0, dp(8));
         body.addView(foot, match(-2));
+
+        HorizontalScrollView chipScroll = new HorizontalScrollView(this);
+        chipScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout chips = new LinearLayout(this);
+        for (TextView title : sectionTitles) {
+            String label;
+            switch (title.getText().toString()) {
+                case "TRUST & CONTROL": label = "Trust"; break;
+                case "WHAT HERMES MAY READ ON THIS PHONE": label = "Phone access"; break;
+                case "HUB & PUSH": label = "Push"; break;
+                default: label = title.getText().toString().substring(0, 1) + title.getText().toString().substring(1).toLowerCase(Locale.ROOT);
+            }
+            TextView chip = Ui.text(this, label, 12.5f, Ui.SUB, false);
+            chip.setGravity(Gravity.CENTER);
+            chip.setPadding(dp(12), 0, dp(12), 0);
+            chip.setBackground(Ui.stroke(this, Color.TRANSPARENT, Ui.LINE, 99));
+            chip.setOnClickListener(v -> scroll.smoothScrollTo(0, title.getTop()));
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, dp(32));
+            p.setMargins(0, 0, dp(6), 0);
+            chips.addView(chip, p);
+        }
+        chipScroll.addView(chips);
+        LinearLayout.LayoutParams chipParams = match(32);
+        chipParams.setMargins(0, dp(12), 0, 0);
+        body.addView(chipScroll, 1, chipParams);
+
     }
 
     private View hero() {
@@ -254,6 +287,7 @@ public final class SettingsActivity extends Activity {
         label.setLetterSpacing(.09f);
         label.setPadding(dp(10), dp(20), 0, dp(8));
         body.addView(label, match(-2));
+        sectionTitles.add(label);
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setBackground(Ui.round(this, Ui.SURFACE, 16));
