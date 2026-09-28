@@ -9,6 +9,11 @@ A native, mobile-first front end for a remote [Hermes Agent](https://hermes-agen
 - Direct-to-last-chat launch with a Telegram/Nekogram-style session drawer (search, pinned, previews)
 - Create, rename, fork, switch, pin/unpin, archive, mark unread, and delete Hermes sessions; paginated
   history load ("load more" past the first page) and a per-conversation draft that survives switching away
+- New conversations take their title from the first message
+- Switch between Hermes profiles on a multiplexing gateway (`/p/<name>`, each with its own API key) or
+  other servers from the drawer header, Settings › Profile, or `/profile`. Add a profile from the hub's
+  `GET /profiles` list with one tap, or enter a server and key manually. Notifications open the profile
+  they belong to.
 - Model picker backed by the server's authenticated provider catalog, pinned per session
 - Tappable tool cards with full terminal command, output, error, exit-code, and generic tool input/result
   inspectors
@@ -90,6 +95,11 @@ A native, mobile-first front end for a remote [Hermes Agent](https://hermes-agen
   self-hosted Wyoming Whisper server (default: Hermes host, port 10300). Auto uses the downloaded
   model when installed, otherwise the server. Download and delete the model in Settings › Voice;
   the model downloads from the sherpa-onnx GitHub release and is stored in app-private files.
+- Set the speech language in Settings › Voice (English by default).
+- Optional **Hey Hermes** wake word in Settings › Voice uses on-device sherpa-onnx keyword spotting.
+  Its roughly 18 MB model downloads once from GitHub. While enabled, a foreground service listens
+  with a persistent notification and a **Turn off** action. If Hermes is the default digital assistant,
+  the wake word opens the assistant overlay; otherwise a tap-to-send notification offers the command.
 - Spoken replies use a selectable installed TTS engine and adjustable rate; the app prefers a
   non-Google engine when one is installed
 - Hands-free conversation mode can listen for the next prompt after a spoken reply
@@ -106,6 +116,8 @@ A native, mobile-first front end for a remote [Hermes Agent](https://hermes-agen
   power-button hold opens a card over the current app: live speech recognition with partial transcript,
   streamed reply, tool status, inline approvals, Stop, spoken answers and hands-free follow-ups
   (conversation mode). It uses its own "Assistant" conversation or the last chat (Settings).
+  The overlay requires Hermes as the default digital assistant; `HermesRecognitionService` lets Android
+  accept it for that role.
 - **Screen context** — when Android shares it (Settings › Digital assistant › *Use text from screen* /
   *Use screenshot*), the overlay passes visible screen text and a downscaled screenshot so you can ask
   "what is this?" or "reply to this". A *Use screen* chip turns it off per question.
@@ -117,15 +129,15 @@ A native, mobile-first front end for a remote [Hermes Agent](https://hermes-agen
 
 - **Scheduled jobs** — list, create, edit, pause/resume, run now and delete cron jobs (`/api/jobs`), with
   quick-pick schedules; turn the current composer text into a job from Quick actions.
-- **Server status** — readiness, version, platforms, active agents, today's metrics, feature flags and a
-  latency test (`/health/detailed`, `/v1/capabilities`).
+- **Server status** — readiness, reasons for degraded status, version, platforms, active agents, today's
+  metrics, feature flags and a latency test (`/health/detailed`, `/v1/capabilities`).
 - **Skills & toolsets** — searchable catalog grouped by category; *Use in chat* primes the composer.
 
 ### Slash commands
 
 `/new`, `/sessions`, `/stop`, `/steer`, `/model`, `/fork`, `/rename`, `/pin`, `/archive`, `/delete`,
 `/skills`, `/tools`, `/jobs`, `/status`, `/health`, `/voice`, `/export`, `/server`, `/home`, `/next`,
-`/settings`, `/assistant`
+`/settings`, `/assistant`, `/profile`
 
 ## Hermes API endpoints used
 
