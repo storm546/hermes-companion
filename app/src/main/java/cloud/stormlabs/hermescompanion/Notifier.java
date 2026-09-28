@@ -106,9 +106,15 @@ final class Notifier {
         Intent i = new Intent(c, MainActivity.class).putExtra(MainActivity.EXTRA_OPEN_CHAT, true)
                 .putExtra(MainActivity.EXTRA_SESSION, sessionId).putExtra(ChatActivity.EXTRA_TITLE, title)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        if (profileId != null) i.putExtra(MainActivity.EXTRA_PROFILE, profileId);
+        forProfile(c, i, profileId);
         if (profileId != null) i.setData(android.net.Uri.parse("hermes-chat:" + android.net.Uri.encode(profileId) + "/" + android.net.Uri.encode(sessionId)));
         return PendingIntent.getActivity(c, chatRequestCode(profileId, sessionId), i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    /** Only this app's notifications may switch profile: MainActivity is exported, so the extra carries a secret. */
+    static Intent forProfile(Context c, Intent i, String profileId) {
+        if (profileId != null) i.putExtra(MainActivity.EXTRA_PROFILE, profileId).putExtra(MainActivity.EXTRA_PROFILE_SECRET, new SettingsStore(c).intentSecret());
+        return i;
     }
 
     static PendingIntent action(Context c, String action, String profileId, String sessionId, String extra, boolean mutable) {
@@ -214,8 +220,7 @@ final class Notifier {
     static void eventSummary(Context c, int hidden) {
         String title = hidden > 0 ? hidden + " more updates from Hermes" : "Hermes updates";
         Intent i = new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        String profileId = new SettingsStore(c).mainProfileId();
-        if (profileId != null) i.putExtra(MainActivity.EXTRA_PROFILE, profileId);
+        forProfile(c, i, new SettingsStore(c).mainProfileId());
         PendingIntent target = PendingIntent.getActivity(c, ID_EVENT_SUMMARY, i,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         post(c, ID_EVENT_SUMMARY, builder(c, CH_EVENTS).setContentTitle(title)
@@ -230,7 +235,7 @@ final class Notifier {
         if (!e.jobId.isEmpty()) i = new Intent(c, MainActivity.class).putExtra(JobsActivity.EXTRA_JOB_ID, e.jobId);
         else if (!e.url.isEmpty()) i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(e.url));
         else i = new Intent(c, MainActivity.class);
-        if (profileId != null && i.getComponent() != null) i.putExtra(MainActivity.EXTRA_PROFILE, profileId);
+        if (i.getComponent() != null) { forProfile(c, i, profileId); i.setData(android.net.Uri.parse("hermes-event:" + e.id)); }
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         return PendingIntent.getActivity(c, (int) e.id, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }

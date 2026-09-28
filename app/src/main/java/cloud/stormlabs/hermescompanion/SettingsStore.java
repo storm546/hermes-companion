@@ -327,8 +327,9 @@ public final class SettingsStore {
     }
     public void hubUrl(String v) { prefs.edit().putString("hub_url", UrlUtils.normalize(v)).apply(); }
     /** Per hub: ids are each hub's own sequence, so another server's cursor would hide or replay events. */
-    public long lastEventId() {
-        String key = "last_event_id:" + hubUrl();
+    public long lastEventId() { return lastEventId(hubUrl()); }
+    public long lastEventId(String hub) {
+        String key = "last_event_id:" + hub;
         if (!prefs.contains(key) && prefs.contains("last_event_id")) {
             // The cursor from before profiles belongs to the hub in use when this build first runs.
             long v = prefs.getLong("last_event_id", 0);
@@ -337,7 +338,8 @@ public final class SettingsStore {
         }
         return prefs.getLong(key, 0);
     }
-    public void lastEventId(long v) { prefs.edit().putLong("last_event_id:" + hubUrl(), v).apply(); }
+    public void lastEventId(long v) { lastEventId(hubUrl(), v); }
+    public void lastEventId(String hub, long v) { prefs.edit().putLong("last_event_id:" + hub, v).apply(); }
     public boolean notificationPermissionAsked() { return prefs.getBoolean("notification_permission_asked", false); }
     public void markNotificationPermissionAsked() { prefs.edit().putBoolean("notification_permission_asked", true).apply(); }
     /** The UnifiedPush endpoint URL last registered with the hub, or "" when not registered. */
@@ -348,6 +350,13 @@ public final class SettingsStore {
     public void pushDistributor(String v) { prefs.edit().putString("push_distributor", v == null ? "" : v).apply(); }
     public boolean pushEnabled() { return !pushEndpoint().isEmpty() && !pushDistributor().isEmpty(); }
     /** Random per-install UnifiedPush registration token, created once. */
+    /** Proves an activity intent came from this app's own notification (MainActivity is exported). */
+    public String intentSecret() {
+        String v = prefs.getString("intent_secret", "");
+        if (v == null || v.isEmpty()) { v = UUID.randomUUID().toString(); prefs.edit().putString("intent_secret", v).apply(); }
+        return v;
+    }
+
     public String pushToken() {
         String v = prefs.getString("push_token", "");
         if (v == null || v.isEmpty()) { v = java.util.UUID.randomUUID().toString(); prefs.edit().putString("push_token", v).apply(); }

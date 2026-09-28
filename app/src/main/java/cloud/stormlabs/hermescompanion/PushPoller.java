@@ -47,9 +47,10 @@ public final class PushPoller extends JobService {
         try {
             SettingsStore store = new SettingsStore(c);
             if (store.apiKey().isEmpty()) return;
-            long since = store.lastEventId();
+            String hub = store.hubUrl();
+            long since = store.lastEventId(hub);
             boolean firstRun = since <= 0;
-            List<HubApi.Event> events = new HubApi(store.hubUrl(), store.hubKey()).events(since, 50);
+            List<HubApi.Event> events = new HubApi(hub, store.hubKey()).events(since, 50);
             long newest = since;
             for (HubApi.Event e : events) {
                 if (e.id > newest) newest = e.id;
@@ -60,7 +61,7 @@ public final class PushPoller extends JobService {
                 for (int i = hidden; i < fresh.size(); i++) Notifier.event(c, fresh.get(i));
                 if (!fresh.isEmpty()) Notifier.eventSummary(c, hidden);
             }
-            if (newest > since) store.lastEventId(newest);
+            if (newest > since) store.lastEventId(hub, newest);
         } catch (Exception ignored) { /* try again next interval */ }
     }
 

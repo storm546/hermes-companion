@@ -31,10 +31,10 @@ final class Speaker {
             ready = true;
             try { tts.setLanguage(Locale.getDefault()); } catch (Throwable ignored) {}
             tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
-                public void onStart(String id) { WakeWordService.speaking = true; }
-                public void onError(String id) { WakeWordService.speaking = false; if (done != null) done.onDone(id); }
-                public void onDone(String id) { WakeWordService.speaking = false; if (done != null) done.onDone(id); }
-                @Override public void onStop(String id, boolean interrupted) { WakeWordService.speaking = false; }
+                public void onStart(String id) { WakeWordService.speaking(true); }
+                public void onError(String id) { WakeWordService.speaking(false); if (done != null) done.onDone(id); }
+                public void onDone(String id) { WakeWordService.speaking(false); if (done != null) done.onDone(id); }
+                @Override public void onStop(String id, boolean interrupted) { WakeWordService.speaking(false); }
             });
             if (pendingText != null) { speak(pendingText, pendingId); pendingText = null; }
         };
@@ -74,7 +74,7 @@ final class Speaker {
         tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId);
     }
 
-    void stop() { pendingText = null; WakeWordService.speaking = false; try { if (tts != null) tts.stop(); } catch (Throwable ignored) {} }
+    void stop() { pendingText = null; WakeWordService.speaking(false); try { if (tts != null) tts.stop(); } catch (Throwable ignored) {} }
     boolean speaking() { try { return tts != null && tts.isSpeaking(); } catch (Throwable t) { return false; } }
-    void shutdown() { WakeWordService.speaking = false; try { if (tts != null) tts.shutdown(); } catch (Throwable ignored) {} tts = null; ready = false; }
+    void shutdown() { WakeWordService.speaking(false); try { if (tts != null) tts.shutdown(); } catch (Throwable ignored) {} tts = null; ready = false; }
 }

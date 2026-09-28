@@ -61,7 +61,8 @@ public final class PushReceiver extends BroadcastReceiver {
         if (action == null) return;
         SettingsStore store = new SettingsStore(c);
         String token = intent.getStringExtra("token");
-        if (token != null && !token.equals(store.pushToken())) return; // reply to a stale/foreign registration
+        // Exported receiver: without our registration token this could be any app injecting events.
+        if (token == null || !token.equals(store.pushToken())) return;
 
         switch (action) {
             case ACTION_NEW_ENDPOINT: {

@@ -78,8 +78,12 @@ public final class HermesVoiceSession extends VoiceInteractionSession implements
         super.onCreate();
         store = new SettingsStore(getContext());
         api = Backends.create(store);
+        apiProfile = store.profileId();
         runs = RunManager.get(getContext());
     }
+
+    /** The session outlives hide(): after a profile switch it must not keep talking to the old profile. */
+    private String apiProfile;
 
     // ── content view ────────────────────────────────────────────────────────────────────────────
 
@@ -242,6 +246,7 @@ public final class HermesVoiceSession extends VoiceInteractionSession implements
     @Override public void onShow(Bundle args, int flags) {
         super.onShow(args, flags);
         if (!shown) { shown = true; WakeWordService.suspend(); }
+        if (!store.profileId().equals(apiProfile)) { api = Backends.create(store); apiProfile = store.profileId(); sessionId = null; }
         boolean fromWake = args != null && args.getBoolean(ARG_FROM_WAKE);
         try {
             screenText = null; screenshotDataUrl = null; useScreen = true;
