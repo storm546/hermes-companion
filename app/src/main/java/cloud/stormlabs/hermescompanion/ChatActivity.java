@@ -426,7 +426,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         }
         String lastDay = "", lastRole = "", previousUser = "";
         HermesApi.Message lastReply = null;
-        for (HermesApi.Message m : history) if ("assistant".equals(m.role) && !m.content.trim().isEmpty()) lastReply = m;
+        for (HermesApi.Message m : history) if ("assistant".equals(m.role) && !DeviceActions.stripForDisplay(m.content).trim().isEmpty()) lastReply = m;
         for (HermesApi.Message m : history) {
             String day = day(m.timestamp);
             if (!day.equals(lastDay)) { datePill(day); lastDay = day; }
@@ -441,11 +441,11 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
             }
             if (!m.content.isEmpty() || !m.images.isEmpty()) {
                 groupedWithPrevious = m.role.equals(lastRole);
-                addBubble(m, messages);
-                lastRole = m.role;
+                View bubble = addBubble(m, messages);
+                if (bubble != null) lastRole = m.role;
                 StringBuilder report = "assistant".equals(m.role) ? reports.get(replyKey(sessionId, m.content)) : null;
                 if (report != null) messages.addView(actionChip(report.toString()), toolParams());
-                if (m == lastReply) messages.addView(replyActions(m, previousUser.startsWith("Rewrite this dictation")), match(-2));
+                if (bubble != null && m == lastReply) messages.addView(replyActions(m, previousUser.startsWith("Rewrite this dictation")), match(-2));
             } else if (!m.toolCalls.isEmpty()) lastRole = "tool";
             if ("user".equals(m.role)) previousUser = m.content;
             for (HermesApi.ToolCall t : m.toolCalls) messages.addView(toolCard(t), toolParams());
@@ -568,6 +568,8 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
 
     private View addBubble(HermesApi.Message m, LinearLayout into) {
         boolean mine = "user".equals(m.role);
+        String content = mine ? m.content : DeviceActions.parse(m.content).cleanText;
+        if ((mine ? content : DeviceActions.stripForDisplay(m.content)).trim().isEmpty() && m.images.isEmpty()) return null;
         LinearLayout wrap = new LinearLayout(this); wrap.setGravity(mine ? Gravity.END : Gravity.START);
         LinearLayout bubble = new LinearLayout(this); bubble.setOrientation(LinearLayout.VERTICAL);
         bubble.setPadding(dp(12), dp(8), dp(10), dp(5));
@@ -578,8 +580,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(220), -2); p.bottomMargin = dp(4);
             bubble.addView(iv, p);
         }
-        String content = mine ? m.content : DeviceActions.parse(m.content).cleanText;
-        if (!content.isEmpty()) {
+        if (!content.trim().isEmpty()) {
             View body = mine ? MarkdownView.text(this, content, Ui.TEXT, 15, lc) : MarkdownView.render(this, content, Ui.TEXT, 15, lc, fetcher());
             bubble.addView(body);
         }
@@ -977,6 +978,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
     private final List<HermesApi.SessionInfo> drawerSessions = new ArrayList<>();
 
     private void showSessionsDrawer() {
+        drawerFilter = "all";
         drawerDialog = new Dialog(this); drawerDialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout root = new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setBackgroundColor(Ui.BAR);
         LinearLayout hero = new LinearLayout(this); hero.setGravity(Gravity.CENTER_VERTICAL);
@@ -1086,6 +1088,10 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
             c.setOnClickListener(v -> { drawerFilter = key; renderDrawerChips(); renderDrawerList(drawerSearch == null ? "" : drawerSearch.getText().toString()); });
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, dp(32)); p.setMargins(0, 0, dp(6), 0);
             drawerChips.addView(c, p);
+            if (on) {
+                HorizontalScrollView scroll = (HorizontalScrollView) drawerChips.getParent();
+                scroll.post(() -> scroll.smoothScrollTo(c.getLeft() - dp(16), 0));
+            }
         }
     }
 
@@ -1120,7 +1126,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         }
         if (!inbox.isEmpty()) { drawerHeader("ESSENTIALS"); for (HermesApi.SessionInfo si : inbox) drawerList.addView(sessionRow(si), match(70)); }
         if (inbox.isEmpty() && pinnedList.isEmpty() && rest.isEmpty() && (q.length() < 3 || "needs".equals(drawerFilter))) {
-            TextView t = Ui.text(this, q.isEmpty() ? "Nothing here yet" : "No matching conversations", 13, Ui.SUB, false);
+            TextView t = Ui.text(this, "needs".equals(drawerFilter) ? "Nothing needs you right now" : q.isEmpty() ? "Nothing here yet" : "No matching conversations", 13, Ui.SUB, false);
             t.setPadding(dp(18), dp(20), 0, 0); drawerList.addView(t);
         }
         int localCount = inbox.size() + pinnedList.size() + rest.size();
@@ -1351,13 +1357,13 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         Sheets.Item[] tiles = visibleItems(
                 Sheets.Item.of(R.drawable.ic_camera, Ui.BLUE, "Camera", null, this::takePhoto),
                 Sheets.Item.of(R.drawable.ic_image, 0xff318f88, "Photos", null, this::pickPhoto),
-                Sheets.Item.of(R.drawable.ic_file, 0xff916239, "File", null, this::pickFile),
+                Sheets.Item.of(R.drawable.ic_attach, 0xff916239, "File", null, this::pickFile),
                 Sheets.Item.of(R.drawable.ic_file, 0xff318f88, "Document", null, this::pickDocument),
                 Sheets.Item.of(R.drawable.ic_search, 0xff3f82d0, "Recall", null, () -> Sheets.input(this, "What do you want to remember?", "Search memory and past conversations", "", "A person, decision, or topic", q -> sendText("Search your memory and our past conversations (session search) and tell me: " + q + ". Cite which conversation it came from.", false))),
                 Sheets.Item.of(R.drawable.ic_copy, 0xff5d56a0, "Clipboard", null, this::pasteClipboard),
                 Sheets.Item.of(R.drawable.ic_voice, 0xff7658b6, "Talk", null, this::startVoice),
-                Sheets.Item.of(R.drawable.ic_voice, 0xff7658b6, "Dictate", null, () -> startVoice(VoiceSheet.Mode.DICTATE)),
-                Sheets.Item.of(R.drawable.ic_camera, 0xff916239, "Receipt", null, () -> { receiptPhoto = true; takePhoto(); }),
+                Sheets.Item.of(R.drawable.ic_mic, 0xff7658b6, "Dictate", null, () -> startVoice(VoiceSheet.Mode.DICTATE)),
+                Sheets.Item.of(R.drawable.ic_file, 0xff916239, "Receipt", null, () -> { receiptPhoto = true; takePhoto(); }),
                 Sheets.Item.of(R.drawable.ic_home, 0xff318f88, "Shopping", null, () -> Sheets.input(this, "Add to shopping list", "What should Hermes add?", "", "Milk, bread…", items -> sendText("Add to my Home Assistant shopping list: " + items + ". Reply with the updated list.", false))),
                 Sheets.Item.of(R.drawable.ic_skills, 0xffb0793f, "Skills", null, () -> startActivity(new Intent(this, CatalogActivity.class).putExtra(CatalogActivity.EXTRA_SKILLS, true))),
                 Sheets.Item.of(R.drawable.ic_clock, 0xff916239, "Schedule", null, () -> startActivity(new Intent(this, JobsActivity.class).putExtra(JobsActivity.EXTRA_PROMPT, composer.getText().toString()))),

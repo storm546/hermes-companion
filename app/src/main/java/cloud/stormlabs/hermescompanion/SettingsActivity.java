@@ -14,6 +14,7 @@ import android.graphics.Shader;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
+import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.ImageButton;
@@ -162,19 +163,19 @@ public final class SettingsActivity extends Activity {
         LinearLayout voice = section("VOICE");
         addRow(voice, R.drawable.ic_mic, 0xff318f88, "Speech recognition",
                 speechRecognitionLabel(), true, v -> pickSpeechRecognition());
-        addRow(voice, R.drawable.ic_mic, 0xff3f82d0, "On-device model",
+        addRow(voice, R.drawable.ic_phone, 0xff3f82d0, "On-device model",
                 OnDeviceModel.installed(this) ? OnDeviceModel.NAME + " · installed" : OnDeviceModel.NAME + " · download ~116 MB", true,
                 v -> manageOnDeviceModel());
-        addRow(voice, R.drawable.ic_mic, 0xff318f88, "Whisper server",
+        addRow(voice, R.drawable.ic_server, 0xff318f88, "Whisper server",
                 store.whisperAddress() + " · self-hosted speech-to-text", true, v -> editWhisper());
         addRow(voice, R.drawable.ic_voice, 0xff3f82d0, "Speech language",
                 languageLabel(store.speechLanguage()), true, v -> pickLanguage());
         addRow(voice, R.drawable.ic_voice, 0xff7658b6, "Voice engine",
                 engineLabel(), true, v -> pickEngine());
-        addToggle(voice, R.drawable.ic_voice, 0xff416f9f, "Speak replies",
+        addToggle(voice, R.drawable.ic_speaker, 0xff416f9f, "Speak replies",
                 "Read answers aloud when you ask by voice", store.speakReplies(),
                 checked -> store.speakReplies(checked));
-        addToggle(voice, R.drawable.ic_mic, 0xffb0793f, "Conversation mode",
+        addToggle(voice, R.drawable.ic_reply, 0xffb0793f, "Conversation mode",
                 "Keep listening after each spoken reply", store.conversationMode(),
                 checked -> store.conversationMode(checked));
         addToggle(voice, R.drawable.ic_mic, 0xff7658b6, "Wake word \"Hermes\"", wakeSubtitle(),
@@ -295,7 +296,8 @@ public final class SettingsActivity extends Activity {
         copy.setPadding(dp(14), 0, dp(6), 0);
         copy.addView(Ui.text(this, title, 15, Ui.TEXT, false));
         TextView sub = Ui.text(this, subtitle, 12, Ui.SUB, false);
-        sub.setSingleLine(true);
+        sub.setMaxLines(2);
+        sub.setEllipsize(TextUtils.TruncateAt.END);
         copy.addView(sub);
         row.addView(copy, new LinearLayout.LayoutParams(0, -2, 1));
         return row;

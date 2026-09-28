@@ -103,7 +103,7 @@ public final class JobsActivity extends Activity {
         ImageButton back = Ui.icon(this, R.drawable.ic_back, "Back");
         back.setOnClickListener(v -> finish());
         bar.addView(back, new LinearLayout.LayoutParams(dp(52), dp(56)));
-        bar.addView(Ui.text(this, "Jobs", 19, Ui.TEXT, true), new LinearLayout.LayoutParams(0, -2, 1));
+        bar.addView(Ui.text(this, "Agents", 19, Ui.TEXT, true), new LinearLayout.LayoutParams(0, -2, 1));
         ImageButton refresh = Ui.icon(this, R.drawable.ic_refresh, "Refresh");
         refresh.setOnClickListener(v -> load());
         bar.addView(refresh, new LinearLayout.LayoutParams(dp(48), dp(56)));
@@ -155,7 +155,7 @@ public final class JobsActivity extends Activity {
         titleRow.addView(stateChip(job), new LinearLayout.LayoutParams(-2, -2));
         card.addView(titleRow, match(-2));
 
-        TextView schedule = Ui.text(this, job.schedule.isEmpty() ? "No schedule" : job.schedule, 13, Ui.SUB, false);
+        TextView schedule = Ui.text(this, job.schedule.isEmpty() ? "No schedule" : humanSchedule(job.schedule), 13, Ui.SUB, false);
         schedule.setTypeface(Typeface.MONOSPACE);
         schedule.setPadding(0, dp(6), 0, 0);
         card.addView(schedule, match(-2));
@@ -165,7 +165,7 @@ public final class JobsActivity extends Activity {
         if (!job.nextRunAt.isEmpty() && !job.paused()) runInfo.append("Next ").append(TimeFmt.relative(job.nextRunAt));
         if (!job.lastRunAt.isEmpty()) {
             if (runInfo.length() > 0) runInfo.append("  ·  ");
-            runInfo.append("Last ").append(TimeFmt.relative(job.lastRunAt));
+            runInfo.append("Last run ").append(TimeFmt.relative(job.lastRunAt).replaceAll("(\\d+)(m|h|d|w|mo) ago$", "$1 $2 ago"));
         }
         if (runInfo.length() > 0) {
             TextView runs = Ui.text(this, runInfo.toString(), 12, Ui.FAINT, false);
@@ -191,6 +191,34 @@ public final class JobsActivity extends Activity {
         LinearLayout outer = new LinearLayout(this);
         outer.addView(wrapper, cp);
         return outer;
+    }
+
+    static String humanSchedule(String schedule) {
+        if (schedule == null) return null;
+        if (schedule.matches("every \\d+m")) {
+            int minutes;
+            try { minutes = Integer.parseInt(schedule.substring(6, schedule.length() - 1)); }
+            catch (NumberFormatException e) { return schedule; }
+            if (minutes <= 0) return schedule;
+            if (minutes == 1440) return "Every day";
+            if (minutes % 60 == 0) return "Every " + minutes / 60 + " h";
+            return "Every " + minutes + " min";
+        }
+        String[] fields = schedule.split("\\s+");
+        if (fields.length == 5 && "*".equals(fields[2]) && "*".equals(fields[3]) && "*".equals(fields[4])
+                && fields[0].matches("\\d{1,2}") && fields[1].matches("\\d{1,2}(,\\d{1,2})*")) {
+            int minute = Integer.parseInt(fields[0]);
+            if (minute > 59) return schedule;
+            StringBuilder times = new StringBuilder("Daily at ");
+            for (String hour : fields[1].split(",")) {
+                int h = Integer.parseInt(hour);
+                if (h > 23) return schedule;
+                if (times.length() > 9) times.append(", ");
+                times.append(String.format(Locale.ROOT, "%02d:%02d", h, minute));
+            }
+            return times.toString();
+        }
+        return schedule;
     }
 
     private View stateChip(HermesApi.Job job) {
