@@ -415,7 +415,12 @@ public final class HermesVoiceSession extends VoiceInteractionSession implements
             try {
                 String raw = SpeechRecognition.transcribe(getContext(), store, pcm);
                 String text = fromWake ? WakeWordService.stripWake(raw) : raw.trim();
-                main.post(() -> { if (text.isEmpty()) statusLine.setText("Nothing recognised · tap the mic to retry"); else submit(text, true); });
+                main.post(() -> {
+                    if (!text.isEmpty()) submit(text, true);
+                    // Only "Hermes" made it into the take: the command is still coming, so listen for it.
+                    else if (fromWake && !raw.trim().isEmpty()) startListening(false);
+                    else statusLine.setText("Nothing recognised · tap the mic to retry");
+                });
             } catch (Exception e) {
                 main.post(() -> statusLine.setText("Speech recognition failed · type below"));
             }
@@ -438,8 +443,12 @@ public final class HermesVoiceSession extends VoiceInteractionSession implements
 
     // ── sending ─────────────────────────────────────────────────────────────────────────────────
 
+    private String lastText;
+    private boolean lastVoice;
+
     private void submit(String text, boolean voice) {
         if (text == null || text.trim().isEmpty()) return;
+        lastText = text; lastVoice = voice;
         stopListening();
         transcriptLine.setText(text);
         resolveSession(() -> {
@@ -466,8 +475,20 @@ public final class HermesVoiceSession extends VoiceInteractionSession implements
 
     @Override public void onRunUpdate(RunManager.LiveRun run, String kind) {
         if (currentRun == null || !run.sessionId.equals(currentRun.sessionId) || run != currentRun) return;
+        if (RunManager.UPDATE_ERROR.equals(kind) && resendInFreshSession(run)) return;
         if (RunManager.UPDATE_FINISHED.equals(kind) || RunManager.UPDATE_ERROR.equals(kind)) finishRun(run);
         else render(run);
+    }
+
+    /** The saved assistant session was deleted (drawer, another client): start a fresh one and send again, once. */
+    private boolean resendInFreshSession(RunManager.LiveRun run) {
+        if (lastText == null || run.error == null || !run.error.contains("Session not found") || !run.sessionId.equals(store.assistantSessionId())) return false;
+        store.assistantSessionId(null);
+        runs.forget(run.sessionId);
+        currentRun = null; sessionId = null;
+        submit(lastText, lastVoice);
+        lastText = null; // submit() set it again; a second 404 should show, not loop
+        return true;
     }
 
     private void render(RunManager.LiveRun run) {
@@ -480,7 +501,7 @@ public final class HermesVoiceSession extends VoiceInteractionSession implements
         toolLine.setText(run.lastToolLine);
         stopButton.setVisibility(run.active() ? View.VISIBLE : View.GONE);
         micButton.setVisibility(run.active() ? View.GONE : (getContext().checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED ? View.VISIBLE : View.GONE));
-        statusLine.setText(run.approval != null ? "Waiting for your approval" : run.active() ? (run.lastToolLine.isEmpty() ? "Thinking…" : "Working…") : "Hermes");
+        statusLine.setText(run.error != null ? run.error : run.approval != null ? "Waiting for your approval" : run.active() ? (run.lastToolLine.isEmpty() ? "Thinking…" : "Working…") : "Hermes");
         renderApproval(run);
         capReplyHeight();
     }
@@ -523,7 +544,7 @@ public final class HermesVoiceSession extends VoiceInteractionSession implements
         }
         boolean shouldSpeak = run.voice && !run.spoken && store.speakReplies();
         if (shouldSpeak) { run.spoken = true; speak(Markdown.speakable(run.finalText())); }
-        else if (store.conversationMode() && run.voice) startListening(true);
+        else if (store.conversationMode() && run.voice && run.error == null) startListening(true);
         if (currentRun == run) currentRun = null;
         runs.forget(run.sessionId);
     }

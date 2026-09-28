@@ -16,6 +16,7 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
+import android.util.Log;
 import android.service.voice.VoiceInteractionSession;
 
 import com.k2fsa.sherpa.onnx.FeatureConfig;
@@ -231,7 +232,7 @@ public final class WakeWordService extends Service {
             boolean open = false;
             while (!stopped) {
                 if (suspended()) {
-                    if (rec != null) { rec.stop(); rec.release(); rec = null; micHeld = false; kws.reset(stream); open = false; java.util.Arrays.fill(ring, (short) 0); }
+                    if (rec != null) { Log.i("WakeWord", "suspended"); rec.stop(); rec.release(); rec = null; micHeld = false; kws.reset(stream); open = false; java.util.Arrays.fill(ring, (short) 0); }
                     SystemClock.sleep(200);
                     continue;
                 }
@@ -242,6 +243,7 @@ public final class WakeWordService extends Service {
                     if (rec.getState() != AudioRecord.STATE_INITIALIZED) throw new IllegalStateException("Microphone unavailable");
                     rec.startRecording();
                     micHeld = true;
+                    Log.i("WakeWord", "listening, record state " + rec.getRecordingState());
                 }
                 int n = rec.read(buf, 0, buf.length);
                 if (n < 0) throw new IllegalStateException("Microphone read failed: " + n);
@@ -274,6 +276,7 @@ public final class WakeWordService extends Service {
                     String keyword = kws.getResult(stream).getKeyword();
                     if (keyword.isEmpty()) continue;
                     kws.reset(stream);
+                    Log.i("WakeWord", "keyword " + keyword);
                     if (WAKE.equals(keyword)) {
                         short[] preroll = new short[ring.length];
                         for (int i = 0; i < ring.length; i++) preroll[i] = ring[(ringPos + i) % ring.length];
@@ -324,7 +327,6 @@ public final class WakeWordService extends Service {
         abort = false;
         showFailed = false;
         main.post(() -> onWake(overlay));
-        VoiceRecorder.Endpointer ep = new VoiceRecorder.Endpointer(1300, 6000, ambient);
         ByteArrayOutputStream pcm = new ByteArrayOutputStream();
         byte[] bytes = new byte[buf.length * 2];
         // The pre-roll may end with the tail of "Hermes": keep it in the audio but not in the end-of-speech
@@ -337,6 +339,9 @@ public final class WakeWordService extends Service {
             pcm.write(bytes, 0, n * 2);
             if (Math.sqrt(sum / n) > Math.max(350, ambient * 2.6)) prerollSpeech = true;
         }
+        // Detection lags the keyword by ~0.5 s, so a short one-breath command ("Hermes, stop") can be
+        // over before live audio starts: then waiting the full 6 s for speech only delays it.
+        VoiceRecorder.Endpointer ep = new VoiceRecorder.Endpointer(1300, prerollSpeech ? 2500 : 6000, ambient);
         long started = SystemClock.elapsedRealtime();
         while (!stopped && !abort && SystemClock.elapsedRealtime() - started < 30_000) {
             int n = rec.read(buf, 0, buf.length);
