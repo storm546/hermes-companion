@@ -996,18 +996,22 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         hero.setContentDescription("Profile " + profile + ", tap to switch");
         hero.setOnClickListener(v -> { if (drawerDialog != null) drawerDialog.dismiss(); Profiles.show(this); });
         root.addView(hero, match(-2));
-        HorizontalScrollView shortcutsScroll = new HorizontalScrollView(this); shortcutsScroll.setHorizontalScrollBarEnabled(false);
-        LinearLayout shortcuts = new LinearLayout(this); shortcuts.setPadding(dp(10), dp(8), dp(10), dp(4));
-        shortcuts.addView(drawerTile(R.drawable.ic_new, Ui.BLUE, "New", () -> createSession("New conversation")), new LinearLayout.LayoutParams(dp(68), dp(66)));
-        if (features().approvals) shortcuts.addView(drawerTile(R.drawable.ic_bolt, Ui.AMBER, "Needs you", () -> { drawerFilter = "needs"; renderDrawerChips(); renderDrawerList(drawerSearch.getText().toString()); }), new LinearLayout.LayoutParams(dp(68), dp(66)));
-        if (features().jobs) shortcuts.addView(drawerTile(R.drawable.ic_clock, 0xff916239, "Agents", () -> startActivity(new Intent(this, JobsActivity.class))), new LinearLayout.LayoutParams(dp(68), dp(66)));
-        if (features().skills) shortcuts.addView(drawerTile(R.drawable.ic_skills, 0xff7658b6, "Skills", () -> startActivity(new Intent(this, CatalogActivity.class).putExtra(CatalogActivity.EXTRA_SKILLS, true))), new LinearLayout.LayoutParams(dp(68), dp(66)));
-        shortcuts.addView(drawerTile(R.drawable.ic_pulse, 0xff318f88, "Status", () -> startActivity(new Intent(this, StatusActivity.class))), new LinearLayout.LayoutParams(dp(68), dp(66)));
-        if (features().hub) shortcuts.addView(drawerTile(R.drawable.ic_server, 0xff4d675f, "Homelab", () -> startActivity(new Intent(this, OpsActivity.class))), new LinearLayout.LayoutParams(dp(68), dp(66)));
-        shortcuts.addView(drawerTile(R.drawable.ic_home, 0xff318f88, "Home", () -> startActivity(new Intent(this, HomeActivity.class))), new LinearLayout.LayoutParams(dp(68), dp(66)));
-        if (store.essentialsReady()) shortcuts.addView(drawerTile(R.drawable.ic_compose, 0xff4d675f, "Capture", this::openCaptureLane), new LinearLayout.LayoutParams(dp(68), dp(66)));
-        shortcuts.addView(drawerTile(R.drawable.ic_settings, 0xff5d56a0, "Settings", () -> startActivity(new Intent(this, SettingsActivity.class))), new LinearLayout.LayoutParams(dp(68), dp(66)));
-        shortcutsScroll.addView(shortcuts); root.addView(shortcutsScroll, match(-2));
+        LinearLayout shortcuts = new LinearLayout(this); shortcuts.setOrientation(LinearLayout.VERTICAL); shortcuts.setPadding(dp(10), dp(8), dp(10), dp(4));
+        List<View> tiles = new ArrayList<>();
+        tiles.add(drawerTile(R.drawable.ic_new, Ui.BLUE, "New", () -> createSession("New conversation")));
+        if (features().jobs) tiles.add(drawerTile(R.drawable.ic_clock, 0xff916239, "Agents", () -> startActivity(new Intent(this, JobsActivity.class))));
+        if (features().skills) tiles.add(drawerTile(R.drawable.ic_skills, 0xff7658b6, "Skills", () -> startActivity(new Intent(this, CatalogActivity.class).putExtra(CatalogActivity.EXTRA_SKILLS, true))));
+        tiles.add(drawerTile(R.drawable.ic_pulse, 0xff318f88, "Status", () -> startActivity(new Intent(this, StatusActivity.class))));
+        if (features().hub) tiles.add(drawerTile(R.drawable.ic_server, 0xff4d675f, "Homelab", () -> startActivity(new Intent(this, OpsActivity.class))));
+        tiles.add(drawerTile(R.drawable.ic_home, 0xff318f88, "Home", () -> startActivity(new Intent(this, HomeActivity.class))));
+        if (store.essentialsReady()) tiles.add(drawerTile(R.drawable.ic_compose, 0xff4d675f, "Capture", this::openCaptureLane));
+        tiles.add(drawerTile(R.drawable.ic_settings, 0xff5d56a0, "Settings", () -> startActivity(new Intent(this, SettingsActivity.class))));
+        for (int i = 0; i < tiles.size(); i += 5) {
+            LinearLayout row = new LinearLayout(this);
+            for (int j = 0; j < 5; j++) row.addView(i + j < tiles.size() ? tiles.get(i + j) : new View(this), new LinearLayout.LayoutParams(0, dp(66), 1));
+            shortcuts.addView(row, match(-2));
+        }
+        root.addView(shortcuts, match(-2));
         drawerSearch = new EditText(this); drawerSearch.setTextColor(Ui.TEXT); drawerSearch.setHintTextColor(Ui.FAINT);
         drawerSearch.setHint("Search conversations"); drawerSearch.setTextSize(14); drawerSearch.setSingleLine(true);
         drawerSearch.setPadding(dp(14), 0, dp(14), 0); drawerSearch.setBackground(Ui.stroke(this, Ui.RAISED, Ui.LINE, 12));
@@ -1044,8 +1048,10 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         ImageView image = new ImageView(this); image.setImageResource(icon); image.setImageTintList(ColorStateList.valueOf(Color.WHITE));
         image.setPadding(dp(8), dp(8), dp(8), dp(8)); image.setBackground(Ui.gradient(this, Ui.lighten(color, 24), color, 11));
         t.addView(image, new LinearLayout.LayoutParams(dp(36), dp(36)));
-        TextView l = Ui.text(this, label, 11, Ui.SUB, false); l.setPadding(0, dp(4), 0, 0); t.addView(l);
-        t.setOnClickListener(v -> { if (drawerDialog != null && !"Needs you".equals(label)) drawerDialog.dismiss(); action.run(); });
+        TextView l = Ui.text(this, label, 11, Ui.SUB, false); l.setPadding(0, dp(4), 0, 0);
+        l.setGravity(Gravity.CENTER); l.setSingleLine(true); l.setEllipsize(TextUtils.TruncateAt.END);
+        t.addView(l, new LinearLayout.LayoutParams(-1, -2));
+        t.setOnClickListener(v -> { if (drawerDialog != null) drawerDialog.dismiss(); action.run(); });
         t.setContentDescription(label);
         return t;
     }
@@ -1201,13 +1207,13 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         name.setSingleLine(true); name.setEllipsize(TextUtils.TruncateAt.END); mid.addView(name);
         String kind = kindOf(si);
         String prefix = kind.equals("chats") ? "" : (kind.equals("auto") ? "⏱ " : "◆ " + si.source + " · ");
-        TextView prev = Ui.text(this, working ? "Hermes is working…" : prefix + previewOf(si), 13, working ? Ui.AMBER : Ui.SUB, false);
+        TextView prev = Ui.text(this, working ? "Hermes is working…" : prefix + (kind.equals("auto") ? scheduledPreview(previewOf(si)) : previewOf(si)), 13, working ? Ui.AMBER : Ui.SUB, false);
         prev.setSingleLine(true); prev.setEllipsize(TextUtils.TruncateAt.END); mid.addView(prev);
         row.addView(mid, new LinearLayout.LayoutParams(0, -2, 1));
         LinearLayout right = new LinearLayout(this); right.setOrientation(LinearLayout.VERTICAL); right.setGravity(Gravity.END);
         TextView when = Ui.text(this, relTime(si.lastActive), 11, si.unread ? Ui.BLUE : Ui.FAINT, false); when.setGravity(Gravity.END); right.addView(when);
-        if (si.unread || si.pinned) {
-            TextView badge = Ui.text(this, si.unread ? "●" : "PIN", si.unread ? 12 : 9, si.unread ? Ui.BLUE : Ui.FAINT, true);
+        if (si.unread) {
+            TextView badge = Ui.text(this, "●", 12, Ui.BLUE, true);
             badge.setGravity(Gravity.END); badge.setPadding(0, dp(4), 0, 0); right.addView(badge);
         }
         row.addView(right, new LinearLayout.LayoutParams(-2, -2));
@@ -1218,6 +1224,14 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
     /** Sessions the Essentials inbox owns: follow-ups on captures, not the user's own conversations. */
     private static boolean isInboxSession(HermesApi.SessionInfo si) { return si != null && n(si.displayTitle(), "").trim().toLowerCase(Locale.ROOT).startsWith("essentials"); }
     private static String previewOf(HermesApi.SessionInfo si) { String p = n(si.preview, "").trim(); if (!p.isEmpty()) return p; String m = n(si.model, "").trim(); return m.isEmpty() ? "No messages yet" : "Model · " + m; }
+    static String scheduledPreview(String preview) {
+        String cleaned = preview.trim();
+        if (cleaned.startsWith("[IMPORTANT:")) {
+            int end = cleaned.indexOf(']');
+            cleaned = end >= 0 ? cleaned.substring(end + 1).trim() : ""; // previews are truncated, often mid-preamble
+        }
+        return cleaned.isEmpty() ? "Scheduled run" : cleaned;
+    }
 
     private void switchSession(HermesApi.SessionInfo s) { saveDraft(); pinned = s.pinned; openSession(s.id, s.displayTitle(), s.model); }
 
@@ -1293,7 +1307,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
                 Sheets.Item.of(R.drawable.ic_edit, 0xff3f82d0, "Rename", "Change the title", () -> prompt("Rename conversation", si.displayTitle(), value -> network.submit(() -> {
                     HermesApi.Result r = api.renameSession(si.id, value); runOnUiThread(() -> { toast(r.text); if (si.id.equals(sessionId) && r.ok) { title = value; titleView.setText(value); } loadDrawerSessions(); });
                 }))),
-                Sheets.Item.of(R.drawable.ic_session, 0xff7658b6, si.pinned ? "Unpin" : "Pin", si.pinned ? "Move out of the pinned group" : "Keep this at the top", () -> network.submit(() -> {
+                Sheets.Item.of(R.drawable.ic_pin, 0xff7658b6, si.pinned ? "Unpin" : "Pin", si.pinned ? "Move out of the pinned group" : "Keep this at the top", () -> network.submit(() -> {
                     HermesApi.Result r = api.pinSession(si.id, !si.pinned); runOnUiThread(() -> { toast(r.text); loadDrawerSessions(); });
                 })),
                 Sheets.Item.of(R.drawable.ic_info, 0xff318f88, si.unread ? "Mark read" : "Mark unread", "Flag it for later", () -> network.submit(() -> {
@@ -1566,7 +1580,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         Sheets.Item[] tiles = {
                 Sheets.Item.of(R.drawable.ic_assistant, 0xff3f82d0, "Model", null, this::showModelPicker),
                 Sheets.Item.of(R.drawable.ic_edit, 0xff4d7fc4, "Rename", null, () -> prompt("Rename conversation", title, this::rename)),
-                Sheets.Item.of(R.drawable.ic_session, 0xff7658b6, pinned ? "Unpin" : "Pin", null, this::togglePin),
+                Sheets.Item.of(R.drawable.ic_pin, 0xff7658b6, pinned ? "Unpin" : "Pin", null, this::togglePin),
                 Sheets.Item.of(R.drawable.ic_fork, 0xff916239, "Fork", null, () -> prompt("Fork conversation", title + " fork", this::forkSession)),
                 Sheets.Item.of(R.drawable.ic_share, 0xff318f88, "Export", null, this::shareTranscript),
                 Sheets.Item.of(R.drawable.ic_archive, 0xff4d675f, "Archive", null, this::archiveCurrent),
