@@ -1,0 +1,76 @@
+package cloud.stormlabs.hermescompanion;
+
+import android.app.Activity;
+import android.content.Intent;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Switching between saved connections: other Hermes profiles on the same gateway (served at
+ * {@code /p/<profile>} when it multiplexes them), another Hermes server, or a Claude Code bridge.
+ */
+final class Profiles {
+    private Profiles() {}
+
+    private static final Pattern PROFILE_PATH = Pattern.compile("/p/([^/?#]+)/?$");
+
+    /** "Worker" for …/p/worker; otherwise "Hermes" (the host is shown beside it anyway). */
+    static String defaultName(String endpoint) {
+        Matcher m = PROFILE_PATH.matcher(UrlUtils.normalize(endpoint));
+        if (!m.find()) return "Hermes";
+        String p = m.group(1);
+        return p.substring(0, 1).toUpperCase(Locale.ROOT) + p.substring(1);
+    }
+
+    /** host:port/path without the scheme, for subtitles. */
+    static String where(String endpoint) {
+        String url = UrlUtils.normalize(endpoint);
+        int s = url.indexOf("://");
+        return s < 0 ? url : url.substring(s + 3);
+    }
+
+    /** The gateway root with any /p/<profile> suffix removed. */
+    static String serverRoot(String endpoint) { return PROFILE_PATH.matcher(UrlUtils.normalize(endpoint)).replaceFirst(""); }
+
+    static void show(Activity a) {
+        SettingsStore store = new SettingsStore(a);
+        List<SettingsStore.Profile> all = store.profiles();
+        List<Sheets.Item> items = new ArrayList<>();
+        for (SettingsStore.Profile p : all) {
+            boolean current = p.id.equals(store.profileId());
+            String sub = (current ? "Current · " : "") + ("Hermes".equals(p.type) ? "" : p.type + " · ") + where(p.endpoint);
+            items.add(Sheets.Item.of(R.drawable.ic_session, current ? Ui.GREEN : Ui.BLUE, p.name, sub, () -> { if (!current) switchTo(a, p.id); }));
+        }
+        items.add(Sheets.Item.of(R.drawable.ic_new, Ui.BLUE, "Add profile", "Another Hermes profile or server",
+                () -> a.startActivity(new Intent(a, ConnectionActivity.class).putExtra(ConnectionActivity.EXTRA_NEW_PROFILE, true))));
+        if (all.size() > 1) items.add(Sheets.Item.of(R.drawable.ic_settings, 0xff4d675f, "Remove a profile", null, () -> remove(a)));
+        Sheets.actions(a, "Profiles", "Talk to another Hermes profile or server", items.toArray(new Sheets.Item[0]));
+    }
+
+    private static void remove(Activity a) {
+        SettingsStore store = new SettingsStore(a);
+        List<Sheets.Item> items = new ArrayList<>();
+        for (SettingsStore.Profile p : store.profiles()) {
+            if (p.id.equals(store.profileId())) continue;
+            items.add(Sheets.Item.danger(R.drawable.ic_session, "Remove " + p.name, where(p.endpoint), () ->
+                    Sheets.confirm(a, "Remove " + p.name + "?", "Its saved API key is deleted from this phone. Conversations stay on the server.",
+                            "Remove", true, () -> store.removeProfile(p.id))));
+        }
+        Sheets.actions(a, "Remove a profile", "The current profile can't be removed", items.toArray(new Sheets.Item[0]));
+    }
+
+    static void switchTo(Activity a, String id) {
+        if (new SettingsStore(a).switchProfile(id)) restart(a);
+    }
+
+    /** Every screen caches its client and session, so re-enter through the router with a clean task. */
+    static void restart(Activity a) {
+        a.startActivity(new Intent(a, MainActivity.class).putExtra(MainActivity.EXTRA_OPEN_CHAT, true)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
+        a.finish();
+    }
+}

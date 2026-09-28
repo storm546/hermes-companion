@@ -6,11 +6,17 @@ import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import android.util.Base64;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
 import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
@@ -45,6 +51,96 @@ public final class SettingsStore {
         return current;
     }
     public void sessionId(String value) { prefs.edit().putString(keyFor("session", serverType()), SessionIds.normalize(value)).apply(); }
+    /* ---- profiles ----
+       The active profile lives in the keys every screen already reads (server_type plus that type's
+       endpoint/api_key/session slot, and assistant_session); other profiles wait in "profiles" with
+       their keys still sealed. Switching swaps them. */
+    public static final class Profile {
+        public final String id, name, type, endpoint;
+        Profile(String id, String name, String type, String endpoint) { this.id = id; this.name = name; this.type = type; this.endpoint = endpoint; }
+    }
+    public String profileId() { return prefs.getString("profile_id", "default"); }
+    public String profileName() {
+        String n = prefs.getString("profile_name", "");
+        return n == null || n.trim().isEmpty() ? Profiles.defaultName(endpoint()) : n;
+    }
+    public void profileName(String v) { prefs.edit().putString("profile_name", v == null ? "" : v.trim()).apply(); }
+
+    /** Every profile, the active one first. */
+    public List<Profile> profiles() {
+        List<Profile> out = new ArrayList<>();
+        out.add(new Profile(profileId(), profileName(), serverType(), endpoint()));
+        JSONArray saved = savedProfiles();
+        for (int i = 0; i < saved.length(); i++) {
+            JSONObject o = saved.optJSONObject(i);
+            if (o == null) continue;
+            String name = o.optString("name"), url = o.optString("endpoint");
+            out.add(new Profile(o.optString("id"), name.isEmpty() ? Profiles.defaultName(url) : name, o.optString("type", "Hermes"), url));
+        }
+        return out;
+    }
+
+    /** Parks the active profile and makes a new one active, starting from a fresh conversation. */
+    public void addProfile(String name, String type, String endpoint, String key) {
+        JSONArray saved = savedProfiles();
+        saved.put(activeAsJson());
+        String sealed;
+        try { sealed = seal(Keys.clean(key), KEY_ALIAS); }
+        catch (Exception e) { throw new IllegalStateException("Could not protect API key", e); }
+        prefs.edit().putString("profiles", saved.toString())
+                .putString("profile_id", UUID.randomUUID().toString()).putString("profile_name", name == null ? "" : name.trim())
+                .putString("server_type", type).putString(keyFor("endpoint", type), UrlUtils.normalize(endpoint))
+                .putString(keyFor("api_key", type), sealed).remove(keyFor("session", type)).remove("assistant_session")
+                .apply();
+    }
+
+    /** False if {@code id} is already active or unknown. */
+    public boolean switchProfile(String id) {
+        if (id == null || id.equals(profileId())) return false;
+        JSONArray saved = savedProfiles(), rest = new JSONArray();
+        JSONObject target = null;
+        for (int i = 0; i < saved.length(); i++) {
+            JSONObject o = saved.optJSONObject(i);
+            if (o == null) continue;
+            if (target == null && id.equals(o.optString("id"))) target = o; else rest.put(o);
+        }
+        if (target == null) return false;
+        rest.put(activeAsJson());
+        String type = target.optString("type", "Hermes");
+        prefs.edit().putString("profiles", rest.toString())
+                .putString("profile_id", id).putString("profile_name", target.optString("name"))
+                .putString("server_type", type).putString(keyFor("endpoint", type), target.optString("endpoint"))
+                .putString(keyFor("api_key", type), target.optString("key")).putString(keyFor("session", type), target.optString("session"))
+                .putString("assistant_session", target.optString("assistant_session"))
+                .apply();
+        return true;
+    }
+
+    /** Forgets a parked profile and its key; the active one can't be removed. */
+    public void removeProfile(String id) {
+        JSONArray saved = savedProfiles(), rest = new JSONArray();
+        for (int i = 0; i < saved.length(); i++) {
+            JSONObject o = saved.optJSONObject(i);
+            if (o != null && !o.optString("id").equals(id)) rest.put(o);
+        }
+        prefs.edit().putString("profiles", rest.toString()).apply();
+    }
+
+    private JSONArray savedProfiles() {
+        try { return new JSONArray(prefs.getString("profiles", "[]")); } catch (Exception e) { return new JSONArray(); }
+    }
+
+    private JSONObject activeAsJson() {
+        String type = serverType();
+        JSONObject o = new JSONObject();
+        try {
+            o.put("id", profileId()).put("name", prefs.getString("profile_name", "")).put("type", type).put("endpoint", endpoint())
+                    .put("key", prefs.getString(keyFor("api_key", type), "")).put("session", prefs.getString(keyFor("session", type), ""))
+                    .put("assistant_session", prefs.getString("assistant_session", ""));
+        } catch (Exception ignored) { }
+        return o;
+    }
+
     public boolean speakReplies() { return prefs.getBoolean("speak", true); }
     public void speakReplies(boolean value) { prefs.edit().putBoolean("speak", value).apply(); }
     public boolean wakeEnabled() { return prefs.getBoolean("wake", false); }

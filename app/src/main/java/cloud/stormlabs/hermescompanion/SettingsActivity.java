@@ -96,6 +96,9 @@ public final class SettingsActivity extends Activity {
                 v -> startActivity(new Intent(this, PermissionCentreActivity.class)));
 
         LinearLayout connection = section("CONNECTION");
+        int saved = store.profiles().size();
+        addRow(connection, R.drawable.ic_session, 0xff3f82d0, "Profile",
+                store.profileName() + (saved > 1 ? " · " + saved + " saved · tap to switch" : " · tap to add another"), true, v -> Profiles.show(this));
         java.util.List<Sheets.Choice> serverTypeChoices = new java.util.ArrayList<>();
         serverTypeChoices.add(new Sheets.Choice("Hermes", "Hermes", "Hermes".equals(store.serverType())));
         serverTypeChoices.add(new Sheets.Choice("Claude Code", "Claude Code", "Claude Code".equals(store.serverType())));

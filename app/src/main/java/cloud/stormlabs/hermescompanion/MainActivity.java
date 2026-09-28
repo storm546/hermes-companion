@@ -24,7 +24,7 @@ public final class MainActivity extends Activity {
     public static final String ACTION_NEW_CHAT="cloud.stormlabs.hermescompanion.NEW_CHAT";
     private final ExecutorService network=Executors.newSingleThreadExecutor(); private SettingsStore store; private TextView status;
     @Override public void onCreate(Bundle b){super.onCreate(b);CrashReporter.install(this);try{Ui.legacyWindowInsets(this);getWindow().setStatusBarColor(Ui.BG);getWindow().setNavigationBarColor(Ui.BG);store=new SettingsStore(this);Notifier.cancelWakeHeard(this);WakeWordService.ensure(this);PushPoller.schedule(this);PushPoller.pollOnce(this);buildSplash();route();}catch(Throwable t){CrashReporter.show(this,t);}}
-    private void buildSplash(){LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setGravity(Gravity.CENTER);root.setBackgroundColor(Ui.BG);root.addView(Ui.avatar(this,"Hermes",Ui.BLUE,72),new LinearLayout.LayoutParams(Ui.dp(this,72),Ui.dp(this,72)));TextView name=Ui.text(this,"Hermes",21,Ui.TEXT,true);name.setPadding(0,Ui.dp(this,14),0,0);root.addView(name);status=Ui.text(this,"Opening conversation…",13,Ui.SUB,false);status.setPadding(0,Ui.dp(this,6),0,Ui.dp(this,18));root.addView(status);ProgressBar p=new ProgressBar(this);p.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(Ui.BLUE));root.addView(p,new LinearLayout.LayoutParams(Ui.dp(this,28),Ui.dp(this,28)));setContentView(root);}
+    private void buildSplash(){LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setGravity(Gravity.CENTER);root.setBackgroundColor(Ui.BG);String profile=store.profileName();root.addView(Ui.avatar(this,profile,Ui.BLUE,72),new LinearLayout.LayoutParams(Ui.dp(this,72),Ui.dp(this,72)));TextView name=Ui.text(this,profile,21,Ui.TEXT,true);name.setPadding(0,Ui.dp(this,14),0,0);root.addView(name);status=Ui.text(this,"Opening conversation…",13,Ui.SUB,false);status.setPadding(0,Ui.dp(this,6),0,Ui.dp(this,18));root.addView(status);ProgressBar p=new ProgressBar(this);p.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(Ui.BLUE));root.addView(p,new LinearLayout.LayoutParams(Ui.dp(this,28),Ui.dp(this,28)));setContentView(root);}
     /** Capture is the primary action: land there, and reach the chat lane on demand. */
     private void route(){
         android.net.Uri deepLink=getIntent().getData();
@@ -85,7 +85,7 @@ public final class MainActivity extends Activity {
     /** Say why the server could not be reached, and offer retry or the connection settings. */
     private void showFailure(Exception e,Runnable retry){
         String why=HermesApi.friendly(e);
-        status.setText("Can't reach Hermes at "+store.endpoint()+"\n"+why+"\n\nTap to retry");
+        status.setText("Can't reach "+store.profileName()+" at "+store.endpoint()+"\n"+why+"\n\nTap to retry");
         status.setGravity(Gravity.CENTER);status.setTextColor(Ui.RED);
         status.setOnClickListener(v->{status.setText("Opening conversation…");status.setTextColor(Ui.SUB);retry.run();});
         if(settingsLink==null){
@@ -93,6 +93,13 @@ public final class MainActivity extends Activity {
             settingsLink.setPadding(Ui.dp(this,16),Ui.dp(this,12),Ui.dp(this,16),Ui.dp(this,12));
             settingsLink.setOnClickListener(v->startActivity(new Intent(this,ConnectionActivity.class)));
             ((android.view.ViewGroup)status.getParent()).addView(settingsLink);
+            // A broken profile must not trap the user in it.
+            if(store.profiles().size()>1){
+                TextView switchLink=Ui.text(this,"SWITCH PROFILE",13,Ui.BLUE,true);
+                switchLink.setPadding(Ui.dp(this,16),Ui.dp(this,12),Ui.dp(this,16),Ui.dp(this,12));
+                switchLink.setOnClickListener(v->Profiles.show(this));
+                ((android.view.ViewGroup)status.getParent()).addView(switchLink);
+            }
         }
     }
     private TextView settingsLink;

@@ -78,7 +78,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
             {"delete", "Delete this conversation"}, {"skills", "Browse installed skills"}, {"tools", "Browse toolsets"},
             {"jobs", "Scheduled jobs"}, {"status", "Server status and usage"}, {"health", "Test the API connection"},
             {"voice", "Talk to Hermes"}, {"export", "Share this transcript"}, {"server", "Audit homelab services"},
-            {"home", "Check Home Assistant"}, {"next", "Highest-value next actions"}, {"settings", "Companion settings"},
+            {"home", "Check Home Assistant"}, {"next", "Highest-value next actions"}, {"settings", "Companion settings"}, {"profile", "Switch Hermes profile or server"},
             {"assistant", "Set Hermes as the phone's assistant"}};
 
     private SettingsStore store; private AgentBackend api; private RunManager runs;
@@ -965,6 +965,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
             case "health": network.submit(() -> { HermesApi.Result r = api.health(); runOnUiThread(() -> systemBubble(r.text, r.ok ? Ui.GREEN : Ui.RED)); }); break;
             case "voice": startVoice(); break;
             case "settings": startActivity(new Intent(this, SettingsActivity.class)); break;
+            case "profile": Profiles.show(this); break;
             case "assistant": openAssistantSettings(); break;
             default:
                 // Unknown to the companion: let Hermes interpret it (skills and gateway commands).
@@ -983,11 +984,17 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         LinearLayout root = new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setBackgroundColor(Ui.BAR);
         LinearLayout hero = new LinearLayout(this); hero.setGravity(Gravity.CENTER_VERTICAL);
         hero.setPadding(dp(18), dp(22), dp(16), dp(14)); hero.setBackground(Ui.gradient(this, 0xff262c34, 0xff1a1e24, 0));
-        hero.addView(Ui.avatar(this, "Hermes", Ui.BLUE, 52), new LinearLayout.LayoutParams(dp(52), dp(52)));
+        String profile = store.profileName();
+        hero.addView(Ui.avatar(this, profile, Ui.BLUE, 52), new LinearLayout.LayoutParams(dp(52), dp(52)));
         LinearLayout identity = new LinearLayout(this); identity.setOrientation(LinearLayout.VERTICAL); identity.setPadding(dp(14), 0, 0, 0);
-        identity.addView(Ui.text(this, "Hermes", 20, Ui.TEXT, true));
-        identity.addView(Ui.text(this, host(store.endpoint()), 12, Ui.SUB, false));
+        identity.addView(Ui.text(this, profile, 20, Ui.TEXT, true));
+        identity.addView(Ui.text(this, Profiles.where(store.endpoint()), 12, Ui.SUB, false));
         hero.addView(identity, new LinearLayout.LayoutParams(0, -2, 1));
+        // Telegram-style account switcher: the header is the way to other profiles and servers.
+        TextView switchHint = Ui.text(this, "SWITCH", 11, Ui.BLUE, true); switchHint.setLetterSpacing(.08f);
+        hero.addView(switchHint, new LinearLayout.LayoutParams(-2, -2));
+        hero.setContentDescription("Profile " + profile + ", tap to switch");
+        hero.setOnClickListener(v -> { if (drawerDialog != null) drawerDialog.dismiss(); Profiles.show(this); });
         root.addView(hero, match(-2));
         HorizontalScrollView shortcutsScroll = new HorizontalScrollView(this); shortcutsScroll.setHorizontalScrollBarEnabled(false);
         LinearLayout shortcuts = new LinearLayout(this); shortcuts.setPadding(dp(10), dp(8), dp(10), dp(4));
