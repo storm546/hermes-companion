@@ -69,7 +69,7 @@ public final class PresenceReceiver extends BroadcastReceiver {
                 RunManager.LiveRun run = manager.start(api, sid, "Home", phrase, DeviceContext.systemMessage(app, store), phrase, true);
                 if (run == null) {
                     ActivityLog.log(app, "presence", title, "Home session busy", false, sid);
-                    Notifier.presence(app, title, "Home session busy", sid);
+                    Notifier.presence(app, title, "Home session busy", store.profileId(), sid);
                     return;
                 }
                 String session = sid;
@@ -80,7 +80,7 @@ public final class PresenceReceiver extends BroadcastReceiver {
                         boolean ok = updated.error == null && updated.outcome != null && updated.outcome.completed();
                         String reply = updated.error == null ? updated.finalText() : updated.error;
                         ActivityLog.log(app, "presence", title, reply, ok, session);
-                        Notifier.presence(app, title, reply.isEmpty() ? "Done" : reply, session);
+                        Notifier.presence(app, title, reply.isEmpty() ? "Done" : reply, run.profileId, session);
                     }
                 };
                 manager.addObserver(observer);

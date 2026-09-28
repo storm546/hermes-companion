@@ -19,16 +19,19 @@ public final class MainActivity extends Activity {
     public static final String EXTRA_OPEN_CHAT="open_chat";
     /** Open this exact conversation (from a notification or shortcut). */
     public static final String EXTRA_SESSION="open_session";
+    public static final String EXTRA_PROFILE="open_profile";
     /** Launcher shortcut actions (declared in res/xml/shortcuts.xml). */
     public static final String ACTION_VOICE="cloud.stormlabs.hermescompanion.VOICE";
     public static final String ACTION_NEW_CHAT="cloud.stormlabs.hermescompanion.NEW_CHAT";
-    private final ExecutorService network=Executors.newSingleThreadExecutor(); private SettingsStore store; private TextView status;
-    @Override public void onCreate(Bundle b){super.onCreate(b);CrashReporter.install(this);try{Ui.legacyWindowInsets(this);getWindow().setStatusBarColor(Ui.BG);getWindow().setNavigationBarColor(Ui.BG);store=new SettingsStore(this);Notifier.cancelWakeHeard(this);WakeWordService.ensure(this);PushPoller.schedule(this);PushPoller.pollOnce(this);buildSplash();route();}catch(Throwable t){CrashReporter.show(this,t);}}
+    private final ExecutorService network=Executors.newSingleThreadExecutor(); private SettingsStore store; private TextView status; private boolean switchedProfile;
+    @Override public void onCreate(Bundle b){super.onCreate(b);CrashReporter.install(this);try{Ui.legacyWindowInsets(this);getWindow().setStatusBarColor(Ui.BG);getWindow().setNavigationBarColor(Ui.BG);store=new SettingsStore(this);switchProfileForIntent();Notifier.cancelWakeHeard(this);WakeWordService.ensure(this);PushPoller.schedule(this);PushPoller.pollOnce(this);buildSplash();route();}catch(Throwable t){CrashReporter.show(this,t);}}
+    private void switchProfileForIntent(){String id=getIntent().getStringExtra(EXTRA_PROFILE);switchedProfile=id!=null&&store.switchProfile(id);}
     private void buildSplash(){LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setGravity(Gravity.CENTER);root.setBackgroundColor(Ui.BG);String profile=store.profileName();root.addView(Ui.avatar(this,profile,Ui.BLUE,72),new LinearLayout.LayoutParams(Ui.dp(this,72),Ui.dp(this,72)));TextView name=Ui.text(this,profile,21,Ui.TEXT,true);name.setPadding(0,Ui.dp(this,14),0,0);root.addView(name);status=Ui.text(this,"Opening conversation…",13,Ui.SUB,false);status.setPadding(0,Ui.dp(this,6),0,Ui.dp(this,18));root.addView(status);ProgressBar p=new ProgressBar(this);p.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(Ui.BLUE));root.addView(p,new LinearLayout.LayoutParams(Ui.dp(this,28),Ui.dp(this,28)));setContentView(root);}
     /** Capture is the primary action: land there, and reach the chat lane on demand. */
     private void route(){
         android.net.Uri deepLink=getIntent().getData();
         if(deepLink!=null&&"hermes".equals(deepLink.getScheme())){routeDeepLink(deepLink);return;}
+        if(getIntent().hasExtra(JobsActivity.EXTRA_JOB_ID)){startActivity(new Intent(this,JobsActivity.class).putExtra(JobsActivity.EXTRA_JOB_ID,getIntent().getStringExtra(JobsActivity.EXTRA_JOB_ID)).addFlags(chatFlags()));finish();return;}
         if(ACTION_NEW_CHAT.equals(getIntent().getAction())){newChat();return;}
         boolean voiceShortcut=ACTION_VOICE.equals(getIntent().getAction());
         if(voiceShortcut)getIntent().putExtra(EXTRA_START_VOICE,true);
@@ -48,7 +51,8 @@ public final class MainActivity extends Activity {
         if("session".equals(uri.getHost())&&id!=null&&!id.isEmpty()){getIntent().putExtra(EXTRA_SESSION,id);openChat();return;}
         openChat();
     }
-    private void openChat(){if(store.apiKey().isEmpty()){startActivity(new Intent(this,ConnectionActivity.class));finish();return;}String direct=getIntent().getStringExtra(EXTRA_SESSION);if(direct!=null&&!direct.isEmpty()){store.sessionId(direct);Intent i=new Intent(this,ChatActivity.class).putExtra(ChatActivity.EXTRA_SESSION_ID,direct).putExtra(ChatActivity.EXTRA_TITLE,getIntent().getStringExtra(ChatActivity.EXTRA_TITLE)).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);forwardChatExtras(i);startActivity(i);finish();return;}AgentBackend api=Backends.create(store);network.submit(()->{try{List<HermesApi.SessionInfo> list=api.listSessions();HermesApi.SessionInfo chosen=null;String wanted=store.sessionId();for(HermesApi.SessionInfo s:list)if(s.id.equals(wanted)){chosen=s;break;}if(chosen==null)for(HermesApi.SessionInfo s:list)if(isAppChat(s)){chosen=s;break;}if(chosen==null)chosen=api.createSession("Mobile");HermesApi.SessionInfo target=chosen;runOnUiThread(()->open(target));}catch(Exception e){runOnUiThread(()->showFailure(e,this::openChat));}});}
+    private void openChat(){if(store.apiKey().isEmpty()){startActivity(new Intent(this,ConnectionActivity.class));finish();return;}String direct=getIntent().getStringExtra(EXTRA_SESSION);if(direct!=null&&!direct.isEmpty()){store.sessionId(direct);Intent i=new Intent(this,ChatActivity.class).putExtra(ChatActivity.EXTRA_SESSION_ID,direct).putExtra(ChatActivity.EXTRA_TITLE,getIntent().getStringExtra(ChatActivity.EXTRA_TITLE)).addFlags(chatFlags());forwardChatExtras(i);startActivity(i);finish();return;}AgentBackend api=Backends.create(store);network.submit(()->{try{List<HermesApi.SessionInfo> list=api.listSessions();HermesApi.SessionInfo chosen=null;String wanted=store.sessionId();for(HermesApi.SessionInfo s:list)if(s.id.equals(wanted)){chosen=s;break;}if(chosen==null)for(HermesApi.SessionInfo s:list)if(isAppChat(s)){chosen=s;break;}if(chosen==null)chosen=api.createSession("Mobile");HermesApi.SessionInfo target=chosen;runOnUiThread(()->open(target));}catch(Exception e){runOnUiThread(()->showFailure(e,this::openChat));}});}
+    private int chatFlags(){return switchedProfile?Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TASK:Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP;}
     /** "New conversation" shortcut: always creates a fresh session rather than reopening the last one. */
     private void newChat(){
         if(store.apiKey().isEmpty()){startActivity(new Intent(this,ConnectionActivity.class));finish();return;}
@@ -58,7 +62,7 @@ public final class MainActivity extends Activity {
             catch(Exception e){runOnUiThread(()->showFailure(e,this::newChat));}
         });
     }
-    private void open(HermesApi.SessionInfo s){store.sessionId(s.id);Intent i=new Intent(this,ChatActivity.class).putExtra(ChatActivity.EXTRA_SESSION_ID,s.id).putExtra(ChatActivity.EXTRA_TITLE,s.displayTitle()).putExtra(ChatActivity.EXTRA_MODEL,s.model).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);forwardChatExtras(i);startActivity(i);finish();}
+    private void open(HermesApi.SessionInfo s){store.sessionId(s.id);Intent i=new Intent(this,ChatActivity.class).putExtra(ChatActivity.EXTRA_SESSION_ID,s.id).putExtra(ChatActivity.EXTRA_TITLE,s.displayTitle()).putExtra(ChatActivity.EXTRA_MODEL,s.model).addFlags(chatFlags());forwardChatExtras(i);startActivity(i);finish();}
 
     /**
      * Carries prompt/voice/image extras from whoever routed through MainActivity (AskActivity, a
@@ -105,6 +109,6 @@ public final class MainActivity extends Activity {
     private TextView settingsLink;
     /** Only land in this app's own chats: a fresh profile's newest conversation is often a kanban task or a Telegram thread. */
     private static boolean isAppChat(HermesApi.SessionInfo s){String src=s.source==null?"":s.source;return src.isEmpty()||"api_server".equals(src)||"api".equals(src);}
-    @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);try{route();}catch(Throwable t){CrashReporter.show(this,t);}}
+    @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);try{switchProfileForIntent();route();}catch(Throwable t){CrashReporter.show(this,t);}}
     @Override protected void onDestroy(){super.onDestroy();network.shutdownNow();}
 }

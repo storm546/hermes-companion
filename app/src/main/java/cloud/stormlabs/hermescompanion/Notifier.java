@@ -58,8 +58,8 @@ final class Notifier {
         PendingIntent off = PendingIntent.getBroadcast(c, ID_WAKE,
                 new Intent(c, RunActionReceiver.class).setAction(RunActionReceiver.ACTION_STOP_WAKE), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         return builder(c, CH_WAKE).setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false)
-                .setContentTitle("Listening for \"Hermes\"")
-                .setContentText("On this phone only · say \"Hermes\" and your question")
+                .setContentTitle("Listening for \"Hey Hermes\"")
+                .setContentText("On this phone only · say \"Hey Hermes\" and your question")
                 .setContentIntent(openSettings(c))
                 .addAction(new Notification.Action.Builder(null, "Turn off", off).build())
                 .build();
@@ -88,7 +88,7 @@ final class Notifier {
     static void wakePaused(Context c) {
         post(c, ID_WAKE_PAUSED, builder(c, CH_WAKE).setAutoCancel(true)
                 .setContentTitle("Wake word paused")
-                .setContentText("Tap to resume listening for \"Hermes\"")
+                .setContentText("Tap to resume listening for \"Hey Hermes\"")
                 .setContentIntent(openSettings(c)).build());
     }
 
@@ -98,18 +98,26 @@ final class Notifier {
     private static int resultId(String sessionId) { return 5000 + (sessionId.hashCode() & 0xfff); }
     private static int approvalId(String sessionId) { return 9000 + (sessionId.hashCode() & 0xfff); }
 
-    static PendingIntent openChat(Context c, String sessionId, String title) {
+    static int chatRequestCode(String profileId, String sessionId) {
+        return profileId == null ? sessionId.hashCode() : (profileId + "\u0000" + sessionId).hashCode();
+    }
+
+    static PendingIntent openChat(Context c, String profileId, String sessionId, String title) {
         Intent i = new Intent(c, MainActivity.class).putExtra(MainActivity.EXTRA_OPEN_CHAT, true)
                 .putExtra(MainActivity.EXTRA_SESSION, sessionId).putExtra(ChatActivity.EXTRA_TITLE, title)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        return PendingIntent.getActivity(c, sessionId.hashCode(), i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        if (profileId != null) i.putExtra(MainActivity.EXTRA_PROFILE, profileId);
+        if (profileId != null) i.setData(android.net.Uri.parse("hermes-chat:" + android.net.Uri.encode(profileId) + "/" + android.net.Uri.encode(sessionId)));
+        return PendingIntent.getActivity(c, chatRequestCode(profileId, sessionId), i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
-    static PendingIntent action(Context c, String action, String sessionId, String extra, boolean mutable) {
+    static PendingIntent action(Context c, String action, String profileId, String sessionId, String extra, boolean mutable) {
         Intent i = new Intent(c, RunActionReceiver.class).setAction(action).putExtra(RunActionReceiver.EXTRA_SESSION, sessionId);
         if (extra != null) i.putExtra(RunActionReceiver.EXTRA_CHOICE, extra);
+        if (profileId != null) i.putExtra(MainActivity.EXTRA_PROFILE, profileId);
+        if (profileId != null) i.setData(android.net.Uri.parse("hermes-action:" + android.net.Uri.encode(profileId) + "/" + android.net.Uri.encode(sessionId)));
         int flags = PendingIntent.FLAG_UPDATE_CURRENT | (mutable && Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : PendingIntent.FLAG_IMMUTABLE);
-        return PendingIntent.getBroadcast(c, (action + sessionId + extra).hashCode(), i, flags);
+        return PendingIntent.getBroadcast(c, (action + (profileId == null ? "" : profileId) + sessionId + extra).hashCode(), i, flags);
     }
 
     static Notification.Builder builder(Context c, String channel) {
@@ -126,8 +134,8 @@ final class Notifier {
         String title = runs.size() == 1 ? "Hermes is working · " + r.sessionTitle : "Hermes is working on " + runs.size() + " conversations";
         String text = r.approval != null ? "Waiting for your approval" : r.lastToolLine.isEmpty() ? "Thinking…" : r.lastToolLine;
         b.setContentTitle(title).setContentText(text).setWhen(r.startedAt).setUsesChronometer(true)
-                .setContentIntent(openChat(c, r.sessionId, r.sessionTitle));
-        if (runs.size() == 1) b.addAction(new Notification.Action.Builder(null, "Stop", action(c, RunActionReceiver.ACTION_STOP, r.sessionId, null, false)).build());
+                .setContentIntent(openChat(c, r.profileId, r.sessionId, r.sessionTitle));
+        if (runs.size() == 1) b.addAction(new Notification.Action.Builder(null, "Stop", action(c, RunActionReceiver.ACTION_STOP, null, r.sessionId, null, false)).build());
         return b.build();
     }
 
@@ -141,11 +149,11 @@ final class Notifier {
                 .setStyle(new Notification.BigTextStyle().bigText((a.description.isEmpty() ? "" : a.description + "\n\n") + cmd))
                 .setCategory(Notification.CATEGORY_REMINDER)
                 .setAutoCancel(true)
-                .setContentIntent(openChat(c, run.sessionId, run.sessionTitle));
+                .setContentIntent(openChat(c, run.profileId, run.sessionId, run.sessionTitle));
         if (Build.VERSION.SDK_INT < 26) b.setPriority(Notification.PRIORITY_HIGH);
-        if (a.choices.contains("once")) b.addAction(new Notification.Action.Builder(null, "Allow once", action(c, RunActionReceiver.ACTION_APPROVE, run.sessionId, "once", false)).build());
-        if (a.choices.contains("session")) b.addAction(new Notification.Action.Builder(null, "This session", action(c, RunActionReceiver.ACTION_APPROVE, run.sessionId, "session", false)).build());
-        b.addAction(new Notification.Action.Builder(null, "Deny", action(c, RunActionReceiver.ACTION_APPROVE, run.sessionId, "deny", false)).build());
+        if (a.choices.contains("once")) b.addAction(new Notification.Action.Builder(null, "Allow once", action(c, RunActionReceiver.ACTION_APPROVE, null, run.sessionId, "once", false)).build());
+        if (a.choices.contains("session")) b.addAction(new Notification.Action.Builder(null, "This session", action(c, RunActionReceiver.ACTION_APPROVE, null, run.sessionId, "session", false)).build());
+        b.addAction(new Notification.Action.Builder(null, "Deny", action(c, RunActionReceiver.ACTION_APPROVE, null, run.sessionId, "deny", false)).build());
         post(c, approvalId(run.sessionId), b.build());
     }
 
@@ -162,20 +170,20 @@ final class Notifier {
                 .setStyle(new Notification.BigTextStyle().bigText(body.length() > 4000 ? body.substring(0, 4000) + "…" : body))
                 .setAutoCancel(true)
                 .setCategory(Notification.CATEGORY_MESSAGE)
-                .setContentIntent(openChat(c, run.sessionId, run.sessionTitle));
+                .setContentIntent(openChat(c, run.profileId, run.sessionId, run.sessionTitle));
         RemoteInput input = new RemoteInput.Builder(KEY_REPLY).setLabel("Reply to Hermes").build();
-        b.addAction(new Notification.Action.Builder(null, "Reply", action(c, RunActionReceiver.ACTION_REPLY, run.sessionId, run.sessionTitle, true))
+        b.addAction(new Notification.Action.Builder(null, "Reply", action(c, RunActionReceiver.ACTION_REPLY, run.profileId, run.sessionId, run.sessionTitle, true))
                 .addRemoteInput(input).build());
         post(c, resultId(run.sessionId), b.build());
     }
 
-    static void presence(Context c, String title, String reply, String sessionId) {
+    static void presence(Context c, String title, String reply, String profileId, String sessionId) {
         String body = Markdown.plain(reply);
         if (body.length() > 4000) body = body.substring(0, 4000) + "…";
         post(c, 13000 + (title.hashCode() & 0xfff), builder(c, CH_RESULTS)
                 .setContentTitle("Home · " + title).setContentText(body)
                 .setStyle(new Notification.BigTextStyle().bigText(body))
-                .setAutoCancel(true).setContentIntent(openChat(c, sessionId, "Home")).build());
+                .setAutoCancel(true).setContentIntent(openChat(c, profileId, sessionId, "Home")).build());
     }
 
     private static int eventId(long id) { return 6000 + (int) (id & 0xfff); }
@@ -184,6 +192,7 @@ final class Notifier {
     /** A hermes-hub event pushed or polled in: alerts, jobs, briefings, proposals. */
     static void event(Context c, HubApi.Event e) {
         if (e.body.trim().isEmpty()) return;
+        String profileId = new SettingsStore(c).mainProfileId();
         boolean urgent = "5".equals(e.priority) || "high".equalsIgnoreCase(e.priority);
         String title = e.title.isEmpty() ? "Hermes" : e.title;
         Notification.Builder b = builder(c, urgent ? CH_ALERTS : CH_EVENTS)
@@ -193,10 +202,10 @@ final class Notifier {
                 .setAutoCancel(true)
                 .setGroup(CH_EVENTS)
                 .setCategory(Notification.CATEGORY_MESSAGE)
-                .setContentIntent(eventTarget(c, e, title));
+                .setContentIntent(eventTarget(c, e, title, profileId));
         if (!e.sessionId.isEmpty()) {
             RemoteInput input = new RemoteInput.Builder(KEY_REPLY).setLabel("Reply to Hermes").build();
-            b.addAction(new Notification.Action.Builder(null, "Reply", action(c, RunActionReceiver.ACTION_REPLY, e.sessionId, title, true))
+            b.addAction(new Notification.Action.Builder(null, "Reply", action(c, RunActionReceiver.ACTION_REPLY, profileId, e.sessionId, title, true))
                     .addRemoteInput(input).build());
         }
         post(c, eventId(e.id), b.build());
@@ -205,6 +214,8 @@ final class Notifier {
     static void eventSummary(Context c, int hidden) {
         String title = hidden > 0 ? hidden + " more updates from Hermes" : "Hermes updates";
         Intent i = new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        String profileId = new SettingsStore(c).mainProfileId();
+        if (profileId != null) i.putExtra(MainActivity.EXTRA_PROFILE, profileId);
         PendingIntent target = PendingIntent.getActivity(c, ID_EVENT_SUMMARY, i,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         post(c, ID_EVENT_SUMMARY, builder(c, CH_EVENTS).setContentTitle(title)
@@ -213,12 +224,13 @@ final class Notifier {
     }
 
     /** Where tapping the event notification lands: its session, its job, a linked URL, or just the app. */
-    private static PendingIntent eventTarget(Context c, HubApi.Event e, String title) {
-        if (!e.sessionId.isEmpty()) return openChat(c, e.sessionId, title);
+    private static PendingIntent eventTarget(Context c, HubApi.Event e, String title, String profileId) {
+        if (!e.sessionId.isEmpty()) return openChat(c, profileId, e.sessionId, title);
         Intent i;
-        if (!e.jobId.isEmpty()) i = new Intent(c, JobsActivity.class).putExtra(JobsActivity.EXTRA_JOB_ID, e.jobId);
+        if (!e.jobId.isEmpty()) i = new Intent(c, MainActivity.class).putExtra(JobsActivity.EXTRA_JOB_ID, e.jobId);
         else if (!e.url.isEmpty()) i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(e.url));
         else i = new Intent(c, MainActivity.class);
+        if (profileId != null && i.getComponent() != null) i.putExtra(MainActivity.EXTRA_PROFILE, profileId);
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         return PendingIntent.getActivity(c, (int) e.id, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }

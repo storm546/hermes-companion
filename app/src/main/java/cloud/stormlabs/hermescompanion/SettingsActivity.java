@@ -181,7 +181,7 @@ public final class SettingsActivity extends Activity {
         addToggle(voice, R.drawable.ic_reply, 0xffb0793f, "Conversation mode",
                 "Keep listening after each spoken reply", store.conversationMode(),
                 checked -> store.conversationMode(checked));
-        addToggle(voice, R.drawable.ic_mic, 0xff7658b6, "Wake word \"Hermes\"", wakeSubtitle(),
+        addToggle(voice, R.drawable.ic_mic, 0xff7658b6, "Wake word \"Hey Hermes\"", wakeSubtitle(),
                 store.wakeEnabled(), checked -> onWakeToggled(checked));
         addRow(voice, R.drawable.ic_voice, 0xff4d675f, "Speech rate", speechRateLabel(), false,
                 v -> openSpeechRatePicker());
@@ -379,7 +379,7 @@ public final class SettingsActivity extends Activity {
 
     /** Says what the wake word will actually do: that depends on being the default assistant. */
     private String wakeSubtitle() {
-        if (!store.wakeEnabled()) return "Say \"Hermes\" hands-free · on-device, mic stays on";
+        if (!store.wakeEnabled()) return "Say \"Hey Hermes\" hands-free · on-device, mic stays on";
         if (!WakeWordService.isRunning()) return "Paused · open Hermes to resume";
         if (HermesVoiceInteractionService.active()) return "Listening · opens over any app";
         boolean held = Build.VERSION.SDK_INT >= 29 && getSystemService(android.app.role.RoleManager.class).isRoleHeld(android.app.role.RoleManager.ROLE_ASSISTANT);

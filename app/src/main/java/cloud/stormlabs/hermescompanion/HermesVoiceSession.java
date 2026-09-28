@@ -418,7 +418,9 @@ public final class HermesVoiceSession extends VoiceInteractionSession implements
     }
 
     private void stopListening() {
+        if (listening) statusLine.setText("Tap the mic, or type below");
         listening = false;
+        WakeWordService.abortCapture();
         if (recorder != null) recorder.stop();
     }
 

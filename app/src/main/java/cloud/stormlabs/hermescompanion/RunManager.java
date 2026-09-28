@@ -30,7 +30,7 @@ public final class RunManager {
 
     /** Everything a screen needs to redraw a run it did not start, or re-attach after rotation. */
     public static final class LiveRun {
-        public final String sessionId, sessionTitle, userText;
+        public final String profileId, sessionId, sessionTitle, userText;
         public final boolean presence;
         public final long startedAt = System.currentTimeMillis();
         public volatile String runId;
@@ -47,8 +47,8 @@ public final class RunManager {
         public volatile boolean voice;
         final HermesApi.StreamHandle handle = new HermesApi.StreamHandle();
         final AgentBackend api;
-        LiveRun(AgentBackend api, String sessionId, String sessionTitle, String userText, boolean presence) {
-            this.api = api; this.sessionId = sessionId; this.sessionTitle = sessionTitle == null ? "Hermes" : sessionTitle; this.userText = userText; this.presence = presence;
+        LiveRun(AgentBackend api, String profileId, String sessionId, String sessionTitle, String userText, boolean presence) {
+            this.api = api; this.profileId = profileId; this.sessionId = sessionId; this.sessionTitle = sessionTitle == null ? "Hermes" : sessionTitle; this.userText = userText; this.presence = presence;
         }
         public boolean active() { return outcome == null && error == null; }
         public String finalText() {
@@ -93,11 +93,15 @@ public final class RunManager {
     }
 
     public LiveRun start(AgentBackend api, String sessionId, String title, Object payload, String systemMessage, String userText, boolean presence) {
+        return start(api, new SettingsStore(app).profileId(), sessionId, title, payload, systemMessage, userText, presence);
+    }
+
+    LiveRun start(AgentBackend api, String profileId, String sessionId, String title, Object payload, String systemMessage, String userText, boolean presence) {
         final LiveRun run;
         synchronized (this) {
             LiveRun existing = bySession.get(sessionId);
             if (existing != null && existing.active()) return null;
-            run = new LiveRun(api, sessionId, title, userText, presence);
+            run = new LiveRun(api, profileId, sessionId, title, userText, presence);
             bySession.put(sessionId, run);
         }
         RunService.ensureRunning(app);

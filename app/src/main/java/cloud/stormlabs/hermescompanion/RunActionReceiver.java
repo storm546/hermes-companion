@@ -42,10 +42,14 @@ public final class RunActionReceiver extends BroadcastReceiver {
                 CharSequence text = results == null ? null : results.getCharSequence(Notifier.KEY_REPLY);
                 if (text == null || text.toString().trim().isEmpty()) return;
                 SettingsStore store = new SettingsStore(c);
-                AgentBackend api = Backends.create(store);
+                String profileId = intent.getStringExtra(MainActivity.EXTRA_PROFILE);
+                if (profileId == null) profileId = store.profileId();
+                SettingsStore.Connection connection = store.connection(profileId);
+                if (connection == null) { Toast.makeText(c, "Profile no longer available", Toast.LENGTH_SHORT).show(); return; }
+                AgentBackend api = Backends.create(connection.type, connection.endpoint, connection.key, session);
                 String title = intent.getStringExtra(EXTRA_CHOICE);
                 Notifier.cancelResult(c, session);
-                RunManager.LiveRun started = rm.start(api, session, title, text.toString().trim(), DeviceContext.systemMessage(c, store), text.toString().trim());
+                RunManager.LiveRun started = rm.start(api, profileId, session, title, text.toString().trim(), DeviceContext.systemMessage(c, store), text.toString().trim(), false);
                 if (started == null) Toast.makeText(c, "Hermes is still working on that conversation", Toast.LENGTH_SHORT).show();
                 break;
             }

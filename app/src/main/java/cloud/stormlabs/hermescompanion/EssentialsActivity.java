@@ -1159,6 +1159,7 @@ public final class EssentialsActivity extends Activity {
         if (!holdArmed || recording) return;
         MediaRecorder r = null;
         File file = new File(getCacheDir(), "capture-" + System.currentTimeMillis() + ".m4a");
+        WakeWordService.suspendAndWait();
         try {
             r = Build.VERSION.SDK_INT >= 31 ? new MediaRecorder(this) : new MediaRecorder();
             r.setAudioSource(MediaRecorder.AudioSource.MIC);
@@ -1179,6 +1180,7 @@ public final class EssentialsActivity extends Activity {
             startPulse();
         } catch (Exception e) {
             try { if (r != null) r.release(); } catch (Exception ignored) { /* nothing to surface, the banner below does */ }
+            WakeWordService.resume();
             recorder = null;
             recording = false;
             recordingFile = null;
@@ -1191,6 +1193,7 @@ public final class EssentialsActivity extends Activity {
 
     private void finishRecording() {
         MediaRecorder r = recorder;
+        if (r != null) WakeWordService.resume();
         recorder = null;
         recording = false;
         stopTicking();
@@ -1510,6 +1513,7 @@ public final class EssentialsActivity extends Activity {
         if (recorder != null) {
             try { recorder.stop(); } catch (Exception ignored) { }
             try { recorder.release(); } catch (Exception ignored) { }
+            WakeWordService.resume();
             recorder = null;
         }
         network.shutdownNow();

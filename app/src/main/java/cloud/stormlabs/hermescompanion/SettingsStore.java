@@ -59,7 +59,30 @@ public final class SettingsStore {
         public final String id, name, type, endpoint;
         Profile(String id, String name, String type, String endpoint) { this.id = id; this.name = name; this.type = type; this.endpoint = endpoint; }
     }
+    public static final class Connection {
+        public final String type, endpoint, key;
+        Connection(String type, String endpoint, String key) { this.type = type; this.endpoint = endpoint; this.key = key; }
+    }
     public String profileId() { return prefs.getString("profile_id", "default"); }
+    /** Returns null when the profile was removed. Saved keys are unsealed only for this lookup. */
+    public Connection connection(String id) {
+        if (id == null) return null;
+        if (id.equals(profileId())) return new Connection(serverType(), endpoint(), apiKey());
+        JSONArray saved = savedProfiles();
+        for (int i = 0; i < saved.length(); i++) {
+            JSONObject o = saved.optJSONObject(i);
+            if (o != null && id.equals(o.optString("id")))
+                return new Connection(o.optString("type", "Hermes"), UrlUtils.normalize(o.optString("endpoint")), unsealPacked(o.optString("key"), KEY_ALIAS));
+        }
+        return null;
+    }
+    /** The hub serves the root Hermes profile, even while a /p/<name> profile is active. */
+    public String mainProfileId() {
+        String root = Profiles.serverRoot(endpoint());
+        for (Profile p : profiles())
+            if ("Hermes".equals(p.type) && root.equals(UrlUtils.normalize(p.endpoint))) return p.id;
+        return null;
+    }
     public String profileName() {
         String n = prefs.getString("profile_name", "");
         return n == null || n.trim().isEmpty() ? Profiles.defaultName(endpoint()) : n;
@@ -87,10 +110,12 @@ public final class SettingsStore {
         String sealed;
         try { sealed = seal(Keys.clean(key), KEY_ALIAS); }
         catch (Exception e) { throw new IllegalStateException("Could not protect API key", e); }
-        prefs.edit().putString("profiles", saved.toString())
+        SharedPreferences.Editor e = prefs.edit();
+        clearSlots(e);
+        e.putString("profiles", saved.toString())
                 .putString("profile_id", UUID.randomUUID().toString()).putString("profile_name", name == null ? "" : name.trim())
                 .putString("server_type", type).putString(keyFor("endpoint", type), UrlUtils.normalize(endpoint))
-                .putString(keyFor("api_key", type), sealed).remove(keyFor("session", type)).remove("assistant_session")
+                .putString(keyFor("api_key", type), sealed).remove("assistant_session")
                 .apply();
     }
 
@@ -136,10 +161,17 @@ public final class SettingsStore {
         if (target == null) return false;
         rest.put(activeAsJson());
         String type = target.optString("type", "Hermes");
-        prefs.edit().putString("profiles", rest.toString())
-                .putString("profile_id", id).putString("profile_name", target.optString("name"))
-                .putString("server_type", type).putString(keyFor("endpoint", type), target.optString("endpoint"))
-                .putString(keyFor("api_key", type), target.optString("key")).putString(keyFor("session", type), target.optString("session"))
+        SharedPreferences.Editor e = prefs.edit();
+        clearSlots(e);
+        JSONObject slots = target.optJSONObject("slots");
+        for (String t : SERVER_TYPES) {
+            JSONObject slot = slots != null ? slots.optJSONObject(t) : t.equals(type) ? target : null;
+            if (slot == null) continue;
+            e.putString(keyFor("endpoint", t), slot.optString("endpoint")).putString(keyFor("api_key", t), slot.optString("key"))
+                    .putString(keyFor("session", t), slot.optString("session"));
+        }
+        e.putString("profiles", rest.toString())
+                .putString("profile_id", id).putString("profile_name", target.optString("name")).putString("server_type", type)
                 .putString("assistant_session", target.optString("assistant_session"))
                 .apply();
         return true;
@@ -159,15 +191,31 @@ public final class SettingsStore {
         try { return new JSONArray(prefs.getString("profiles", "[]")); } catch (Exception e) { return new JSONArray(); }
     }
 
+    /**
+     * Every server type's slot belongs to the profile: the Server type picker switches type in place,
+     * so snapshotting only the current type lost the other type's credentials on the next switch.
+     */
+    private static final String[] SERVER_TYPES = {"Hermes", "Claude Code"};
+
     private JSONObject activeAsJson() {
         String type = serverType();
         JSONObject o = new JSONObject();
         try {
+            JSONObject slots = new JSONObject();
+            for (String t : SERVER_TYPES) {
+                if (!prefs.contains(keyFor("endpoint", t)) && !prefs.contains(keyFor("api_key", t))) continue;
+                slots.put(t, new JSONObject().put("endpoint", UrlUtils.normalize(prefs.getString(keyFor("endpoint", t), "")))
+                        .put("key", prefs.getString(keyFor("api_key", t), "")).put("session", prefs.getString(keyFor("session", t), "")));
+            }
             o.put("id", profileId()).put("name", prefs.getString("profile_name", "")).put("type", type).put("endpoint", endpoint())
                     .put("key", prefs.getString(keyFor("api_key", type), "")).put("session", prefs.getString(keyFor("session", type), ""))
-                    .put("assistant_session", prefs.getString("assistant_session", ""));
+                    .put("assistant_session", prefs.getString("assistant_session", "")).put("slots", slots);
         } catch (Exception ignored) { }
         return o;
+    }
+
+    private static void clearSlots(SharedPreferences.Editor e) {
+        for (String t : SERVER_TYPES) e.remove(keyFor("endpoint", t)).remove(keyFor("api_key", t)).remove(keyFor("session", t));
     }
 
     public boolean speakReplies() { return prefs.getBoolean("speak", true); }
@@ -278,8 +326,18 @@ public final class SettingsStore {
         return v == null || v.trim().isEmpty() ? HubApi.defaultFor(endpoint()) : UrlUtils.normalize(v);
     }
     public void hubUrl(String v) { prefs.edit().putString("hub_url", UrlUtils.normalize(v)).apply(); }
-    public long lastEventId() { return prefs.getLong("last_event_id", 0); }
-    public void lastEventId(long v) { prefs.edit().putLong("last_event_id", v).apply(); }
+    /** Per hub: ids are each hub's own sequence, so another server's cursor would hide or replay events. */
+    public long lastEventId() {
+        String key = "last_event_id:" + hubUrl();
+        if (!prefs.contains(key) && prefs.contains("last_event_id")) {
+            // The cursor from before profiles belongs to the hub in use when this build first runs.
+            long v = prefs.getLong("last_event_id", 0);
+            prefs.edit().putLong(key, v).remove("last_event_id").apply();
+            return v;
+        }
+        return prefs.getLong(key, 0);
+    }
+    public void lastEventId(long v) { prefs.edit().putLong("last_event_id:" + hubUrl(), v).apply(); }
     public boolean notificationPermissionAsked() { return prefs.getBoolean("notification_permission_asked", false); }
     public void markNotificationPermissionAsked() { prefs.edit().putBoolean("notification_permission_asked", true).apply(); }
     /** The UnifiedPush endpoint URL last registered with the hub, or "" when not registered. */

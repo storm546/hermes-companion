@@ -79,6 +79,8 @@ public final class WakeWordService extends Service {
     private static int suspensions;
     private static long lastSuspendAt;
     private static volatile boolean running, micHeld;
+    /** The app's own TTS is talking: a reply that says "Hermes" must not wake Hermes. */
+    static volatile boolean speaking;
 
     static void start(Context c) {
         try {
@@ -156,13 +158,19 @@ public final class WakeWordService extends Service {
     // ── service ─────────────────────────────────────────────────────────────────────────────────
     private final Handler main = new Handler(Looper.getMainLooper());
     private Thread worker;
-    private volatile boolean overlayShown;
+    /** Per instance: a worker left over from a destroyed instance must stop, not see the next one's state. */
+    private volatile boolean stopped;
+    private static volatile boolean abort;
+
+    /** The user stopped or closed the overlay while the wake word was recording the command. */
+    static void abortCapture() { abort = true; }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         try {
             if (Build.VERSION.SDK_INT >= 29) startForeground(Notifier.ID_WAKE, Notifier.wake(this), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
             else startForeground(Notifier.ID_WAKE, Notifier.wake(this));
         } catch (Throwable t) {
+            Notifier.wakePaused(this);
             stopSelf(); return START_NOT_STICKY;
         }
         Notifier.cancelWakePaused(this);
@@ -175,6 +183,7 @@ public final class WakeWordService extends Service {
     }
 
     @Override public void onDestroy() {
+        stopped = true;
         running = false;
         if (worker != null) worker.interrupt();
         Notifier.cancelWake(this);
@@ -185,14 +194,14 @@ public final class WakeWordService extends Service {
 
     private void loop() {
         int failures = 0;
-        while (running) {
+        while (!stopped) {
             try {
                 listen();
                 failures = 0;
             } catch (Throwable t) {
                 failures++;
             } finally { micHeld = false; }
-            if (running) SystemClock.sleep(Math.min(30_000L, 1000L << Math.min(failures, 5)));
+            try { Thread.sleep(Math.min(30_000L, 1000L << Math.min(failures, 5))); } catch (InterruptedException e) { return; }
         }
     }
 
@@ -200,22 +209,24 @@ public final class WakeWordService extends Service {
     @SuppressWarnings("MissingPermission")
     private void listen() throws Exception {
         if (!modelInstalled(this) || checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            stopped = true;
             main.post(this::stopSelf);
-            running = false;
             return;
         }
         KeywordSpotter kws = new KeywordSpotter(null, spotterConfig());
-        OnlineStream stream = kws.createStream("");
+        OnlineStream stream = null;
         AudioRecord rec = null;
         try {
+            stream = kws.createStream("");
             short[] buf = new short[CHUNK];
             float[] samples = new float[CHUNK];
             short[] ring = new short[PREROLL];
-            int ringPos = 0;
+            int ringPos = 0, quiet = 0;
             double ambient = 0;
-            while (running) {
+            boolean open = false;
+            while (!stopped) {
                 if (suspended()) {
-                    if (rec != null) { rec.stop(); rec.release(); rec = null; micHeld = false; kws.reset(stream); }
+                    if (rec != null) { rec.stop(); rec.release(); rec = null; micHeld = false; kws.reset(stream); open = false; }
                     SystemClock.sleep(200);
                     continue;
                 }
@@ -229,15 +240,30 @@ public final class WakeWordService extends Service {
                 }
                 int n = rec.read(buf, 0, buf.length);
                 if (n < 0) throw new IllegalStateException("Microphone read failed: " + n);
-                if (n == 0) continue;
+                if (n == 0) { SystemClock.sleep(20); continue; }
+                if (speaking) { if (open) { open = false; kws.reset(stream); } continue; }
                 double sum = 0;
                 for (int i = 0; i < n; i++) {
                     samples[i] = buf[i] / 32768f; sum += buf[i] * (double) buf[i];
                     ring[ringPos] = buf[i]; ringPos = (ringPos + 1) % ring.length;
                 }
                 double rms = Math.sqrt(sum / n);
-                ambient = ambient == 0 ? rms : rms < ambient * 1.5 ? ambient * 0.95 + rms * 0.05 : ambient;
-                stream.acceptWaveform(n == CHUNK ? samples : java.util.Arrays.copyOf(samples, n), RATE);
+                // Noise floor: falls fast, rises over ~20 s, so steady fan/room noise stops counting as sound
+                // while a few seconds of speech barely move it.
+                ambient = ambient == 0 ? rms : rms < ambient ? ambient * 0.9 + rms * 0.1 : ambient * 0.995 + rms * 0.005;
+                // Energy gate: decoding every chunk cost ~18% of a core in a silent room. Decode only
+                // around sound, starting with the ring so the onset of "Hermes" is not lost.
+                boolean loud = rms > Math.max(150, ambient * 2.5);
+                quiet = loud ? 0 : quiet + 1;
+                if (!open) {
+                    if (!loud) continue;
+                    open = true;
+                    float[] back = new float[ring.length];
+                    for (int i = 0; i < ring.length; i++) back[i] = ring[(ringPos + i) % ring.length] / 32768f;
+                    stream.acceptWaveform(back, RATE);
+                } else {
+                    stream.acceptWaveform(n == CHUNK ? samples : java.util.Arrays.copyOf(samples, n), RATE);
+                }
                 while (kws.isReady(stream)) {
                     kws.decode(stream);
                     String keyword = kws.getResult(stream).getKeyword();
@@ -247,13 +273,15 @@ public final class WakeWordService extends Service {
                         short[] preroll = new short[ring.length];
                         for (int i = 0; i < ring.length; i++) preroll[i] = ring[(ringPos + i) % ring.length];
                         captureCommand(rec, buf, ambient, preroll);
+                        open = false;
                     }
                 }
+                if (open && quiet > 20) { open = false; kws.reset(stream); }
             }
         } finally {
             if (rec != null) { try { rec.stop(); } catch (Throwable ignored) { } rec.release(); }
             micHeld = false;
-            stream.release();
+            if (stream != null) stream.release();
             kws.release();
         }
     }
@@ -285,23 +313,28 @@ public final class WakeWordService extends Service {
 
     /** Woken: open the overlay and keep recording on the same stream until the command ends. */
     private void captureCommand(AudioRecord rec, short[] buf, double ambient, short[] preroll) {
-        overlayShown = false;
-        main.post(this::onWake);
+        // Decided here, not on the main thread: deliver() must agree with what onWake() does.
+        boolean overlay = HermesVoiceInteractionService.active();
+        abort = false;
+        main.post(() -> onWake(overlay));
         VoiceRecorder.Endpointer ep = new VoiceRecorder.Endpointer(1300, 6000, ambient);
         ByteArrayOutputStream pcm = new ByteArrayOutputStream();
         byte[] bytes = new byte[buf.length * 2];
+        // The pre-roll may end with the tail of "Hermes": keep it in the audio but not in the end-of-speech
+        // timing, or a pause after the wake word would end the take before the command starts.
+        boolean prerollSpeech = false;
         for (int off = 0; off < preroll.length; off += buf.length) {
             int n = Math.min(buf.length, preroll.length - off);
-            System.arraycopy(preroll, off, buf, 0, n);
-            for (int i = 0; i < n; i++) { bytes[2 * i] = (byte) (buf[i] & 0xff); bytes[2 * i + 1] = (byte) ((buf[i] >> 8) & 0xff); }
+            double sum = 0;
+            for (int i = 0; i < n; i++) { short v = preroll[off + i]; sum += v * (double) v; bytes[2 * i] = (byte) (v & 0xff); bytes[2 * i + 1] = (byte) ((v >> 8) & 0xff); }
             pcm.write(bytes, 0, n * 2);
-            ep.feed(buf, n);
+            if (Math.sqrt(sum / n) > Math.max(350, ambient * 2.6)) prerollSpeech = true;
         }
         long started = SystemClock.elapsedRealtime();
-        while (running && SystemClock.elapsedRealtime() - started < 30_000) {
+        while (!stopped && !abort && SystemClock.elapsedRealtime() - started < 30_000) {
             int n = rec.read(buf, 0, buf.length);
             if (n < 0) break;
-            if (n == 0) continue;
+            if (n == 0) { SystemClock.sleep(20); continue; }
             for (int i = 0; i < n; i++) { bytes[2 * i] = (byte) (buf[i] & 0xff); bytes[2 * i + 1] = (byte) ((buf[i] >> 8) & 0xff); }
             pcm.write(bytes, 0, n * 2);
             boolean done = ep.feed(buf, n);
@@ -309,23 +342,25 @@ public final class WakeWordService extends Service {
             if (c != null) { float level = ep.level; main.post(() -> c.onLevel(level)); }
             if (done) break;
         }
-        deliver(pcm.toByteArray(), ep.speech);
+        if (abort || stopped) return;
+        deliver(pcm.toByteArray(), ep.speech || prerollSpeech, overlay);
     }
 
-    private void onWake() {
+    private void onWake(boolean overlay) {
         try {
             Vibrator v = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
             if (v != null) v.vibrate(VibrationEffect.createOneShot(40, VibrationEffect.DEFAULT_AMPLITUDE));
         } catch (Throwable ignored) { }
+        if (!overlay) return;
         Bundle args = new Bundle();
         args.putBoolean(HermesVoiceSession.ARG_FROM_WAKE, true);
         int flags = new SettingsStore(this).useScreenContext()
                 ? VoiceInteractionSession.SHOW_WITH_ASSIST | VoiceInteractionSession.SHOW_WITH_SCREENSHOT : 0;
-        overlayShown = HermesVoiceInteractionService.show(args, flags);
+        HermesVoiceInteractionService.show(args, flags);
     }
 
-    private void deliver(byte[] pcm, boolean heard) {
-        if (overlayShown) {
+    private void deliver(byte[] pcm, boolean heard, boolean overlay) {
+        if (overlay) {
             Capture c;
             synchronized (lock) {
                 c = capture;
