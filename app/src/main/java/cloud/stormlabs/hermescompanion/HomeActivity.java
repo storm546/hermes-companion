@@ -6,10 +6,12 @@ import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.location.Location;
+import android.location.LocationListener;
 import android.location.LocationManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.CancellationSignal;
 import android.provider.Settings;
 import android.text.TextUtils;
 import android.view.Gravity;
@@ -37,6 +39,10 @@ public final class HomeActivity extends Activity implements RunManager.Observer 
     private String watchedSession;
     private final java.util.Set<String> shownTiles = new java.util.HashSet<>();
     private boolean tilesRendered;
+    private LocationManager locationManager;
+    private LocationListener locationListener;
+    private CancellationSignal locationCancellation;
+    private boolean locationRequestClosed;
 
     private int dp(int n) { return Ui.dp(this, n); }
     private LinearLayout.LayoutParams match(int h) { return new LinearLayout.LayoutParams(-1, h < 0 ? h : dp(h)); }
@@ -63,7 +69,12 @@ public final class HomeActivity extends Activity implements RunManager.Observer 
 
     @Override protected void onResume() { super.onResume(); watchedSession = store.homeSessionId(); runs.addObserver(this); render(); }
     @Override protected void onPause() { runs.removeObserver(this); super.onPause(); }
-    @Override protected void onDestroy() { network.shutdownNow(); super.onDestroy(); }
+    @Override protected void onDestroy() {
+        locationRequestClosed = true;
+        if (locationCancellation != null) locationCancellation.cancel();
+        if (locationManager != null && locationListener != null) locationManager.removeUpdates(locationListener);
+        network.shutdownNow(); super.onDestroy();
+    }
 
     private void render() {
         body.removeAllViews();
@@ -177,7 +188,9 @@ public final class HomeActivity extends Activity implements RunManager.Observer 
 
     private void addPlace() {
         if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION}, FINE); return;
+            requestPermissions(Build.VERSION.SDK_INT >= 31
+                    ? new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}
+                    : new String[]{Manifest.permission.ACCESS_FINE_LOCATION}, FINE); return;
         }
         if (Build.VERSION.SDK_INT >= 29 && checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION) != PackageManager.PERMISSION_GRANTED) {
             new AlertDialog.Builder(this).setTitle("Allow background location")
@@ -190,21 +203,39 @@ public final class HomeActivity extends Activity implements RunManager.Observer 
         }
         LocationManager lm = (LocationManager) getSystemService(LOCATION_SERVICE);
         if (lm == null) { toast("Location unavailable"); return; }
+        locationManager = lm;
         String provider = lm.isProviderEnabled(LocationManager.GPS_PROVIDER) ? LocationManager.GPS_PROVIDER : LocationManager.NETWORK_PROVIDER;
         if (!lm.isProviderEnabled(provider)) { toast("Turn on location first"); return; }
         toast("Finding your location…");
+        locationRequestClosed = false;
         try {
-            if (Build.VERSION.SDK_INT >= 30) lm.getCurrentLocation(provider, null, getMainExecutor(), this::newPlaceAt);
-            else lm.requestSingleUpdate(provider, this::newPlaceAt, null);
+            if (Build.VERSION.SDK_INT >= 30) {
+                locationCancellation = new CancellationSignal();
+                lm.getCurrentLocation(provider, locationCancellation, getMainExecutor(), this::newPlaceAt);
+            } else {
+                locationListener = this::newPlaceAt;
+                lm.requestSingleUpdate(provider, locationListener, null);
+            }
         } catch (SecurityException e) { toast("Precise location permission needed"); }
     }
 
     @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(code, permissions, results);
-        if ((code == FINE || code == BACKGROUND) && results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) addPlace();
+        if (code == FINE || code == BACKGROUND) {
+            if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) addPlace();
+            else new AlertDialog.Builder(this).setTitle("Location permission needed")
+                    .setMessage("Allow precise location in App info to add a place.")
+                    .setNegativeButton("Cancel", null).setPositiveButton("App info", (d, w) ->
+                            startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    Uri.parse("package:" + getPackageName())))).show();
+        }
     }
 
     private void newPlaceAt(Location location) {
+        if (locationRequestClosed || isFinishing() || isDestroyed()) return;
+        locationRequestClosed = true;
+        locationCancellation = null;
+        locationListener = null;
         if (location == null) { toast("Could not find your current location"); return; }
         editPlace(null, location);
     }
@@ -240,8 +271,8 @@ public final class HomeActivity extends Activity implements RunManager.Observer 
             String n = name.getText().toString().trim(), a = arrive.getText().toString().trim(), l = leave.getText().toString().trim();
             int metres;
             try { metres = Integer.parseInt(radius.getText().toString().trim()); } catch (NumberFormatException e) { metres = 0; }
-            if (n.isEmpty() || metres < 25 || metres > 10000 || (a.isEmpty() && l.isEmpty())) {
-                toast("Name, radius 25–10000 m and an arrival or departure phrase required"); return;
+            if (n.isEmpty() || metres < 100 || metres > 10000 || (a.isEmpty() && l.isEmpty())) {
+                toast("Name, radius 100–10000 m and an arrival or departure phrase required"); return;
             }
             HomeData.Place next = new HomeData.Place(old == null ? UUID.randomUUID().toString() : old.id, n,
                     old == null ? location.getLatitude() : old.latitude, old == null ? location.getLongitude() : old.longitude,

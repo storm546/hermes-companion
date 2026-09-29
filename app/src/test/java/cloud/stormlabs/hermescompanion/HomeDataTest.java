@@ -25,6 +25,11 @@ public class HomeDataTest {
         assertEquals("leave", restored.leave);
         assertFalse(restored.enabled);
     }
+    @Test public void oldSmallRadiusIsClamped() {
+        HomeData.Place old = new HomeData.Place("id", "Home", 42.1, 23.2, 25, "arrive", "leave", true);
+        assertEquals(100, old.radius, 0.01);
+        assertEquals(100, HomeData.places("[{\"id\":\"id\",\"radius\":25}]").get(0).radius, 0.01);
+    }
 
     @Test public void hostThresholdBoundaries() {
         assertEquals(0, HostThresholds.percent(79.9));

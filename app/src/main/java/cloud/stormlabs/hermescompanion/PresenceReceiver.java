@@ -28,7 +28,10 @@ public final class PresenceReceiver extends BroadcastReceiver {
         PendingIntent pi = intent(context, p.id);
         try { lm.removeProximityAlert(pi); } catch (SecurityException ignored) { }
         if (p.enabled && fine && background) {
-            try { lm.addProximityAlert(p.latitude, p.longitude, p.radius, -1, pi); }
+            new SettingsStore(context).markPlaceRegistrationPending(p.id);
+            try {
+                lm.addProximityAlert(p.latitude, p.longitude, p.radius, -1, pi);
+            }
             catch (SecurityException ignored) { }
         }
     }
@@ -36,6 +39,7 @@ public final class PresenceReceiver extends BroadcastReceiver {
     static void remove(Context context, String id) {
         LocationManager lm = (LocationManager) context.getSystemService(Context.LOCATION_SERVICE);
         if (lm != null) try { lm.removeProximityAlert(intent(context, id)); } catch (SecurityException ignored) { }
+        new SettingsStore(context).forgetPlace(id);
     }
 
     private static PendingIntent intent(Context c, String id) {
@@ -55,11 +59,19 @@ public final class PresenceReceiver extends BroadcastReceiver {
         String id = intent.getData().getSchemeSpecificPart();
         boolean entering = intent.getBooleanExtra(LocationManager.KEY_PROXIMITY_ENTERING, false);
         HomeData.Place place = null;
-        List<HomeData.Place> places = new SettingsStore(context).places();
+        SettingsStore state = new SettingsStore(context);
+        List<HomeData.Place> places = state.places();
         for (HomeData.Place p : places) if (p.id.equals(id) && p.enabled) { place = p; break; }
         if (place == null) return;
+        boolean registrationPending = state.placeRegistrationPending(id);
+        int lastState = state.placeState(id);
+        long now = System.currentTimeMillis();
+        boolean shouldRun = !registrationPending && PresenceDecision.shouldRun(entering, lastState, state.placeLastRun(id), now);
+        state.placeState(id, entering);
+        if (!shouldRun) return;
         String phrase = entering ? place.arrive : place.leave;
         if (phrase.trim().isEmpty()) return;
+        state.placeLastRun(id, now);
         String title = place.name + (entering ? " · arrived" : " · left");
         Context app = context.getApplicationContext();
         PendingResult pending = goAsync();

@@ -94,7 +94,8 @@ public final class EssentialsActivity extends Activity {
     private long recordStart = 0L;
     private Runnable holdTask, pollTask, tickTask;
 
-    private String pendingText = null;
+    private String pendingText = null, pendingTextId = null;
+    private final java.util.Map<String, String> audioIds = new java.util.HashMap<>();
     private String uploadLabel = "";
 
     private final java.util.LinkedHashMap<String, Row> rows = new java.util.LinkedHashMap<>();
@@ -617,6 +618,7 @@ public final class EssentialsActivity extends Activity {
         HorizontalScrollView actionsScroll;
         TextView triageLabel, triageText, transcriptLabel, transcriptText, noteLabel, noteText, actionsLabel, commandsLabel, panelError, commandSend;
         EditText commandInput;
+        String pendingCommandText, pendingCommandId;
         EssentialsApi.Item item;
         boolean expanded = false;
 
@@ -1007,7 +1009,11 @@ public final class EssentialsActivity extends Activity {
             return;
         }
         final String id = row.id;
-        final String commandId = freshCommandId();
+        if (!payload.equals(row.pendingCommandText)) {
+            row.pendingCommandText = payload;
+            row.pendingCommandId = freshCommandId();
+        }
+        final String commandId = row.pendingCommandId;
         if (row.panelError != null) row.panelError.setVisibility(View.GONE);
         row.commandSend.setEnabled(false);
         row.commandSend.setTextColor(Ui.FAINT);
@@ -1017,7 +1023,8 @@ public final class EssentialsActivity extends Activity {
                 runOnUiThread(() -> {
                     row.commandSend.setEnabled(true);
                     row.commandSend.setTextColor(Ui.BLUE);
-                    row.commandInput.setText("");
+                    if (payload.equals(row.commandInput.getText().toString().trim())) row.commandInput.setText("");
+                    row.pendingCommandText = row.pendingCommandId = null;
                     if (row.panelError != null) row.panelError.setVisibility(View.GONE);
                     if (updated != null) updateRow(row, updated);
                     else appendPending(row, payload);
@@ -1245,13 +1252,14 @@ public final class EssentialsActivity extends Activity {
         uploadLabel = "Uploading voice capture…";
         dockSpinner.setVisibility(View.VISIBLE);
         dockHint.setText(uploadLabel);
-        final String captureId = freshCommandId();
+        final String captureId = audioIds.computeIfAbsent(file.getAbsolutePath(), key -> freshCommandId());
         final ArrayList<File> files = new ArrayList<>();
         files.add(file);
         getPool().submit(() -> {
             try {
                 EssentialsApi.Item item = api.upload(captureId, "audio", null, "Voice capture", files, this::uploadPercent);
                 runOnUiThread(() -> {
+                    audioIds.remove(file.getAbsolutePath());
                     uploading = false;
                     dockSpinner.setVisibility(View.INVISIBLE);
                     dockHint.setText("Hold to record · tap to type");
@@ -1374,6 +1382,7 @@ public final class EssentialsActivity extends Activity {
 
     /** Keeps the typed text in pendingText until a send succeeds, so a failure is never a lost note. */
     private void uploadNote(final String text) {
+        if (!text.equals(pendingText)) pendingTextId = freshCommandId();
         pendingText = text;
         if (api == null) {
             showBanner("Note kept on screen · not connected, so it wasn't sent", "RETRY", () -> openComposer(pendingText));
@@ -1383,7 +1392,7 @@ public final class EssentialsActivity extends Activity {
         uploadLabel = "Sending note…";
         dockSpinner.setVisibility(View.VISIBLE);
         dockHint.setText(uploadLabel);
-        final String captureId = freshCommandId();
+        final String captureId = pendingTextId;
         getPool().submit(() -> {
             try {
                 EssentialsApi.Item item = api.upload(captureId, "text", text, null, null, this::uploadPercent);
@@ -1391,7 +1400,7 @@ public final class EssentialsActivity extends Activity {
                     uploading = false;
                     dockSpinner.setVisibility(View.INVISIBLE);
                     dockHint.setText("Hold to record · tap to type");
-                    pendingText = null;
+                    pendingText = pendingTextId = null;
                     hideBanner();
                     if (item != null) applyItems(single(item), true);
                     else pollNow();
@@ -1496,6 +1505,14 @@ public final class EssentialsActivity extends Activity {
         super.onResume();
         screenControlReminder.setVisibility(new SettingsStore(this).shouldShowScreenControlReminder(HermesAccessibilityService.listed(this)) ? View.VISIBLE : View.GONE);
         startPolling();
+        if (api == null) getPool().submit(() -> {
+            readConnection();
+            if (api != null) runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                hideState();
+                loadFirst();
+            });
+        });
     }
 
     @Override protected void onPause() {

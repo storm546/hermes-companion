@@ -23,7 +23,7 @@ final class HomeData {
         Place(String id, String name, double latitude, double longitude, float radius,
               String arrive, String leave, boolean enabled) {
             this.id = id; this.name = name; this.latitude = latitude; this.longitude = longitude;
-            this.radius = radius; this.arrive = arrive; this.leave = leave; this.enabled = enabled;
+            this.radius = Math.max(100, radius); this.arrive = arrive; this.leave = leave; this.enabled = enabled;
         }
         Place enabled(boolean value) { return new Place(id, name, latitude, longitude, radius, arrive, leave, value); }
     }

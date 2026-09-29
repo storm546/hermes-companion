@@ -364,6 +364,15 @@ public final class SettingsStore {
     public void homeTiles(java.util.List<HomeData.Tile> tiles) { prefs.edit().putString("home_tiles", HomeData.tilesJson(tiles)).apply(); }
     public java.util.List<HomeData.Place> places() { return HomeData.places(prefs.getString("places", "[]")); }
     public void places(java.util.List<HomeData.Place> places) { prefs.edit().putString("places", HomeData.placesJson(places)).apply(); }
+    public int placeState(String id) { return prefs.getInt("place_state:" + id, -1); }
+    public boolean placeRegistrationPending(String id) { return prefs.getBoolean("place_pending:" + id, false); }
+    public void markPlaceRegistrationPending(String id) { prefs.edit().putBoolean("place_pending:" + id, true).apply(); }
+    public void placeState(String id, boolean inside) {
+        prefs.edit().putInt("place_state:" + id, inside ? 1 : 0).putBoolean("place_pending:" + id, false).apply();
+    }
+    public long placeLastRun(String id) { return prefs.getLong("place_run:" + id, 0); }
+    public void placeLastRun(String id, long time) { prefs.edit().putLong("place_run:" + id, time).apply(); }
+    public void forgetPlace(String id) { prefs.edit().remove("place_state:" + id).remove("place_pending:" + id).remove("place_run:" + id).apply(); }
     public int dailyTokenBudget() { return prefs.getInt("daily_token_budget", 0); }
     public void dailyTokenBudget(int tokens) { prefs.edit().putInt("daily_token_budget", Math.max(0, tokens)).apply(); }
     public String homeSessionId() { return prefs.getString("home_session", ""); }
@@ -390,6 +399,8 @@ public final class SettingsStore {
     }
     public void lastEventId(long v) { lastEventId(hubUrl(), v); }
     public void lastEventId(String hub, long v) { prefs.edit().putLong("last_event_id:" + hub, v).apply(); }
+    public boolean eventCursorInitialized(String hub) { return prefs.getBoolean("event_cursor_initialized:" + hub, false); }
+    public void markEventCursorInitialized(String hub) { prefs.edit().putBoolean("event_cursor_initialized:" + hub, true).apply(); }
     public boolean notificationPermissionAsked() { return prefs.getBoolean("notification_permission_asked", false); }
     public void markNotificationPermissionAsked() { prefs.edit().putBoolean("notification_permission_asked", true).apply(); }
     /** The UnifiedPush endpoint URL last registered with the hub, or "" when not registered. */

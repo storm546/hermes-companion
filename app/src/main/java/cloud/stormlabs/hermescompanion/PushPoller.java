@@ -49,18 +49,34 @@ public final class PushPoller extends JobService {
             if (store.apiKey().isEmpty()) return;
             String hub = store.hubUrl();
             long since = store.lastEventId(hub);
-            boolean firstRun = since <= 0;
-            List<HubApi.Event> events = new HubApi(hub, store.hubKey()).events(since, 50);
+            if (!Notifier.canPost(c)) {
+                store.markEventCursorInitialized(hub);
+                return;
+            }
+            HubApi api = new HubApi(hub, store.hubKey());
+            if (!store.eventCursorInitialized(hub) && since <= 0) {
+                long newest = since;
+                List<HubApi.Event> page;
+                do {
+                    page = api.events(newest, 50);
+                    long previous = newest;
+                    for (HubApi.Event e : page) if (e.id > newest) newest = e.id;
+                    if (newest == previous) break;
+                } while (page.size() == 50);
+                if (newest > since) store.lastEventId(hub, newest);
+                store.markEventCursorInitialized(hub);
+                return;
+            }
+            if (!store.eventCursorInitialized(hub)) store.markEventCursorInitialized(hub);
+            List<HubApi.Event> events = api.events(since, 50);
             long newest = since;
             for (HubApi.Event e : events) {
                 if (e.id > newest) newest = e.id;
             }
-            if (!firstRun) {
-                List<HubApi.Event> fresh = newEvents(events, since);
-                int hidden = fresh.size() > 3 ? fresh.size() - 2 : 0;
-                for (int i = hidden; i < fresh.size(); i++) Notifier.event(c, fresh.get(i));
-                if (!fresh.isEmpty()) Notifier.eventSummary(c, hidden);
-            }
+            List<HubApi.Event> fresh = newEvents(events, since);
+            int hidden = fresh.size() > 3 ? fresh.size() - 2 : 0;
+            for (int i = hidden; i < fresh.size(); i++) if (!Notifier.event(c, fresh.get(i))) return;
+            if (!fresh.isEmpty()) Notifier.eventSummary(c, hidden);
             if (newest > since) store.lastEventId(hub, newest);
         } catch (Exception ignored) { /* try again next interval */ }
     }

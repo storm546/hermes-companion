@@ -213,8 +213,8 @@ final class Notifier {
     private static final int ID_EVENT_SUMMARY = 5999;
 
     /** A hermes-hub event pushed or polled in: alerts, jobs, briefings, proposals. */
-    static void event(Context c, HubApi.Event e) {
-        if (e.body.trim().isEmpty()) return;
+    static boolean event(Context c, HubApi.Event e) {
+        if (e.body.trim().isEmpty()) return true;
         String profileId = new SettingsStore(c).mainProfileId();
         boolean urgent = "5".equals(e.priority) || "high".equalsIgnoreCase(e.priority);
         String title = e.title.isEmpty() ? "Hermes" : e.title;
@@ -223,6 +223,7 @@ final class Notifier {
                 .setContentText(e.body)
                 .setStyle(new Notification.BigTextStyle().bigText(e.body))
                 .setAutoCancel(true)
+                .setOnlyAlertOnce(true)
                 .setGroup(CH_EVENTS)
                 .setCategory(Notification.CATEGORY_MESSAGE)
                 .setContentIntent(eventTarget(c, e, title, profileId));
@@ -231,7 +232,7 @@ final class Notifier {
             b.addAction(new Notification.Action.Builder(null, "Reply", action(c, RunActionReceiver.ACTION_REPLY, profileId, e.sessionId, title, true))
                     .addRemoteInput(input).build());
         }
-        post(c, eventId(e.id), b.build());
+        return post(c, eventId(e.id), b.build());
     }
 
     static void eventSummary(Context c, int hidden) {
@@ -291,12 +292,18 @@ final class Notifier {
 
     static void cancelReplyDraft(Context c, String key) { try { nm(c).cancel(draftTag(key), ID_DRAFT); } catch (Throwable ignored) {} }
 
-    static void post(Context c, int id, Notification n) { post(c, null, id, n); }
+    static boolean post(Context c, int id, Notification n) { return post(c, null, id, n); }
 
-    static void post(Context c, String tag, int id, Notification n) {
+    static boolean post(Context c, String tag, int id, Notification n) {
         try {
-            if (Build.VERSION.SDK_INT >= 33 && c.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return;
+            if (!canPost(c)) return false;
             nm(c).notify(tag, id, n);
-        } catch (Throwable ignored) {}
+            return true;
+        } catch (Throwable ignored) { return false; }
+    }
+
+    static boolean canPost(Context c) {
+        return Build.VERSION.SDK_INT < 33 || c.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                == android.content.pm.PackageManager.PERMISSION_GRANTED;
     }
 }
