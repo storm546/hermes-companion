@@ -30,7 +30,7 @@ public final class DeviceActions {
         Action(String type, JSONObject args) { this.type = type; this.args = args; }
         public String str(String k) { return HermesApi.clean(args.optString(k, "")); }
         public String raw(String k) { return args.optString(k, ""); }
-        String appName() { return first(first(str("name"), str("app")), first(str("label"), str("package"))); }
+        String appName() { return first(first(str("name"), str("app")), first(first(str("label"), str("package")), str("query"))); } // models also send "query"
 
         /** One line for chips, toasts and confirmations. */
         public String describe() {
