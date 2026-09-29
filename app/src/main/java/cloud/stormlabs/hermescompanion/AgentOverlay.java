@@ -159,7 +159,12 @@ final class AgentOverlay implements PhoneAgent.Listener {
             actionButton.setTextColor(Ui.GREEN);
             actionButton.setBackground(Ui.stroke(service, Color.TRANSPARENT, Ui.GREEN, 99));
             actionButton.setContentDescription("Allow this step");
-            actionButton.setOnClickListener(v -> allow.run());
+            actionButton.setOnClickListener(v -> {
+                // Show progress at once; the next onStep/onFinished can be seconds away.
+                statusLine.setText("Working");
+                actionButton.setVisibility(View.GONE);
+                allow.run();
+            });
             actionButton.setVisibility(View.VISIBLE);
         });
     }
