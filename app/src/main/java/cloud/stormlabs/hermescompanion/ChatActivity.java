@@ -1225,11 +1225,16 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
             c.setGravity(Gravity.CENTER); c.setPadding(dp(10), 0, dp(10), 0);
             c.setBackground(on ? Ui.round(this, Ui.BLUE_DARK, 99) : Ui.stroke(this, Color.TRANSPARENT, Ui.LINE, 99));
             c.setOnClickListener(v -> { drawerFilter = key; renderDrawerChips(); renderDrawerList(drawerSearch == null ? "" : drawerSearch.getText().toString()); });
-            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, dp(32)); p.setMargins(0, 0, dp(6), 0);
-            drawerChips.addView(c, p);
+            c.setMinHeight(dp(40));
+            LinearLayout target = new LinearLayout(this);
+            target.setGravity(Gravity.CENTER_VERTICAL);
+            target.addView(c, new LinearLayout.LayoutParams(-2, -2));
+            Ui.touchTarget(c, target);
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, dp(48)); p.setMargins(0, 0, dp(6), 0);
+            drawerChips.addView(target, p);
             if (on) {
                 HorizontalScrollView scroll = (HorizontalScrollView) drawerChips.getParent();
-                scroll.post(() -> scroll.smoothScrollTo(c.getLeft() - dp(16), 0));
+                scroll.post(() -> scroll.smoothScrollTo(target.getLeft() - dp(16), 0));
             }
         }
     }

@@ -88,7 +88,8 @@ public final class PermissionCentreActivity extends Activity {
         mode.addView(Ui.text(this, "›", 25, Ui.FAINT, false));
         mode.setBackground(Ui.ripple(this, Ui.SURFACE, 12));
         mode.setOnClickListener(v -> Sheets.actionMode(this, store, this::render));
-        control.addView(mode, match(68));
+        mode.setMinimumHeight(dp(68));
+        control.addView(mode, match(-2));
 
         LinearLayout access = section("HERMES OPT-INS");
         toggle(access, "Device actions", "Timers, apps, navigation and phone controls", store.deviceActions(), store::deviceActions);
@@ -97,7 +98,7 @@ public final class PermissionCentreActivity extends Activity {
         access.addView(tiers);
         toggle(access, "Phone context", "Time, battery and network sent with a turn", store.shareDeviceContext(), store::shareDeviceContext);
         toggle(access, "Location", "Approximate location when available", store.shareLocation(), store::shareLocation);
-        toggle(access, "Screen context", "Visible text when you invoke the assistant", store.useScreenContext(), store::useScreenContext);
+        toggle(access, "Assistant sees screen text", "Visible text when you invoke the assistant", store.useScreenContext(), store::useScreenContext);
         toggle(access, "Screen content", "Read current screen when asked; requires screen control", store.allowScreenContent(), store::allowScreenContent);
         toggle(access, "Calendar", "Read upcoming events", store.allowCalendar(), store::allowCalendar);
         toggle(access, "Contacts", "Find people to call or message", store.allowContacts(), store::allowContacts);
@@ -145,7 +146,8 @@ public final class PermissionCentreActivity extends Activity {
             check.setOnCheckedChangeListener((button, on) -> store.replyApp(app[0], on));
             choice.addView(check, new LinearLayout.LayoutParams(dp(48), dp(48)));
             choice.setOnClickListener(v -> check.performClick());
-            replies.addView(choice, match(72));
+            choice.setMinimumHeight(dp(72));
+            replies.addView(choice, match(-2));
         }
 
         LinearLayout activity = section("ACTIVITY");
@@ -190,7 +192,8 @@ public final class PermissionCentreActivity extends Activity {
         sw.setListener(on -> save.accept(on));
         row.addView(sw, new LinearLayout.LayoutParams(dp(44), dp(44)));
         row.setOnClickListener(v -> sw.performClick());
-        parent.addView(row, match(72));
+        row.setMinimumHeight(dp(72));
+        parent.addView(row, match(-2));
     }
 
     private void permission(LinearLayout parent, String title, boolean granted) {
@@ -198,9 +201,14 @@ public final class PermissionCentreActivity extends Activity {
         TextView arrow = Ui.text(this, "›", 25, Ui.FAINT, false);
         row.addView(arrow);
         row.setBackground(Ui.ripple(this, Ui.SURFACE, 12));
-        row.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                Uri.parse("package:" + getPackageName()))));
-        parent.addView(row, match(68));
+        row.setOnClickListener(v -> {
+            Intent intent = "Notifications".equals(title)
+                    ? new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName())
+                    : new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()));
+            startActivity(intent);
+        });
+        row.setMinimumHeight(dp(68));
+        parent.addView(row, match(-2));
     }
 
     private LinearLayout row(String title, String subtitle) {

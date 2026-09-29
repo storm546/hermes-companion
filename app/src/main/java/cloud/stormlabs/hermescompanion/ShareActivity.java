@@ -33,7 +33,7 @@ import java.util.concurrent.Executors;
  */
 public class ShareActivity extends Activity {
     private final ExecutorService io = Executors.newSingleThreadExecutor();
-    private TextView status;
+    private TextView status, setupButton;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -74,7 +74,8 @@ public class ShareActivity extends Activity {
         final String base = store.essentialsBase();
         final String token = store.essentialsToken();
         if (base == null || base.trim().isEmpty() || token == null || token.trim().isEmpty()) {
-            fail("Essentials isn't set up yet.\n\nOpen the app, add the capture URL and token, then share again.");
+            setupButton.setVisibility(View.VISIBLE);
+            fail("Essentials isn't set up yet.\n\nAdd the capture URL and token, then share again.");
             return;
         }
 
@@ -208,6 +209,19 @@ public class ShareActivity extends Activity {
         status = Ui.text(this, "Saving…", 15, Ui.TEXT, false);
         status.setPadding(0, dp(8), 0, 0);
         card.addView(status);
+        setupButton = Ui.text(this, "SET UP", 13, Ui.BLUE, true);
+        setupButton.setGravity(Gravity.CENTER);
+        setupButton.setMinHeight(dp(48));
+        setupButton.setBackground(Ui.ripple(this, Ui.RAISED, 10));
+        setupButton.setContentDescription("Set up Essentials");
+        setupButton.setVisibility(View.GONE);
+        setupButton.setOnClickListener(v -> {
+            startActivity(new Intent(this, ConnectionActivity.class));
+            finish();
+        });
+        LinearLayout.LayoutParams setupParams = new LinearLayout.LayoutParams(-1, -2);
+        setupParams.topMargin = dp(16);
+        card.addView(setupButton, setupParams);
         center.addView(card, new LinearLayout.LayoutParams(
                 (int) (getResources().getDisplayMetrics().widthPixels * 0.78f), -2));
         root.addView(center, new LinearLayout.LayoutParams(-1, 0, 1));
@@ -227,7 +241,8 @@ public class ShareActivity extends Activity {
             status.setText(message);
             status.setTextColor(Ui.RED);
         }
-        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(this::finish, 3500);
+        if (setupButton.getVisibility() != View.VISIBLE)
+            new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(this::finish, 3500);
     }
 
     private int dp(int value) {

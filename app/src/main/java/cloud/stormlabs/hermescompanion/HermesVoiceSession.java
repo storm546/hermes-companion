@@ -121,6 +121,7 @@ public final class HermesVoiceSession extends VoiceInteractionSession implements
         useScreenChip.setPadding(dp(c, 10), dp(c, 5), dp(c, 10), dp(c, 5));
         useScreenChip.setOnClickListener(v -> { useScreen = !useScreen; renderScreenChip(); });
         headerRow.addView(useScreenChip, new LinearLayout.LayoutParams(-2, -2));
+        Ui.touchTarget(useScreenChip, headerRow);
         TextView close = Ui.text(c, "×", 26, Ui.SUB, false);
         close.setPadding(dp(c, 12), 0, dp(c, 4), 0);
         close.setContentDescription("Close voice overlay");
@@ -246,7 +247,7 @@ public final class HermesVoiceSession extends VoiceInteractionSession implements
         openInAppButton = Ui.text(c, "OPEN IN APP", 12, Ui.SUB, true);
         openInAppButton.setGravity(Gravity.CENTER); openInAppButton.setLetterSpacing(.03f);
         openInAppButton.setOnClickListener(v -> openInApp());
-        row.addView(openInAppButton, new LinearLayout.LayoutParams(0, dp(c, 40), 1));
+        row.addView(openInAppButton, new LinearLayout.LayoutParams(0, dp(c, 48), 1));
         return row;
     }
 

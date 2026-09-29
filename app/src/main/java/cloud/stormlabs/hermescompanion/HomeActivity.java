@@ -11,6 +11,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
+import android.text.TextUtils;
 import android.view.Gravity;
 import android.widget.EditText;
 import android.widget.GridLayout;
@@ -76,6 +77,7 @@ public final class HomeActivity extends Activity implements RunManager.Observer 
             boolean add = i == tiles.size();
             LinearLayout cell = new LinearLayout(this); cell.setOrientation(LinearLayout.VERTICAL);
             cell.setPadding(dp(14), dp(13), dp(12), dp(12));
+            cell.setMinimumHeight(dp(98));
             cell.setBackground(Ui.ripple(this, add ? Ui.RAISED : Ui.SURFACE, 14));
             if (add) {
                 cell.addView(Ui.text(this, "+", 27, Ui.BLUE, false));
@@ -86,18 +88,19 @@ public final class HomeActivity extends Activity implements RunManager.Observer 
                 String key = tile.label + "\n" + tile.phrase;
                 currentTiles.add(key);
                 if (tilesRendered && !shownTiles.contains(key)) cell.post(() -> Ui.fadeIn(cell));
-                TextView name = Ui.text(this, tile.label, 16, Ui.TEXT, true); name.setMaxLines(2); cell.addView(name);
-                TextView phrase = Ui.text(this, tile.phrase, 12, Ui.SUB, false); phrase.setMaxLines(2);
+                TextView name = Ui.text(this, tile.label, 16, Ui.TEXT, true); name.setMaxLines(2); name.setEllipsize(TextUtils.TruncateAt.END); cell.addView(name);
+                TextView phrase = Ui.text(this, tile.phrase, 12, Ui.SUB, false); phrase.setMaxLines(2); phrase.setEllipsize(TextUtils.TruncateAt.END);
                 phrase.setPadding(0, dp(6), 0, 0); cell.addView(phrase);
                 cell.setOnClickListener(v -> send(tile.phrase));
                 cell.setOnLongClickListener(v -> { Sheets.actions(this, tile.label, "Quick command",
                         Sheets.Item.of(R.drawable.ic_compose, Ui.BLUE, "Edit", tile.phrase, () -> editTile(index)),
-                        Sheets.Item.danger(R.drawable.ic_delete, "Delete", "Remove this command", () -> {
-                            List<HomeData.Tile> current = store.homeTiles(); current.remove(index); store.homeTiles(current); render();
-                        })); return true; });
+                        Sheets.Item.danger(R.drawable.ic_delete, "Delete", "Remove this command", () ->
+                                Sheets.confirm(this, "Delete command?", "Remove " + tile.label + "?", "Delete", true, () -> {
+                                    List<HomeData.Tile> current = store.homeTiles(); current.remove(index); store.homeTiles(current); render();
+                                }))); return true; });
             }
             cell.setContentDescription(add ? "Add command" : tiles.get(i).label + ". Long press to edit or delete");
-            GridLayout.LayoutParams p = new GridLayout.LayoutParams(); p.width = width; p.height = dp(98);
+            GridLayout.LayoutParams p = new GridLayout.LayoutParams(); p.width = width; p.height = -2;
             p.setMargins(dp(3), dp(3), dp(3), dp(3)); grid.addView(cell, p);
         }
         Ui.appearing(grid);
@@ -215,11 +218,12 @@ public final class HomeActivity extends Activity implements RunManager.Observer 
                     for (int i = 0; i < all.size(); i++) if (all.get(i).id.equals(place.id)) all.set(i, changed);
                     store.places(all); PresenceReceiver.register(this, changed); render();
                 }),
-                Sheets.Item.danger(R.drawable.ic_delete, "Delete", "Remove this place", () -> {
-                    PresenceReceiver.remove(this, place.id);
-                    List<HomeData.Place> all = store.places(); all.removeIf(p -> p.id.equals(place.id));
-                    store.places(all); render();
-                }));
+                Sheets.Item.danger(R.drawable.ic_delete, "Delete", "Remove this place", () ->
+                        Sheets.confirm(this, "Delete place?", "Remove " + place.name + "?", "Delete", true, () -> {
+                            PresenceReceiver.remove(this, place.id);
+                            List<HomeData.Place> all = store.places(); all.removeIf(p -> p.id.equals(place.id));
+                            store.places(all); render();
+                        })));
     }
 
     private void editPlace(HomeData.Place old, Location location) {

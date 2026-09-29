@@ -141,7 +141,7 @@ public final class StatusActivity extends Activity {
         JSONObject readiness = h.optJSONObject("readiness");
         for (String line : ReadinessChecks.lines(readiness == null ? null : readiness.optJSONObject("checks"))) {
             TextView reason = Ui.text(this, line, 13, statusColor, false);
-            reason.setSingleLine(true);
+            reason.setMaxLines(3);
             reason.setEllipsize(TextUtils.TruncateAt.END);
             reason.setPadding(dp(14), dp(2), dp(14), dp(2));
             card.addView(reason, match(-2));

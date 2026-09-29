@@ -60,7 +60,7 @@ final class AgentOverlay implements PhoneAgent.Listener {
         textCol.setPadding(dp(10), 0, dp(8), 0);
         statusLine = Ui.text(service, "Working", 13, Ui.TEXT, true);
         stepLine = Ui.text(service, "", 12, Ui.SUB, false);
-        stepLine.setMaxLines(2);
+        stepLine.setMaxLines(4);
         stepLine.setEllipsize(TextUtils.TruncateAt.END);
         textCol.addView(statusLine);
         textCol.addView(stepLine);
@@ -94,6 +94,8 @@ final class AgentOverlay implements PhoneAgent.Listener {
         TextView t = Ui.text(service, label, 11, color, true);
         t.setGravity(Gravity.CENTER);
         t.setPadding(dp(12), dp(8), dp(12), dp(8));
+        t.setMinHeight(dp(44));
+        t.setMinWidth(dp(64));
         t.setBackground(Ui.stroke(service, Color.TRANSPARENT, color, 99));
         t.setContentDescription(description);
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2);
@@ -184,7 +186,7 @@ final class AgentOverlay implements PhoneAgent.Listener {
                 openChat();
             });
             actionButton.setVisibility(View.VISIBLE);
-            main.postDelayed(this::remove, 5000);
+            main.postDelayed(this::remove, ok ? 5000 : 10000);
         });
     }
 

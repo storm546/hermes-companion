@@ -49,6 +49,8 @@ public final class JobsActivity extends Activity {
 
     // Editor state, live only while the editor is showing.
     private boolean editing;
+    private boolean saving;
+    private TextView saveButton;
     private HermesApi.Job editingJob;
     private EditText nameField, scheduleField, promptField, deliverField, skillsField, repeatField;
     private String[] editorStart;
@@ -297,6 +299,7 @@ public final class JobsActivity extends Activity {
     private interface JobResultCall { HermesApi.Result run(); }
 
     private void runAction(JobResultCall call, String what) {
+        toast("Working…");
         network.submit(() -> {
             HermesApi.Result r = call.run();
             runOnUiThread(() -> { toast(r.ok ? r.text : "Could not " + what + ": " + r.text); load(); });
@@ -331,6 +334,7 @@ public final class JobsActivity extends Activity {
 
     private void openEditor(HermesApi.Job job) {
         editing = true;
+        saving = false;
         editingJob = job;
         content.removeAllViews();
         LinearLayout root = new LinearLayout(this);
@@ -345,8 +349,10 @@ public final class JobsActivity extends Activity {
         bar.addView(close, new LinearLayout.LayoutParams(dp(52), dp(56)));
         bar.addView(Ui.text(this, job == null ? "New job" : "Edit job", 19, Ui.TEXT, true), new LinearLayout.LayoutParams(0, -2, 1));
         TextView save = Ui.text(this, "SAVE", 13, Ui.BLUE, true);
+        saveButton = save;
         save.setLetterSpacing(.06f);
         save.setPadding(dp(10), dp(8), dp(4), dp(8));
+        save.setMinHeight(dp(48));
         save.setOnClickListener(v -> saveJob());
         bar.addView(save, new LinearLayout.LayoutParams(-2, -2));
         root.addView(bar, match(56));
@@ -379,6 +385,7 @@ public final class JobsActivity extends Activity {
 
     @Override public void onBackPressed() {
         if (!editing) { Ui.back(this); return; }
+        if (saving) { toast("Saving…"); return; }
         Runnable close = () -> { renderList(); if (jobs.isEmpty() && !loading) load(); };
         if (java.util.Arrays.equals(editorStart, editorState())) close.run();
         else Sheets.confirm(this, "Discard changes?", "Your job edits have not been saved.",
@@ -437,6 +444,7 @@ public final class JobsActivity extends Activity {
     }
 
     private void saveJob() {
+        if (saving) return;
         String name = nameField.getText().toString().trim();
         String schedule = scheduleField.getText().toString().trim();
         String prompt = promptField.getText().toString().trim();
@@ -453,6 +461,8 @@ public final class JobsActivity extends Activity {
         List<String> skills = new ArrayList<>();
         for (String part : skillsCsv.split(",")) { String v = part.trim(); if (!v.isEmpty()) skills.add(v); }
 
+        saving = true;
+        saveButton.setText("SAVING…");
         HermesApi.Job editedJob = editingJob;
         Integer finalRepeat = repeat;
         network.submit(() -> {
@@ -469,10 +479,10 @@ public final class JobsActivity extends Activity {
                     fields.put("repeat", finalRepeat == null ? JSONObject.NULL : finalRepeat);
                     api.updateJob(editedJob.id, fields);
                 }
-                runOnUiThread(() -> { toast(editedJob == null ? "Job created" : "Job updated"); renderList(); load(); });
+                runOnUiThread(() -> { saving = false; toast(editedJob == null ? "Job created" : "Job updated"); renderList(); load(); });
             } catch (Exception e) {
                 String message = HermesApi.friendly(e);
-                runOnUiThread(() -> toast(message));
+                runOnUiThread(() -> { saving = false; saveButton.setText("SAVE"); toast(message); });
             }
         });
     }

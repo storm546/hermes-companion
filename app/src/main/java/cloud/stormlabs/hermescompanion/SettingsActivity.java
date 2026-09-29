@@ -165,7 +165,7 @@ public final class SettingsActivity extends Activity {
         addToggle(assistant, R.drawable.ic_share, 0xff5d56a0, "Share approximate location",
                 "Sent with each message when enabled", store.shareLocation(),
                 checked -> onShareLocationToggled(checked));
-        addToggle(assistant, R.drawable.ic_screen, 0xff318f88, "Use screen context",
+        addToggle(assistant, R.drawable.ic_screen, 0xff318f88, "Assistant sees screen text",
                 "Assistant overlay can read what's on screen", store.useScreenContext(),
                 checked -> store.useScreenContext(checked));
         addRow(assistant, R.drawable.ic_screen, 0xff318f88, "Screen control",
@@ -174,7 +174,7 @@ public final class SettingsActivity extends Activity {
         addToggle(assistant, R.drawable.ic_session, 0xff7658b6, "Separate assistant conversation",
                 "Assistant gesture uses its own \"Assistant\" chat instead of the last one",
                 store.assistantOwnSession(), checked -> store.assistantOwnSession(checked));
-        addRow(assistant, R.drawable.ic_bolt, 0xff3f82d0, "Agent steps",
+        addRow(assistant, R.drawable.ic_bolt, 0xff3f82d0, "Phone lookups in a row",
                 store.agentRounds() + " automatic phone lookups in a row before Hermes waits for you", false, v -> pickAgentRounds());
         addRow(assistant, R.drawable.ic_bolt, 0xff3f82d0, "Max agent task steps",
                 store.agentSteps() + " on-screen steps before a phone-agent task stops itself", false, v -> pickAgentSteps());
@@ -287,12 +287,17 @@ public final class SettingsActivity extends Activity {
             chip.setPadding(dp(12), 0, dp(12), 0);
             chip.setBackground(Ui.stroke(this, Color.TRANSPARENT, Ui.LINE, 99));
             chip.setOnClickListener(v -> scroll.smoothScrollTo(0, title.getTop()));
-            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, dp(32));
+            chip.setMinHeight(dp(40));
+            LinearLayout target = new LinearLayout(this);
+            target.setGravity(Gravity.CENTER_VERTICAL);
+            target.addView(chip, new LinearLayout.LayoutParams(-2, -2));
+            Ui.touchTarget(chip, target);
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, dp(48));
             p.setMargins(0, 0, dp(6), 0);
-            chips.addView(chip, p);
+            chips.addView(target, p);
         }
         chipScroll.addView(chips);
-        LinearLayout.LayoutParams chipParams = match(32);
+        LinearLayout.LayoutParams chipParams = match(48);
         chipParams.setMargins(0, dp(12), 0, 0);
         body.addView(chipScroll, 1, chipParams);
         Ui.appearing(body);
@@ -350,7 +355,8 @@ public final class SettingsActivity extends Activity {
             row.setOnClickListener(click);
             row.setBackground(Ui.ripple(this, Color.TRANSPARENT, 16));
         }
-        card.addView(row, match(68));
+        row.setMinimumHeight(dp(68));
+        card.addView(row, match(-2));
         if (divider) addDivider(card);
     }
 
@@ -366,7 +372,8 @@ public final class SettingsActivity extends Activity {
         });
         row.addView(sw, new LinearLayout.LayoutParams(dp(44), dp(44)));
         row.setOnClickListener(v -> sw.performClick());
-        card.addView(row, match(68));
+        row.setMinimumHeight(dp(68));
+        card.addView(row, match(-2));
     }
 
     private LinearLayout baseRow(int icon, int color, String title, String subtitle) {
@@ -430,7 +437,7 @@ public final class SettingsActivity extends Activity {
 
     private void pickAgentRounds() {
         int current = store.agentRounds();
-        Sheets.actions(this, "Agent steps", "How many phone lookups Hermes may chain before waiting for you",
+        Sheets.actions(this, "Phone lookups in a row", "How many phone lookups Hermes may chain before waiting for you",
                 roundsItem(1, current), roundsItem(3, current), roundsItem(5, current), roundsItem(8, current));
     }
 
@@ -621,6 +628,7 @@ public final class SettingsActivity extends Activity {
     }
 
     private void sendTestNotification() {
+        Toast.makeText(this, "Sending…", Toast.LENGTH_SHORT).show();
         network.submit(() -> {
             String result;
             try { new HubApi(store.hubUrl(), store.hubKey()).notify("Test from phone", "Push works", "info", null, null, null, null); result = "Sent"; }
