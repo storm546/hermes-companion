@@ -278,11 +278,10 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
     private View buildHeader() {
         LinearLayout bar = new LinearLayout(this); bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setPadding(dp(2), 0, dp(2), 0); bar.setBackgroundColor(Ui.BAR);
-        ImageButton back = Ui.icon(this, R.drawable.ic_back, "Back");
-        back.setOnClickListener(v -> onBackPressed());
-        bar.addView(back, new LinearLayout.LayoutParams(dp(48), dp(56)));
         ImageButton menu = Ui.icon(this, R.drawable.ic_menu, "Conversations"); menu.setOnClickListener(v -> showSessionsDrawer());
         bar.addView(menu, new LinearLayout.LayoutParams(dp(52), dp(56)));
+        TextView avatar = Ui.avatar(this, title, Ui.BLUE, 39); avatar.setContentDescription("Conversation info"); avatar.setOnClickListener(v -> showSessionInfo());
+        bar.addView(avatar, new LinearLayout.LayoutParams(dp(39), dp(39)));
         LinearLayout names = new LinearLayout(this); names.setOrientation(LinearLayout.VERTICAL); names.setPadding(dp(10), 0, 0, 0);
         titleView = Ui.text(this, title, 16, Ui.TEXT, true); titleView.setSingleLine(true); titleView.setEllipsize(TextUtils.TruncateAt.END);
         subView = Ui.text(this, modelLine(), 12, Ui.BLUE, false); subView.setSingleLine(true); subView.setEllipsize(TextUtils.TruncateAt.END);
@@ -1698,7 +1697,9 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
                 Sheets.Item.of(R.drawable.ic_pin, 0xff7658b6, pinned ? "Unpin" : "Pin", null, this::togglePin),
                 Sheets.Item.of(R.drawable.ic_fork, 0xff916239, "Fork", null, () -> prompt("Fork conversation", title + " fork", this::forkSession)),
                 Sheets.Item.of(R.drawable.ic_share, 0xff318f88, "Export", null, this::shareTranscript),
-                Sheets.Item.of(R.drawable.ic_archive, 0xff4d675f, "Archive", null, this::archiveCurrent)};
+                Sheets.Item.of(R.drawable.ic_assistant, 0xff3f82d0, "Model", null, this::showModelPicker),
+                Sheets.Item.of(R.drawable.ic_archive, 0xff4d675f, "Archive", null, this::archiveCurrent),
+                Sheets.Item.of(R.drawable.ic_settings, 0xff5d56a0, "Settings", null, () -> startActivity(new Intent(this, SettingsActivity.class)))};
         if (features().deletes) Sheets.grid(this, title, visibleItems(tiles),
                 Sheets.Item.danger(R.drawable.ic_delete, "Delete conversation", "Remove the session and its transcript", this::deleteSession));
         else Sheets.grid(this, title, visibleItems(tiles));
