@@ -77,6 +77,7 @@ public final class EssentialsActivity extends Activity {
 
     private ScrollView scroller;
     private LinearLayout list, stateBox, banner;
+    private View screenControlReminder;
     private TextView stateText, stateAction, countView, offlineChip, dockHint, timerView;
     private TextView bannerText, bannerAction;
     private Runnable bannerRun;
@@ -181,6 +182,8 @@ public final class EssentialsActivity extends Activity {
         column.setOrientation(LinearLayout.VERTICAL);
         root.addView(column, new FrameLayout.LayoutParams(-1, -1));
         column.addView(buildHeader(), lp(-1, 60));
+        screenControlReminder = Ui.screenControlReminder(this, new SettingsStore(this));
+        column.addView(screenControlReminder);
         column.addView(buildBanner(), lp(-1, -2));
 
         FrameLayout layer = new FrameLayout(this);
@@ -1486,6 +1489,7 @@ public final class EssentialsActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        screenControlReminder.setVisibility(new SettingsStore(this).shouldShowScreenControlReminder(HermesAccessibilityService.enabled()) ? View.VISIBLE : View.GONE);
         startPolling();
     }
 

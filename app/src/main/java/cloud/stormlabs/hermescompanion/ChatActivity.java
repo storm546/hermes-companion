@@ -89,6 +89,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
     private int loadedCount;
 
     private TextView titleView, subView, accessView, runStrip, replyText, attachLabel, jumpButton;
+    private View screenControlReminder;
     private LinearLayout messages, liveBox, replyBar, commandPanel, attachBar, attachThumbs;
     private ScrollView scroller; private EditText composer; private ImageButton sendMic;
     private HermesApi.Message replyTarget; private Speaker speaker;
@@ -160,6 +161,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
     @Override protected void onResume() {
         super.onResume();
         accessView.setVisibility("Full access".equals(store.actionMode()) ? View.VISIBLE : View.GONE);
+        screenControlReminder.setVisibility(store.shouldShowScreenControlReminder(HermesAccessibilityService.enabled()) ? View.VISIBLE : View.GONE);
         WakeWordService.ensure(this);
         askNotificationPermission();
         resumed = true;
@@ -214,6 +216,8 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         LinearLayout column = new LinearLayout(this); column.setOrientation(LinearLayout.VERTICAL);
         root.addView(column, new FrameLayout.LayoutParams(-1, -1));
         column.addView(buildHeader(), match(58));
+        screenControlReminder = Ui.screenControlReminder(this, store);
+        column.addView(screenControlReminder);
         runStrip = Ui.text(this, "", 12, Ui.SUB, true);
         runStrip.setGravity(Gravity.CENTER_VERTICAL); runStrip.setPadding(dp(16), 0, dp(16), 0);
         runStrip.setBackgroundColor(Ui.RAISED); runStrip.setSingleLine(true); runStrip.setEllipsize(TextUtils.TruncateAt.END);

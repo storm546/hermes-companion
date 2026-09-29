@@ -263,6 +263,18 @@ public final class SettingsStore {
     public void useScreenContext(boolean v) { prefs.edit().putBoolean("screen_context", v).apply(); }
     public boolean allowScreenContent() { return prefs.getBoolean("screen_content", false); }
     public void allowScreenContent(boolean v) { prefs.edit().putBoolean("screen_content", v).apply(); }
+    public void screenControlConnected() { prefs.edit().putBoolean("screen_control_connected", true).putBoolean("screen_control_dismissed", false).apply(); }
+    public boolean shouldShowScreenControlReminder(boolean connected) {
+        return showScreenControlReminder(prefs.getBoolean("screen_control_connected", false), connected,
+                prefs.getBoolean("screen_control_dismissed", false));
+    }
+    static boolean showScreenControlReminder(boolean wasConnected, boolean connected, boolean dismissed) {
+        return wasConnected && !connected && !dismissed;
+    }
+    public void dismissScreenControlReminder() { prefs.edit().putBoolean("screen_control_dismissed", true).apply(); }
+    public String screenControlHint() { return prefs.getBoolean("screen_control_connected", false)
+            ? "Screen control was turned off. Turn it on in Accessibility settings"
+            : "Enable Hermes screen control in Accessibility settings"; }
     /** Attach a downscaled screenshot to each PhoneAgent observation, for models that accept images. */
     public boolean sendScreenshots() { return prefs.getBoolean("send_screenshots", false); }
     public void sendScreenshots(boolean v) { prefs.edit().putBoolean("send_screenshots", v).apply(); }

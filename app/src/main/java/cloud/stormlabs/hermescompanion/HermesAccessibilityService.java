@@ -213,7 +213,7 @@ public final class HermesAccessibilityService extends AccessibilityService {
         return result[0];
     }
 
-    @Override protected void onServiceConnected() { active = this; }
+    @Override protected void onServiceConnected() { super.onServiceConnected(); active = this; new SettingsStore(this).screenControlConnected(); }
     /** The last app in front that isn't Hermes, the launcher or system UI: where a task started from Hermes resumes. */
     private static volatile String lastOtherApp;
     private String launcher;

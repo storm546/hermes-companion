@@ -71,7 +71,8 @@ final class DeviceActionRunner {
         for (DeviceActions.Action a : actions) {
             Outcome result;
             try { result = paused ? refused(a, "Paused in the permission centre")
-                    : expectedApp != null && DeviceActions.isScreenStep(a.type) && !expectedApp.equals(HermesAccessibilityService.currentApp())
+                    : expectedApp != null && DeviceActions.isScreenStep(a.type) && HermesAccessibilityService.enabled()
+                    && !expectedApp.equals(HermesAccessibilityService.currentApp())
                     ? refused(a, "App changed since confirmation")
                     : DeviceActions.needsConfirmation(a, store) && !sensitiveApproved
                     ? refused(a, "Needs confirmation in chat") : run(c, a); }
@@ -124,7 +125,7 @@ final class DeviceActionRunner {
         switch (a.type) {
             case "read_screen": {
                 if (!new SettingsStore(c).allowScreenContent()) return refused(a, "Screen content is off in Settings");
-                if (!HermesAccessibilityService.enabled()) return refused(a, "Enable Hermes screen control in Accessibility settings");
+                if (!HermesAccessibilityService.enabled()) return refused(a, new SettingsStore(c).screenControlHint());
                 return okResult(a, HermesAccessibilityService.describeScreen());
             }
             case "wait": {
@@ -134,7 +135,7 @@ final class DeviceActionRunner {
             }
             case "tap": case "type": case "long_press": case "scroll": case "swipe": case "enter":
             case "back": case "home": case "recents": case "notifications": {
-                if (!HermesAccessibilityService.enabled()) return fail(a, "Enable Hermes screen control in Accessibility settings");
+                if (!HermesAccessibilityService.enabled()) return fail(a, new SettingsStore(c).screenControlHint());
                 String target = "scroll".equals(a.type) || "swipe".equals(a.type) ? a.str("direction") : a.str("target");
                 if (("tap".equals(a.type) || "type".equals(a.type) || "long_press".equals(a.type)) && target.isEmpty() && a.id().isEmpty())
                     return fail(a, "No target given");

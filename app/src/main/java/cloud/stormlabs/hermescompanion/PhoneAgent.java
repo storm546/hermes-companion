@@ -262,7 +262,7 @@ final class PhoneAgent implements RunManager.Observer {
     private void afterActions(RunManager.LiveRun run, List<DeviceActionRunner.Outcome> results) {
         if (stopped) return;
         if (!store.allowScreenContent()) { finish("Needs Screen content on in Settings to see what happened.", false, true); return; }
-        if (!HermesAccessibilityService.enabled()) { finish("Screen control turned off.", false, false); return; }
+        if (!HermesAccessibilityService.enabled()) { finish(store.screenControlHint(), false, false); return; }
         settle(run, results, new SettleWatcher());
     }
 

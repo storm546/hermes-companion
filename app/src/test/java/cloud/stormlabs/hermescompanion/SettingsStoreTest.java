@@ -20,4 +20,12 @@ public class SettingsStoreTest {
         assertEquals("endpoint.unsupported", SettingsStore.keyFor("endpoint", ""));
         assertEquals("api_key.unsupported", SettingsStore.keyFor("api_key", null));
     }
+
+    @Test public void screenControlReminderNeedsPriorConnectionAndCurrentLoss() {
+        assertFalse(SettingsStore.showScreenControlReminder(false, false, false));
+        assertFalse(SettingsStore.showScreenControlReminder(false, true, false));
+        assertFalse(SettingsStore.showScreenControlReminder(true, true, false));
+        assertTrue(SettingsStore.showScreenControlReminder(true, false, false));
+        assertFalse(SettingsStore.showScreenControlReminder(true, false, true));
+    }
 }

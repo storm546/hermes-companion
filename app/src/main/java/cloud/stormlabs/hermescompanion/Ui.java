@@ -2,6 +2,7 @@ package cloud.stormlabs.hermescompanion;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Rect;
@@ -10,12 +11,14 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.RippleDrawable;
 import android.os.Build;
+import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.TouchDelegate;
 import android.view.WindowInsets;
 import android.widget.ImageButton;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 
 public final class Ui {
@@ -28,6 +31,28 @@ public final class Ui {
     public static void legacyWindowInsets(Activity a){if(android.os.Build.VERSION.SDK_INT>=35)a.getWindow().setDecorFitsSystemWindows(true);}
     public static int dp(Context c,int v){return Math.round(v*c.getResources().getDisplayMetrics().density);}
     public static TextView text(Context c,String value,float size,int color,boolean bold){TextView v=new TextView(c);v.setText(value);v.setTextSize(size);v.setTextColor(color);if(bold)v.setTypeface(Typeface.DEFAULT_BOLD);return v;}
+    /** Shared reminder on both landing screens; dismissal lasts until screen control connects again. */
+    public static View screenControlReminder(Activity a, SettingsStore store) {
+        LinearLayout row = new LinearLayout(a); row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(a, 12), dp(a, 8), dp(a, 4), dp(a, 8));
+        row.setBackground(stroke(a, SURFACE, 0x66e7b24c, 12));
+        LinearLayout.LayoutParams margins = new LinearLayout.LayoutParams(-1, -2);
+        margins.setMargins(dp(a, 9), dp(a, 9), dp(a, 9), 0); row.setLayoutParams(margins);
+        TextView message = text(a, "Screen control was turned off (usually after an update).", 12, TEXT, false);
+        row.addView(message, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView action = text(a, "Turn it on", 12, BLUE, true);
+        action.setGravity(Gravity.CENTER); action.setContentDescription("Turn on screen control in Accessibility settings");
+        action.setBackground(ripple(a, Color.TRANSPARENT, 10));
+        action.setOnClickListener(v -> a.startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+        row.addView(action, new LinearLayout.LayoutParams(dp(a, 78), dp(a, 48)));
+        TextView close = text(a, "×", 24, SUB, false);
+        close.setGravity(Gravity.CENTER); close.setContentDescription("Dismiss screen control reminder");
+        close.setBackground(ripple(a, Color.TRANSPARENT, 10));
+        close.setOnClickListener(v -> { store.dismissScreenControlReminder(); row.setVisibility(View.GONE); });
+        row.addView(close, new LinearLayout.LayoutParams(dp(a, 48), dp(a, 48)));
+        row.setVisibility(View.GONE);
+        return row;
+    }
     public static GradientDrawable round(Context c,int fill,int radius){GradientDrawable d=new GradientDrawable();d.setColor(fill);d.setCornerRadius(dp(c,radius));return d;}
     public static GradientDrawable stroke(Context c,int fill,int stroke,int radius){GradientDrawable d=round(c,fill,radius);d.setStroke(dp(c,1),stroke);return d;}
     public static GradientDrawable gradient(Context c,int top,int bottom,int radius){GradientDrawable d=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{top,bottom});d.setCornerRadius(dp(c,radius));return d;}
