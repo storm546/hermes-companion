@@ -4,19 +4,25 @@ import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.GestureDescription;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.Bitmap;
 import android.graphics.Path;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.graphics.Rect;
+import android.util.Base64;
+import android.view.Display;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
 
+import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 
 public final class HermesAccessibilityService extends AccessibilityService {
     private static volatile HermesAccessibilityService active;
@@ -57,6 +63,70 @@ public final class HermesAccessibilityService extends AccessibilityService {
         HermesAccessibilityService service = active;
         if (service == null) return;
         service.main.post(() -> { if (active == service) agent.setListener(new AgentOverlay(service)); });
+    }
+
+    static boolean canScreenshot() { return Build.VERSION.SDK_INT >= 30 && enabled(); }
+
+    /**
+     * A screenshot for vision models: max 540px wide JPEG ~70 quality data URL, or null (below
+     * API 30, screen control off, or any failure). Hides the agent overlay while the frame is
+     * captured so it never appears in the picture.
+     */
+    static void screenshot(Consumer<String> callback) {
+        HermesAccessibilityService service = active;
+        if (service == null || Build.VERSION.SDK_INT < 30) { callback.accept(null); return; }
+        service.main.post(() -> service.captureScreenshot(callback));
+    }
+
+    @android.annotation.TargetApi(30)
+    private void captureScreenshot(Consumer<String> callback) {
+        if (Build.VERSION.SDK_INT < 30) { callback.accept(null); return; } // matches the API-30 APIs used below
+        if (active != this) { callback.accept(null); return; }
+        AgentOverlay ov = overlay;
+        if (ov != null) ov.hideForCapture();
+        // Give the compositor a frame to redraw without the overlay before capturing.
+        main.postDelayed(() -> {
+            try {
+                takeScreenshot(Display.DEFAULT_DISPLAY, getMainExecutor(), new TakeScreenshotCallback() {
+                    @Override public void onSuccess(ScreenshotResult result) {
+                        String url = encodeScreenshot(result);
+                        if (ov != null) ov.showAfterCapture();
+                        callback.accept(url);
+                    }
+                    @Override public void onFailure(int errorCode) {
+                        if (ov != null) ov.showAfterCapture();
+                        callback.accept(null);
+                    }
+                });
+            } catch (Throwable t) {
+                if (ov != null) ov.showAfterCapture();
+                callback.accept(null);
+            }
+        }, 60);
+    }
+
+    @android.annotation.TargetApi(30)
+    private static String encodeScreenshot(ScreenshotResult result) {
+        Bitmap hardware = null, bmp = null, scaled = null;
+        try {
+            hardware = Bitmap.wrapHardwareBuffer(result.getHardwareBuffer(), result.getColorSpace());
+            if (hardware == null) return null;
+            bmp = hardware.copy(Bitmap.Config.ARGB_8888, false);
+            if (bmp == null) return null;
+            int w = bmp.getWidth(), h = bmp.getHeight();
+            int targetW = Math.min(540, w);
+            scaled = targetW == w || targetW <= 0 ? bmp : Bitmap.createScaledBitmap(bmp, targetW, Math.round(h * (targetW / (float) w)), true);
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            scaled.compress(Bitmap.CompressFormat.JPEG, 70, out);
+            return "data:image/jpeg;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP);
+        } catch (Throwable t) {
+            return null;
+        } finally {
+            if (scaled != null && scaled != bmp) scaled.recycle();
+            if (bmp != null) bmp.recycle();
+            if (hardware != null) hardware.recycle();
+            try { result.getHardwareBuffer().close(); } catch (Throwable ignored) { }
+        }
     }
     static void switchAfterPanel(Context context, String target, boolean on, String title) {
         HermesAccessibilityService service = active;

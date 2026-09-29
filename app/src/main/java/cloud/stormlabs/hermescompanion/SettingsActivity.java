@@ -175,6 +175,9 @@ public final class SettingsActivity extends Activity {
                 checked -> store.allowClipboard(checked));
         addToggle(data, R.drawable.ic_screen, 0xff318f88, "Screen content",
                 "Read current screen only when asked and screen control is enabled", store.allowScreenContent(), store::allowScreenContent);
+        addToggle(data, R.drawable.ic_screen, 0xff318f88, "Send screenshots",
+                "Lets Hermes see the screen during tasks. Needs a model that accepts images, e.g. deepseek/deepseek-v4.1-flash — pick it in the conversation's model menu",
+                store.sendScreenshots(), store::sendScreenshots);
         TextView note = Ui.text(this, "Apps list, battery and next alarm are always available. Everything read is shown in the chat as it happens.", 12, Ui.FAINT, false);
         note.setPadding(dp(10), dp(8), dp(10), 0);
         body.addView(note);

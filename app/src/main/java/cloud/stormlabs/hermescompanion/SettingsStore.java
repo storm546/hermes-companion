@@ -258,6 +258,9 @@ public final class SettingsStore {
     public void useScreenContext(boolean v) { prefs.edit().putBoolean("screen_context", v).apply(); }
     public boolean allowScreenContent() { return prefs.getBoolean("screen_content", false); }
     public void allowScreenContent(boolean v) { prefs.edit().putBoolean("screen_content", v).apply(); }
+    /** Attach a downscaled screenshot to each PhoneAgent observation, for models that accept images. */
+    public boolean sendScreenshots() { return prefs.getBoolean("send_screenshots", false); }
+    public void sendScreenshots(boolean v) { prefs.edit().putBoolean("send_screenshots", v).apply(); }
     public float speechRate() { return prefs.getFloat("speech_rate", 1.0f); }
     public void speechRate(float v) { prefs.edit().putFloat("speech_rate", v).apply(); }
     /** Default landing lane: false opens the chat even when Essentials capture is configured. */

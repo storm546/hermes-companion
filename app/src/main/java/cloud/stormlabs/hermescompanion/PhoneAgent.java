@@ -10,6 +10,7 @@ import android.os.SystemClock;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -74,6 +75,12 @@ final class PhoneAgent implements RunManager.Observer {
     private volatile boolean stopped;
     private volatile RunManager.LiveRun lastRun;
     private int step;
+    // Screenshots (claude-agent-screens): the last follow-up sent and its parts, kept only to
+    // retry once without an image if the server rejects it.
+    private boolean imagesRejected, lastFollowUpHadImage;
+    private RunManager.LiveRun pendingRun;
+    private List<DeviceActionRunner.Outcome> pendingResults;
+    private String pendingScreen;
 
     private PhoneAgent(Context context, AgentBackend api, String sessionId, String sessionTitle) {
         this.app = context.getApplicationContext();
@@ -172,9 +179,22 @@ final class PhoneAgent implements RunManager.Observer {
     private void observe(RunManager.LiveRun run, List<DeviceActionRunner.Outcome> results, String screen) {
         if (stopped) return;
         if (stuck.sample(screen)) { finish("Stuck — the screen isn't changing.", false, false); return; }
-        String followUp = followUpMessage(step, results, screen);
+        pendingRun = run; pendingResults = results; pendingScreen = screen;
+        if (!imagesRejected && store.sendScreenshots() && store.allowScreenContent() && HermesAccessibilityService.canScreenshot()) {
+            HermesAccessibilityService.screenshot(url -> main.post(() -> sendFollowUp(run, results, screen, url)));
+        } else {
+            sendFollowUp(run, results, screen, null);
+        }
+    }
+
+    private void sendFollowUp(RunManager.LiveRun run, List<DeviceActionRunner.Outcome> results, String screen, String screenshotUrl) {
+        if (stopped) return;
+        String text = followUpMessage(step, results, screen);
+        if (imagesRejected) text += "\n\n(Screenshots turned off after the server rejected an image; continuing with text only.)";
+        Object payload = screenshotUrl == null ? text : ChatActivity.payload(text, Collections.singletonList(screenshotUrl));
         String systemMessage = DeviceContext.systemMessage(app, store, run.voice);
-        RunManager.LiveRun next = runs.start(api, sessionId, sessionTitle, followUp, systemMessage, followUp);
+        lastFollowUpHadImage = screenshotUrl != null;
+        RunManager.LiveRun next = runs.start(api, sessionId, sessionTitle, payload, systemMessage, text);
         if (next == null) { finish("Hermes is already working on this task.", false, false); return; }
         next.voice = run.voice;
         lastRun = next;
@@ -185,7 +205,15 @@ final class PhoneAgent implements RunManager.Observer {
     @Override public void onRunUpdate(RunManager.LiveRun run, String kind) {
         if (stopped || !sessionId.equals(run.sessionId)) return;
         if (RunManager.UPDATE_APPROVAL.equals(kind) && run.approval != null) { finish("Needs your approval — open Hermes", false, false); return; }
-        if (RunManager.UPDATE_ERROR.equals(kind)) { finish(run.error == null ? "Run failed" : run.error, false, false); return; }
+        if (RunManager.UPDATE_ERROR.equals(kind)) {
+            if (lastFollowUpHadImage && !imagesRejected && looksLikeImageRejection(run.error) && pendingRun != null) {
+                imagesRejected = true; lastFollowUpHadImage = false;
+                sendFollowUp(pendingRun, pendingResults, pendingScreen, null);
+                return;
+            }
+            finish(run.error == null ? "Run failed" : run.error, false, false);
+            return;
+        }
         if (RunManager.UPDATE_FINISHED.equals(kind) && !run.actionsHandled) runStep(run, new ArrayList<>(run.pendingActions));
     }
 
@@ -214,6 +242,13 @@ final class PhoneAgent implements RunManager.Observer {
         if (stuck) return StopReason.STUCK;
         if (stepsTaken >= cap) return StopReason.CAP;
         return StopReason.NONE;
+    }
+
+    /** The server rejecting an attached screenshot ("this model does not support images", etc.). */
+    static boolean looksLikeImageRejection(String error) {
+        if (error == null) return false;
+        String e = error.toLowerCase(Locale.ROOT);
+        return e.contains("image") || e.contains("vision") || e.contains("multimodal");
     }
 
     /** The "[PHONE RESULTS] step N" follow-up: each action's outcome, then the current screen. */

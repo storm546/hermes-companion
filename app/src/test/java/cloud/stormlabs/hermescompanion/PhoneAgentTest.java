@@ -72,6 +72,14 @@ public class PhoneAgentTest {
         assertTrue(d.sample("screen B"));
     }
 
+    @Test public void looksLikeImageRejectionMatchesCommonPhrasing() {
+        assertTrue(PhoneAgent.looksLikeImageRejection("This model does not support images"));
+        assertTrue(PhoneAgent.looksLikeImageRejection("Vision is not enabled for this model"));
+        assertTrue(PhoneAgent.looksLikeImageRejection("multimodal input is not supported"));
+        assertFalse(PhoneAgent.looksLikeImageRejection("The server timed out"));
+        assertFalse(PhoneAgent.looksLikeImageRejection(null));
+    }
+
     @Test public void shouldStartRequiresScreenStepOrOpenApp() throws Exception {
         RunManager.LiveRun run = new RunManager.LiveRun(null, "profile", "session-1", "Hermes", "do the thing", false);
         run.pendingActions.add(new DeviceActions.Action("set_timer", new JSONObject().put("seconds", 60)));

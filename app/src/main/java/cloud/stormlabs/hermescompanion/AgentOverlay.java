@@ -127,6 +127,17 @@ final class AgentOverlay implements PhoneAgent.Listener {
         try { wm.updateViewLayout(barRoot, barParams); } catch (Throwable ignored) { }
     }
 
+    /** Screenshots for vision models must never show Hermes' own overlay. */
+    void hideForCapture() {
+        barRoot.setVisibility(View.INVISIBLE);
+        if (highlightAdded) highlightRoot.setVisibility(View.INVISIBLE);
+    }
+
+    void showAfterCapture() {
+        barRoot.setVisibility(View.VISIBLE);
+        if (highlightAdded) highlightRoot.setVisibility(View.VISIBLE);
+    }
+
     // ── PhoneAgent.Listener ─────────────────────────────────────────────────────────────────────
 
     @Override public void onStep(int step, int cap, DeviceActions.Action action, boolean askMode) {
