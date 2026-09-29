@@ -28,6 +28,33 @@ public class ScreenNodesTest {
         assertTrue(ScreenNodes.format("pkg", Collections.nCopies(100, longNode)).length() <= ScreenNodes.LIMIT);
     }
 
+    @Test public void descendantLabelAppearsOnParentInBothScreenAndJevDescriptions() {
+        String label = ScreenNodes.descendantLabel(Arrays.asList("  Wi-Fi\n settings ", "", "  Connected ", "   "));
+        assertEquals("Wi-Fi settings · Connected", label);
+        ScreenNodes.Element row = new ScreenNodes.Element("e4", "", "", "", "", "android.view.ViewGroup",
+                true, false, false, false, false, false, false, false, 0, 0, 100, 48, label);
+        assertTrue(ScreenNodes.format("pkg", Collections.singletonList(row)).contains("- id=e4 label=Wi-Fi settings · Connected clickable"));
+        assertTrue(row.describe().contains("label=Wi-Fi settings · Connected"));
+        assertFalse(row.describe().contains("(unlabeled)"));
+        assertEquals("e4", row.id);
+        assertEquals(80, ScreenNodes.descendantLabel(Arrays.asList(String.join("", Collections.nCopies(100, "x")), "More")).length());
+        assertEquals("", ScreenNodes.descendantLabel(Arrays.asList("", "  ")));
+    }
+
+    @Test public void formatReportsElementsHiddenByCharAndNodeCaps() {
+        ScreenNodes.Element longNode = el("e0", String.join("", Collections.nCopies(180, "x")), "", "", "", true, false, false);
+        List<ScreenNodes.Element> elements = Collections.nCopies(100, longNode);
+        String formatted = ScreenNodes.format("pkg", elements);
+        int shown = 0;
+        for (String line : formatted.split("\n")) if (line.startsWith("- id=")) shown++;
+        assertTrue(shown > 0 && shown < elements.size());
+        assertTrue(formatted.length() <= ScreenNodes.LIMIT);
+        assertTrue(formatted.endsWith("(+" + (elements.size() - shown) + " more elements not shown; scroll to see more)\n"));
+        assertTrue(ScreenNodes.format("pkg", Collections.singletonList(longNode), 7)
+                .endsWith("(+7 more elements not shown; scroll to see more)\n"));
+        assertFalse(ScreenNodes.format("pkg", Collections.singletonList(longNode)).contains("more elements"));
+    }
+
     @Test public void matchesTextDescriptionHintViewIdAndOwnIdExactly() {
         ScreenNodes.Element e = el("e3", "Save", "Submit", "Tap to save", "com.test:id/save_button", true, false, false);
         assertTrue(ScreenNodes.matches(e, "save"));

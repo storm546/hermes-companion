@@ -14,14 +14,23 @@ final class ScreenNodes {
     /** An actionable element captured from the accessibility tree: plain data, on-screen bounds
      *  from the snapshot that produced it (no Android dependency, testable). */
     static final class Element {
-        final String id, text, description, hint, viewId, className;
+        final String id, text, description, hint, viewId, className, label;
         final boolean clickable, longClickable, editable, scrollable, checkable, checked, focused, password;
         final int left, top, right, bottom;
         Element(String id, String text, String description, String hint, String viewId, String className,
                 boolean clickable, boolean longClickable, boolean editable, boolean scrollable, boolean checkable,
                 boolean checked, boolean focused, boolean password, int left, int top, int right, int bottom) {
+            this(id, text, description, hint, viewId, className, clickable, longClickable, editable,
+                    scrollable, checkable, checked, focused, password, left, top, right, bottom, "");
+        }
+
+        Element(String id, String text, String description, String hint, String viewId, String className,
+                boolean clickable, boolean longClickable, boolean editable, boolean scrollable, boolean checkable,
+                boolean checked, boolean focused, boolean password, int left, int top, int right, int bottom,
+                String label) {
             this.id = id; this.text = clean(text); this.description = clean(description); this.hint = clean(hint);
             this.viewId = shortId(viewId); this.className = shortClass(clean(className));
+            this.label = clean(label);
             this.clickable = clickable; this.longClickable = longClickable; this.editable = editable;
             this.scrollable = scrollable; this.checkable = checkable; this.checked = checked; this.focused = focused;
             this.password = password;
@@ -36,6 +45,7 @@ final class ScreenNodes {
             StringBuilder b = new StringBuilder();
             if (!text.isEmpty()) b.append("text=").append(text);
             if (!description.isEmpty()) b.append(b.length() > 0 ? " " : "").append("desc=").append(description);
+            if (!label.isEmpty()) b.append(b.length() > 0 ? " " : "").append("label=").append(label);
             if (!hint.isEmpty()) b.append(b.length() > 0 ? " " : "").append("hint=").append(hint);
             if (!viewId.isEmpty()) b.append(b.length() > 0 ? " " : "").append("id=").append(viewId);
             if (!className.isEmpty()) b.append(b.length() > 0 ? " " : "").append("class=").append(className);
@@ -51,12 +61,18 @@ final class ScreenNodes {
 
     /** describeScreen()'s text: one line per element, its short id first, text masked for passwords. */
     static String format(String pkg, List<Element> elements) {
+        return format(pkg, elements, 0);
+    }
+
+    /** {@code omitted} counts actionable nodes beyond the snapshot's node cap. */
+    static String format(String pkg, List<Element> elements, int omitted) {
         StringBuilder out = new StringBuilder("App: ").append(clean(pkg)).append('\n');
-        for (Element e : elements) {
-            if (out.length() >= LIMIT) break;
+        for (int i = 0; i < elements.size(); i++) {
+            Element e = elements.get(i);
             StringBuilder line = new StringBuilder("- id=").append(e.id);
             if (!e.text.isEmpty() && !e.password) line.append(" text=").append(e.text);
             if (!e.description.isEmpty() && !e.password) line.append(" desc=").append(e.description);
+            if (!e.label.isEmpty() && !e.password) line.append(" label=").append(e.label);
             if (!e.hint.isEmpty() && !e.password) line.append(" hint=").append(e.hint);
             if (!e.viewId.isEmpty()) line.append(" view=").append(e.viewId);
             if (e.clickable) line.append(" clickable");
@@ -67,9 +83,35 @@ final class ScreenNodes {
             if (e.focused) line.append(" focused");
             if (e.password) line.append(" password");
             line.append('\n');
-            out.append(line, 0, Math.min(line.length(), LIMIT - out.length()));
+            int remaining = elements.size() - i - 1 + omitted;
+            if (out.length() + line.length() + moreElements(remaining).length() > LIMIT) {
+                out.append(moreElements(remaining + 1));
+                return out.toString();
+            }
+            out.append(line);
         }
+        if (omitted > 0) out.append(moreElements(omitted));
         return out.toString();
+    }
+
+    private static String moreElements(int count) {
+        return count == 0 ? "" : "(+" + count + " more elements not shown; scroll to see more)\n";
+    }
+
+    /** Visible descendant text, in screen order, shortened for a parent row label. */
+    static String descendantLabel(List<String> texts) {
+        StringBuilder label = new StringBuilder();
+        for (String text : texts) {
+            String part = clean(text);
+            if (part.isEmpty()) continue;
+            if (label.length() > 0) {
+                if (label.length() + 3 >= 80) break;
+                label.append(" · ");
+            }
+            label.append(part, 0, Math.min(part.length(), 80 - label.length()));
+            if (label.length() == 80) break;
+        }
+        return label.toString();
     }
 
     /** Exact (case-insensitive) match against text, description, hint, view id or the element's own short id:

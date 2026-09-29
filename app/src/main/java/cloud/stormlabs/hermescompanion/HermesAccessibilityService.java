@@ -246,33 +246,56 @@ public final class HermesAccessibilityService extends AccessibilityService {
     }
 
     private String describe() {
-        List<ScreenNodes.Element> elements = collectElements(NODE_LIMIT);
+        int[] omitted = {0};
+        List<ScreenNodes.Element> elements = collectElements(NODE_LIMIT, omitted);
         lastSnapshot = elements;
-        return ScreenNodes.format(app(), elements);
+        return ScreenNodes.format(app(), elements, omitted[0]);
     }
 
-    private List<ScreenNodes.Element> elements(int limit) { return collectElements(limit); }
+    private List<ScreenNodes.Element> elements(int limit) { return collectElements(limit, null); }
 
-    private List<ScreenNodes.Element> collectElements(int limit) {
+    private List<ScreenNodes.Element> collectElements(int limit, int[] omitted) {
         AccessibilityNodeInfo root = screenRoot();
         List<ScreenNodes.Element> out = new ArrayList<>();
-        if (root != null) collectElements(root, out, limit);
+        if (root != null) collectElements(root, out, limit, omitted);
         return out;
     }
 
     private void collectElements(AccessibilityNodeInfo node, List<ScreenNodes.Element> out, int limit) {
-        if (node == null || out.size() >= limit || !node.isVisibleToUser()) return;
+        collectElements(node, out, limit, null);
+    }
+
+    private void collectElements(AccessibilityNodeInfo node, List<ScreenNodes.Element> out, int limit, int[] omitted) {
+        if (node == null || (out.size() >= limit && omitted == null) || !node.isVisibleToUser()) return;
         boolean clickable = node.isClickable(), longClickable = node.isLongClickable(), editable = node.isEditable(),
                 scrollable = node.isScrollable(), checkable = node.isCheckable();
         if (clickable || longClickable || editable || scrollable || checkable) {
-            Rect r = new Rect();
-            node.getBoundsInScreen(r);
-            out.add(new ScreenNodes.Element("e" + out.size(), string(node.getText()), string(node.getContentDescription()),
-                    string(node.getHintText()), node.getViewIdResourceName(), node.getClassName() == null ? "" : node.getClassName().toString(),
-                    clickable, longClickable, editable, scrollable, checkable, node.isChecked(), node.isFocused(), node.isPassword(),
-                    r.left, r.top, r.right, r.bottom));
+            if (out.size() >= limit) omitted[0]++;
+            else {
+                Rect r = new Rect();
+                node.getBoundsInScreen(r);
+                String nodeText = string(node.getText()), description = string(node.getContentDescription());
+                String label = "";
+                if ((clickable || longClickable) && nodeText.trim().isEmpty() && description.trim().isEmpty() && !node.isPassword()) {
+                    List<String> texts = new ArrayList<>();
+                    for (int i = 0; i < node.getChildCount() && texts.size() < 80; i++) collectDescendantTexts(node.getChild(i), texts);
+                    label = ScreenNodes.descendantLabel(texts);
+                }
+                out.add(new ScreenNodes.Element("e" + out.size(), nodeText, description,
+                        string(node.getHintText()), node.getViewIdResourceName(), node.getClassName() == null ? "" : node.getClassName().toString(),
+                        clickable, longClickable, editable, scrollable, checkable, node.isChecked(), node.isFocused(), node.isPassword(),
+                        r.left, r.top, r.right, r.bottom, label));
+            }
         }
-        for (int i = 0; i < node.getChildCount() && out.size() < limit; i++) collectElements(node.getChild(i), out, limit);
+        for (int i = 0; i < node.getChildCount() && (out.size() < limit || omitted != null); i++)
+            collectElements(node.getChild(i), out, limit, omitted);
+    }
+
+    private static void collectDescendantTexts(AccessibilityNodeInfo node, List<String> texts) {
+        if (node == null || !node.isVisibleToUser() || node.isPassword() || texts.size() >= 80) return;
+        String text = string(node.getText());
+        if (!text.trim().isEmpty()) texts.add(text);
+        for (int i = 0; i < node.getChildCount() && texts.size() < 80; i++) collectDescendantTexts(node.getChild(i), texts);
     }
 
     private static String string(CharSequence value) { return value == null ? "" : value.toString(); }
