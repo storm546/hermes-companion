@@ -98,6 +98,8 @@ public final class SettingsActivity extends Activity {
         body.addView(hero(), match(-2));
 
         LinearLayout trust = section("TRUST & CONTROL");
+        addRow(trust, R.drawable.ic_bolt, 0xffb0793f, "Action mode", store.actionMode(), true,
+                v -> Sheets.actionMode(this, store, this::render));
         addRow(trust, R.drawable.ic_info, 0xff416f9f, "Permission centre",
                 "Pause actions, review access and activity", false,
                 v -> startActivity(new Intent(this, PermissionCentreActivity.class)));

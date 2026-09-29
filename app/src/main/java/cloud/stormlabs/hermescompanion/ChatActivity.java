@@ -88,7 +88,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
     private boolean pinned, resumed, lastInputVoice, liveDirty, hasMore;
     private int loadedCount;
 
-    private TextView titleView, subView, runStrip, replyText, attachLabel, jumpButton;
+    private TextView titleView, subView, accessView, runStrip, replyText, attachLabel, jumpButton;
     private LinearLayout messages, liveBox, replyBar, commandPanel, attachBar, attachThumbs;
     private ScrollView scroller; private EditText composer; private ImageButton sendMic;
     private HermesApi.Message replyTarget; private Speaker speaker;
@@ -159,6 +159,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
 
     @Override protected void onResume() {
         super.onResume();
+        accessView.setVisibility("Full access".equals(store.actionMode()) ? View.VISIBLE : View.GONE);
         WakeWordService.ensure(this);
         askNotificationPermission();
         resumed = true;
@@ -282,6 +283,10 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         names.addView(titleView); names.addView(subView);
         names.setOnClickListener(v -> showSessionInfo());
         bar.addView(names, new LinearLayout.LayoutParams(0, -2, 1));
+        accessView = Ui.text(this, "Full access", 11, Ui.AMBER, true);
+        accessView.setPadding(dp(4), 0, dp(4), 0);
+        accessView.setVisibility("Full access".equals(store.actionMode()) ? View.VISIBLE : View.GONE);
+        bar.addView(accessView);
         ImageButton voice = Ui.icon(this, R.drawable.ic_voice, "Talk to " + store.serverType()); voice.setOnClickListener(v -> startVoice());
         bar.addView(voice, new LinearLayout.LayoutParams(dp(48), dp(56)));
         ImageButton more = Ui.icon(this, R.drawable.ic_more, "More"); more.setOnClickListener(v -> showMore());
@@ -890,7 +895,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         }
         DeviceActions.Action action = run.pendingActions.get(index);
         String key = replyKey(run.sessionId, run.finalText());
-        if (DeviceActions.isScreenStep(action.type) && !store.agentPaused()) {
+        if (DeviceActions.isScreenStep(action.type) && DeviceActions.needsConfirmation(action, store) && !store.agentPaused()) {
             if (!HermesAccessibilityService.enabled()) {
                 results.addAll(DeviceActionRunner.runAll(this, java.util.Collections.singletonList(action), run.sessionId, key));
                 runPendingActions(run, index + 1, results);
@@ -934,7 +939,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
             results.addAll(DeviceActionRunner.runAll(this, java.util.Collections.singletonList(action), run.sessionId, key));
             runPendingActions(run, index + 1, results);
         };
-        if (DeviceActions.tier(action) != DeviceActions.Tier.SENSITIVE || store.agentPaused()) {
+        if (!DeviceActions.needsConfirmation(action, store) || store.agentPaused()) {
             refused.run();
         } else {
             Confirm.strong(this, action.describe(), () -> {

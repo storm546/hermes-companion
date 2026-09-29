@@ -85,6 +85,20 @@ public final class Sheets {
         } else present(a, d, box, false);
     }
 
+    /** Shared phone action mode picker for Settings and the permission centre. */
+    public static void actionMode(Activity activity, SettingsStore store, Runnable changed) {
+        picker(activity, "Action mode", "How Hermes handles phone actions",
+                java.util.Arrays.asList(new Choice("Ask", "Confirm sensitive actions", "Ask".equals(store.actionMode())),
+                        new Choice("Full access", "Run phone actions without asking", "Full access".equals(store.actionMode()))), choice -> {
+                    if (choice.title.equals(store.actionMode())) return;
+                    if ("Full access".equals(choice.title)) {
+                        Confirm.strong(activity, "Enable Full access",
+                                "Hermes will call, message, tap and type without asking. Anything it reads — web pages, notifications, screen text — could steer it.",
+                                () -> { store.actionMode("Full access"); changed.run(); }, () -> {});
+                    } else { store.actionMode("Ask"); changed.run(); }
+                });
+    }
+
     /** A row in a picker sheet. */
     public static final class Choice {
         public final String title, subtitle;

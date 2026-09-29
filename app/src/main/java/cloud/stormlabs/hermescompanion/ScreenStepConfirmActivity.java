@@ -47,6 +47,11 @@ public final class ScreenStepConfirmActivity extends Activity {
         super.onPostResume();
         if (prompted || actions.isEmpty()) return;
         prompted = true;
+        if (!DeviceActions.needsConfirmation(actions.get(0), new SettingsStore(this))) {
+            DeviceActionRunner.runAll(this, actions, getIntent().getStringExtra("session"));
+            finish();
+            return;
+        }
         String app = getIntent().getStringExtra("app");
         if (app == null || "Unknown app".equals(app) || !HermesAccessibilityService.enabled()) {
             DeviceActionRunner.runAll(this, actions, getIntent().getStringExtra("session"));

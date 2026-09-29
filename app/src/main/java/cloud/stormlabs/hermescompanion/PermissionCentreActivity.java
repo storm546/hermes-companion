@@ -80,9 +80,16 @@ public final class PermissionCentreActivity extends Activity {
                 !store.agentPaused(), checked -> { store.agentPaused(!checked); render(); });
         body.addView(master, match(-2));
 
+        LinearLayout control = section("ACTION MODE");
+        LinearLayout mode = row("Action mode", store.actionMode());
+        mode.addView(Ui.text(this, "›", 25, Ui.FAINT, false));
+        mode.setBackground(Ui.ripple(this, Ui.SURFACE, 12));
+        mode.setOnClickListener(v -> Sheets.actionMode(this, store, this::render));
+        control.addView(mode, match(68));
+
         LinearLayout access = section("HERMES OPT-INS");
         toggle(access, "Device actions", "Timers, apps, navigation and phone controls", store.deviceActions(), store::deviceActions);
-        TextView tiers = Ui.text(this, "READ: phone lookups · LOCAL: reversible phone controls · SENSITIVE: calls, messages, sharing and capture require confirmation", 12, Ui.SUB, false);
+        TextView tiers = Ui.text(this, "READ: phone lookups · LOCAL: reversible phone controls · SENSITIVE: calls, messages, sharing and capture ask in Ask mode", 12, Ui.SUB, false);
         tiers.setPadding(dp(16), dp(4), dp(16), dp(12));
         access.addView(tiers);
         toggle(access, "Phone context", "Time, battery and network sent with a turn", store.shareDeviceContext(), store::shareDeviceContext);

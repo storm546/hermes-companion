@@ -109,6 +109,14 @@ public final class DeviceActions {
 
     public enum Tier { READ, LOCAL, SENSITIVE }
 
+    public static boolean needsConfirmation(Action action, SettingsStore store) {
+        return needsConfirmation(action, store.actionMode());
+    }
+
+    static boolean needsConfirmation(Action action, String mode) {
+        return tier(action) == Tier.SENSITIVE && !"Full access".equals(mode);
+    }
+
     public static Tier tier(Action action) {
         if ("wifi".equals(action.type) || "bluetooth".equals(action.type))
             return action.args.optBoolean("on", true) ? Tier.LOCAL : Tier.SENSITIVE;

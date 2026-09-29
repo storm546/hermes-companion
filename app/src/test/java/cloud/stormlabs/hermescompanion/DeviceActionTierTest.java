@@ -1,6 +1,8 @@
 package cloud.stormlabs.hermescompanion;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 import org.json.JSONObject;
@@ -32,5 +34,24 @@ public class DeviceActionTierTest {
             assertEquals(DeviceActions.Tier.SENSITIVE, DeviceActions.tier(new DeviceActions.Action(type, new JSONObject().put("on", false))));
         }
         assertEquals(DeviceActions.Tier.READ, DeviceActions.tier("read_screen"));
+    }
+
+    @Test public void actionModeControlsSensitiveConfirmation() throws Exception {
+        for (String type : DeviceActions.SUPPORTED) {
+            DeviceActions.Action action = new DeviceActions.Action(type, new JSONObject());
+            assertEquals(type, DeviceActions.tier(action) == DeviceActions.Tier.SENSITIVE,
+                    DeviceActions.needsConfirmation(action, "Ask"));
+            assertFalse(type, DeviceActions.needsConfirmation(action, "Full access"));
+        }
+        assertFalse(DeviceActions.needsConfirmation(new DeviceActions.Action("open_url",
+                new JSONObject().put("url", "https://example.com")), "Ask"));
+        assertTrue(DeviceActions.needsConfirmation(new DeviceActions.Action("open_url",
+                new JSONObject().put("url", "tel:123")), "Ask"));
+        for (String type : new String[]{"wifi", "bluetooth"}) {
+            assertFalse(DeviceActions.needsConfirmation(new DeviceActions.Action(type,
+                    new JSONObject().put("on", true)), "Ask"));
+            assertTrue(DeviceActions.needsConfirmation(new DeviceActions.Action(type,
+                    new JSONObject().put("on", false)), "Ask"));
+        }
     }
 }

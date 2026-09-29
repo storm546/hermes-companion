@@ -240,6 +240,8 @@ public final class SettingsStore {
     public void deviceActions(boolean v) { prefs.edit().putBoolean("device_actions", v).apply(); }
     public boolean agentPaused() { return prefs.getBoolean("agent_paused", false); }
     public void agentPaused(boolean v) { prefs.edit().putBoolean("agent_paused", v).apply(); }
+    public String actionMode() { return prefs.getString("action_mode", "Ask"); }
+    public void actionMode(String v) { prefs.edit().putString("action_mode", v).apply(); }
     public boolean shareDeviceContext() { return prefs.getBoolean("device_context", true); }
     public void shareDeviceContext(boolean v) { prefs.edit().putBoolean("device_context", v).apply(); }
     public boolean shareLocation() { return prefs.getBoolean("share_location", false); }

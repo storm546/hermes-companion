@@ -65,13 +65,14 @@ final class DeviceActionRunner {
     }
     static List<Outcome> runAll(Context c, List<DeviceActions.Action> actions, String sessionId, String replyKey, boolean sensitiveApproved, String expectedApp) {
         List<Outcome> out = new ArrayList<>();
-        boolean paused = new SettingsStore(c).agentPaused();
+        SettingsStore store = new SettingsStore(c);
+        boolean paused = store.agentPaused();
         for (DeviceActions.Action a : actions) {
             Outcome result;
             try { result = paused ? refused(a, "Paused in the permission centre")
                     : expectedApp != null && DeviceActions.isScreenStep(a.type) && !expectedApp.equals(HermesAccessibilityService.currentApp())
                     ? refused(a, "App changed since confirmation")
-                    : DeviceActions.tier(a) == DeviceActions.Tier.SENSITIVE && !sensitiveApproved
+                    : DeviceActions.needsConfirmation(a, store) && !sensitiveApproved
                     ? refused(a, "Needs confirmation in chat") : run(c, a); }
             catch (Throwable t) {
                 String description = a.describe();
@@ -80,7 +81,8 @@ final class DeviceActionRunner {
             }
             out.add(result);
             ActivityLog.log(c, DeviceActions.isQuery(a.type) ? "query" : "action", a.describe(),
-                    result.message + (result.result.isEmpty() ? "" : "\n" + result.result), result.ok, sessionId, replyKey);
+                    result.message + (!paused && "Full access".equals(store.actionMode()) ? " · Full access" : "")
+                            + (result.result.isEmpty() ? "" : "\n" + result.result), result.ok, sessionId, replyKey);
         }
         return out;
     }

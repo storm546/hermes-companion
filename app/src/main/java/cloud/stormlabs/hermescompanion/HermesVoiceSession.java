@@ -72,7 +72,7 @@ public final class HermesVoiceSession extends VoiceInteractionSession implements
     private LinearLayout approvalRow;
     private EditText textInput;
     private ImageButton micButton, sendButton;
-    private TextView stopButton, openInAppButton, useScreenChip;
+    private TextView stopButton, openInAppButton, useScreenChip, accessView;
     private View permissionRow;
 
     public HermesVoiceSession(Context context) { super(context); }
@@ -112,6 +112,10 @@ public final class HermesVoiceSession extends VoiceInteractionSession implements
         headerRow.setPadding(dp(c, 16), 0, dp(c, 8), dp(c, 4));
         TextView title = Ui.text(c, "Hermes", 16, Ui.TEXT, true);
         headerRow.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        accessView = Ui.text(c, "Full access", 11, Ui.AMBER, true);
+        accessView.setPadding(dp(c, 4), 0, dp(c, 4), 0);
+        accessView.setVisibility(View.GONE);
+        headerRow.addView(accessView);
         useScreenChip = Ui.text(c, "Use screen", 12, Ui.BLUE, true);
         useScreenChip.setVisibility(View.GONE);
         useScreenChip.setPadding(dp(c, 10), dp(c, 5), dp(c, 10), dp(c, 5));
@@ -252,6 +256,7 @@ public final class HermesVoiceSession extends VoiceInteractionSession implements
 
     @Override public void onShow(Bundle args, int flags) {
         super.onShow(args, flags);
+        accessView.setVisibility("Full access".equals(store.actionMode()) ? View.VISIBLE : View.GONE);
         final int token = ++invocationToken;
         if (!shown) { shown = true; WakeWordService.suspend(); }
         if (!store.profileId().equals(apiProfile)) { api = Backends.create(store); apiProfile = store.profileId(); sessionId = null; }
@@ -589,7 +594,10 @@ public final class HermesVoiceSession extends VoiceInteractionSession implements
                 List<DeviceActionRunner.Outcome> results = DeviceActionRunner.runAll(getContext(), otherActions, run.sessionId);
                 followUp = DeviceActionRunner.resultsMessage(results);
                 String summary = DeviceActionRunner.summary(results);
-                if (!screenSteps.isEmpty()) {
+                if (!screenSteps.isEmpty() && !DeviceActions.needsConfirmation(screenSteps.get(0), store)) {
+                    results.addAll(DeviceActionRunner.runAll(getContext(), screenSteps, run.sessionId));
+                    summary = DeviceActionRunner.summary(results);
+                } else if (!screenSteps.isEmpty()) {
                     if (HermesAccessibilityService.enabled()) {
                         Intent confirmation = ScreenStepConfirmActivity.intent(getContext(), screenSteps, run.sessionId,
                                 DeviceActionRunner.screenStepApp(results));
