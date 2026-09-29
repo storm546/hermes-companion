@@ -34,6 +34,11 @@ public final class HermesAccessibilityService extends AccessibilityService {
     private static final int NODE_LIMIT = 150;
 
     static boolean enabled() { return active != null; }
+    /** Turned on in Android settings, even before the service has connected (cold start). */
+    static boolean listed(android.content.Context c) {
+        String on = android.provider.Settings.Secure.getString(c.getContentResolver(), android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+        return active != null || (on != null && on.contains(c.getPackageName() + "/"));
+    }
     static String currentApp() { return call(service -> service.app(), "Screen control is off"); }
     static String describeScreen() { return call(HermesAccessibilityService::describe, "Screen control is off"); }
     static String act(String action, String target, String text, Rect explicitBounds, boolean submit, String id) {

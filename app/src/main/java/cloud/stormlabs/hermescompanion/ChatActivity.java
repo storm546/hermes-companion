@@ -161,7 +161,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
     @Override protected void onResume() {
         super.onResume();
         accessView.setVisibility("Full access".equals(store.actionMode()) ? View.VISIBLE : View.GONE);
-        screenControlReminder.setVisibility(store.shouldShowScreenControlReminder(HermesAccessibilityService.enabled()) ? View.VISIBLE : View.GONE);
+        screenControlReminder.setVisibility(store.shouldShowScreenControlReminder(HermesAccessibilityService.listed(this)) ? View.VISIBLE : View.GONE);
         WakeWordService.ensure(this);
         askNotificationPermission();
         resumed = true;

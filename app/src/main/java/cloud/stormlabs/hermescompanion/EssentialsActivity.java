@@ -1489,7 +1489,7 @@ public final class EssentialsActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
-        screenControlReminder.setVisibility(new SettingsStore(this).shouldShowScreenControlReminder(HermesAccessibilityService.enabled()) ? View.VISIBLE : View.GONE);
+        screenControlReminder.setVisibility(new SettingsStore(this).shouldShowScreenControlReminder(HermesAccessibilityService.listed(this)) ? View.VISIBLE : View.GONE);
         startPolling();
     }
 
