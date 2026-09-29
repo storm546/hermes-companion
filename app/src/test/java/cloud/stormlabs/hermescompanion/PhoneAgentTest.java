@@ -35,6 +35,21 @@ public class PhoneAgentTest {
         assertTrue(msg.endsWith("App: com.android.deskclock\n- text=Timer clickable\n"));
     }
 
+    @Test public void followUpMessageCarriesQueryResultsButNotScreenTwice() throws Exception {
+        DeviceActionRunner.Outcome apps = new DeviceActionRunner.Outcome(new DeviceActions.Action("list_apps", new org.json.JSONObject()), true, "List apps").withResult("Clock (com.sec.android.app.clockpackage)");
+        DeviceActionRunner.Outcome read = new DeviceActionRunner.Outcome(new DeviceActions.Action("read_screen", new org.json.JSONObject()), true, "Read screen").withResult("App: x\n- id=e0 text=A");
+        String msg = PhoneAgent.followUpMessage(3, java.util.Arrays.asList(apps, read), "App: x\n- id=e0 text=A\n");
+        assertTrue(msg, msg.contains("Clock (com.sec.android.app.clockpackage)"));
+        assertEquals(msg, msg.indexOf("id=e0"), msg.lastIndexOf("id=e0"));
+    }
+
+    @Test public void navigationAndScreenReadsStartAgentTasksButPlainLookupsDoNot() {
+        for (String t : new String[] {"tap", "type", "open_app", "open_settings", "open_url", "read_screen", "back", "home"})
+            assertTrue(t, PhoneAgent.drivesScreen(t));
+        for (String t : new String[] {"get_calendar", "find_contact", "list_apps", "set_timer", "", null})
+            assertFalse(String.valueOf(t), PhoneAgent.drivesScreen(t));
+    }
+
     @Test public void followUpMessageWithNoOutcomesStillHasScreen() {
         String msg = PhoneAgent.followUpMessage(1, Collections.<DeviceActionRunner.Outcome>emptyList(), "App: x\n");
         assertEquals(DeviceActionRunner.RESULTS_PREFIX + " step 1\n\nApp: x\n", msg);

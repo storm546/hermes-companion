@@ -214,7 +214,23 @@ public final class HermesAccessibilityService extends AccessibilityService {
     }
 
     @Override protected void onServiceConnected() { active = this; }
-    @Override public void onAccessibilityEvent(AccessibilityEvent event) { /* Work starts only on request. */ }
+    /** The last app in front that isn't Hermes, the launcher or system UI: where a task started from Hermes resumes. */
+    private static volatile String lastOtherApp;
+    private String launcher;
+
+    static String lastOtherApp() { return lastOtherApp; }
+
+    @Override public void onAccessibilityEvent(AccessibilityEvent event) {
+        // Only window changes are subscribed; remember the app, nothing else runs until a request.
+        if (event == null || event.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || event.getPackageName() == null) return;
+        String pkg = event.getPackageName().toString();
+        if (launcher == null) {
+            android.content.pm.ResolveInfo home = getPackageManager().resolveActivity(
+                    new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0);
+            launcher = home == null || home.activityInfo == null ? "" : home.activityInfo.packageName;
+        }
+        if (!pkg.equals(getPackageName()) && !pkg.equals(launcher) && !pkg.equals("com.android.systemui")) lastOtherApp = pkg;
+    }
     @Override public void onInterrupt() {}
     @Override public boolean onUnbind(Intent intent) { if (active == this) active = null; return super.onUnbind(intent); }
     @Override public void onDestroy() { if (active == this) active = null; super.onDestroy(); }
@@ -301,7 +317,16 @@ public final class HermesAccessibilityService extends AccessibilityService {
         }
         // A Jev fast step (or an id target) already knows the exact on-screen bounds: tap there
         // directly rather than re-finding by (possibly ambiguous) text/id/description.
-        if ("tap".equals(action) && bounds != null) return tapAt(bounds, label);
+        if ("tap".equals(action) && bounds != null) {
+            // Click the node itself when it (or a parent) is clickable: a coordinate tap misses when
+            // the element is clipped or half off-screen (seen on a web cookie dialog).
+            AccessibilityNodeInfo clickable = findByBounds(root, bounds);
+            // Clipped elements (e.g. a button inside a scrolled dialog) ignore clicks until shown.
+            if (clickable != null) clickable.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.getId());
+            while (clickable != null && !clickable.isClickable()) clickable = clickable.getParent();
+            if (clickable != null && clickable.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return "Tapped " + label;
+            return tapAt(bounds, label);
+        }
         if ("long_press".equals(action) && bounds != null) return longPress(findByBounds(root, bounds), bounds, label);
         if ("type".equals(action)) return typeInto(root, bounds, target, label, text, submit);
 

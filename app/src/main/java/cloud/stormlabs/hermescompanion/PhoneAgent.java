@@ -55,9 +55,20 @@ final class PhoneAgent implements RunManager.Observer {
     /** True when a reply is worth handing to the agent loop instead of running its actions once. */
     static boolean shouldStart(RunManager.LiveRun run) {
         if (!HermesAccessibilityService.enabled()) return false;
-        for (DeviceActions.Action a : run.pendingActions)
-            if (DeviceActions.isScreenStep(a.type) || "open_app".equals(a.type)) return true;
+        for (DeviceActions.Action a : run.pendingActions) if (drivesScreen(a.type)) return true;
         return false;
+    }
+
+    /** Actions that change or read what's on screen: any of these makes a reply an agent task, so
+     *  the older query-round loop never half-handles navigation (it ran out of rounds silently). */
+    static boolean drivesScreen(String type) {
+        if (DeviceActions.isScreenStep(type)) return true;
+        switch (type == null ? "" : type) {
+            case "open_app": case "open_settings": case "open_url": case "read_screen":
+            case "back": case "home": case "recents": case "notifications": case "wifi": case "bluetooth":
+                return true;
+            default: return false;
+        }
     }
 
     static PhoneAgent start(Context context, AgentBackend api, RunManager.LiveRun run) {
@@ -68,8 +79,14 @@ final class PhoneAgent implements RunManager.Observer {
         HermesAccessibilityService.attachAgentOverlay(agent);
         agent.pinAgentModel();
         List<DeviceActions.Action> actions = new ArrayList<>(run.pendingActions);
-        if (shouldGoHomeFirst(HermesAccessibilityService.currentApp(), context.getPackageName(), actions))
-            actions.add(0, new DeviceActions.Action("home", new JSONObject()));
+        if (shouldGoHomeFirst(HermesAccessibilityService.currentApp(), context.getPackageName(), actions)) {
+            // Resume the app the user came from (a task continued from the chat), else the launcher.
+            String previous = HermesAccessibilityService.lastOtherApp();
+            try {
+                actions.add(0, previous == null ? new DeviceActions.Action("home", new JSONObject())
+                        : new DeviceActions.Action("open_app", new JSONObject().put("package", previous)));
+            } catch (org.json.JSONException ignored) { }
+        }
         agent.runStep(run, actions);
         return agent;
     }
@@ -283,6 +300,7 @@ final class PhoneAgent implements RunManager.Observer {
     private void tryFastStep(RunManager.LiveRun run, List<DeviceActionRunner.Outcome> results, String screen) {
         long startedAt = SystemClock.elapsedRealtime();
         List<ScreenNodes.Element> elements = HermesAccessibilityService.elementSnapshot(FAST_STEP_ELEMENT_LIMIT);
+        if (elements.isEmpty()) { finishObservation(run, results, screen); return; } // nothing for Jev to pick
         String appPkg = HermesAccessibilityService.currentApp();
         String plan = run.finalText();
         worker.execute(() -> {
@@ -515,7 +533,13 @@ final class PhoneAgent implements RunManager.Observer {
     /** The "[PHONE RESULTS] step N" follow-up: each action's outcome, then the current screen. */
     static String followUpMessage(int step, List<DeviceActionRunner.Outcome> outcomes, String screen) {
         StringBuilder b = new StringBuilder(DeviceActionRunner.RESULTS_PREFIX).append(" step ").append(step).append('\n');
-        for (DeviceActionRunner.Outcome o : outcomes) b.append(o.ok ? "✓ " : "✕ ").append(o.message).append('\n');
+        for (DeviceActionRunner.Outcome o : outcomes) {
+            b.append(o.ok ? "✓ " : "✕ ").append(o.message).append('\n');
+            // Query data (app list, calendar, contacts…) must reach Hermes; read_screen's is the screen below.
+            boolean readScreen = o.action != null && "read_screen".equals(o.action.type);
+            if (!readScreen && o.result != null && !o.result.trim().isEmpty())
+                b.append(o.result.length() > 2000 ? o.result.substring(0, 2000) + "…" : o.result.trim()).append('\n');
+        }
         b.append('\n').append(screen == null ? "" : screen);
         return b.toString();
     }
