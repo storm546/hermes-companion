@@ -171,7 +171,7 @@ public final class Markdown {
                     closeText = bracketScan < n ? src.indexOf(']', Math.max(bracketScan, i + 1)) : -1;
                     bracketScan = closeText < 0 ? n : closeText + 1;
                     closeUrl = closeText >= 0 && closeText + 1 < n && src.charAt(closeText + 1) == '('
-                            ? src.indexOf(')', closeText + 2) : -1;
+                            ? closingParen(src, closeText + 2) : -1;
                 }
                 if (closeText > i && closeText + 1 < n && src.charAt(closeText + 1) == '(') {
                     if (closeUrl > closeText) {
@@ -206,6 +206,17 @@ public final class Markdown {
         return -1;
     }
 
+    private static int closingParen(String src, int from) {
+        int depth = 1;
+        for (int j = from; j < src.length(); j++) {
+            char c = src.charAt(j);
+            if (c == '\\' && j + 1 < src.length()) { j++; continue; }
+            if (c == '(') depth++;
+            else if (c == ')' && --depth == 0) return j;
+        }
+        return -1;
+    }
+
     private static void append(StringBuilder out, List<Span> spans, Inline inner) {
         int base = out.length();
         out.append(inner.text);
@@ -219,9 +230,17 @@ public final class Markdown {
             String l = line.trim();
             if (l.startsWith("|")) l = l.substring(1);
             if (l.endsWith("|")) l = l.substring(0, l.length() - 1);
-            String[] cells = l.split("\\|", -1);
-            for (int k = 0; k < cells.length; k++) cells[k] = cells[k].trim();
-            rows.add(cells);
+            List<String> cells = new ArrayList<>();
+            int start = 0;
+            boolean code = false;
+            for (int k = 0; k < l.length(); k++) {
+                char c = l.charAt(k);
+                if (c == '\\' && k + 1 < l.length()) { k++; continue; }
+                if (c == '`') code = !code;
+                if (c == '|' && !code) { cells.add(l.substring(start, k).trim()); start = k + 1; }
+            }
+            cells.add(l.substring(start).trim());
+            rows.add(cells.toArray(new String[0]));
         }
         return rows;
     }
