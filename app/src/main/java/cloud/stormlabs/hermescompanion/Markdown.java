@@ -132,7 +132,7 @@ public final class Markdown {
         StringBuilder out = new StringBuilder();
         List<Span> spans = new ArrayList<>();
         if (src == null) return new Inline("", spans);
-        int i = 0, n = src.length();
+        int i = 0, n = src.length(), bracketScan = 0, closeText = -1, closeUrl = -1;
         while (i < n) {
             char c = src.charAt(i);
             if (c == '\\' && i + 1 < n && "\\`*_~[]()#!>-+.|".indexOf(src.charAt(i + 1)) >= 0) { out.append(src.charAt(i + 1)); i += 2; continue; }
@@ -167,9 +167,13 @@ public final class Markdown {
                 }
             }
             if (c == '[') {
-                int closeText = src.indexOf(']', i + 1);
+                if (closeText <= i) {
+                    closeText = bracketScan < n ? src.indexOf(']', Math.max(bracketScan, i + 1)) : -1;
+                    bracketScan = closeText < 0 ? n : closeText + 1;
+                    closeUrl = closeText >= 0 && closeText + 1 < n && src.charAt(closeText + 1) == '('
+                            ? src.indexOf(')', closeText + 2) : -1;
+                }
                 if (closeText > i && closeText + 1 < n && src.charAt(closeText + 1) == '(') {
-                    int closeUrl = src.indexOf(')', closeText + 2);
                     if (closeUrl > closeText) {
                         String url = src.substring(closeText + 2, closeUrl).trim();
                         int sp = url.indexOf(' '); if (sp > 0) url = url.substring(0, sp);

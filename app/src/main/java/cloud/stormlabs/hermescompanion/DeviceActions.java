@@ -128,13 +128,36 @@ public final class DeviceActions {
     /** For live streaming: hide finished device blocks and one still being typed at the tail. */
     public static String stripForDisplay(String text) {
         if (text == null || text.isEmpty()) return "";
-        String out = FENCED.matcher(text).replaceAll("");
-        out = TAGGED.matcher(out).replaceAll("");
-        Matcher open = Pattern.compile("```\\s*(?:device|hermes-device)", Pattern.CASE_INSENSITIVE).matcher(out);
-        if (open.find()) out = out.substring(0, open.start());
-        int tag = out.toLowerCase(Locale.ROOT).lastIndexOf("<device>");
-        if (tag >= 0) out = out.substring(0, tag);
-        return out;
+        String lower = text.toLowerCase(Locale.ROOT);
+        StringBuilder out = new StringBuilder(text.length());
+        int at = 0, openTag = -1;
+        int fence = text.indexOf("```"), tag = lower.indexOf("<device>"), closeTag = lower.indexOf("</device>");
+        while (at < text.length()) {
+            if (fence >= 0 && fence < at) fence = text.indexOf("```", at);
+            if (tag >= 0 && tag < at) tag = lower.indexOf("<device>", at);
+            int next = fence < 0 ? tag : tag < 0 ? fence : Math.min(fence, tag);
+            if (next < 0) { out.append(text, at, text.length()); break; }
+            out.append(text, at, next);
+            if (next == tag) {
+                if (closeTag >= 0 && closeTag < tag + 8) closeTag = lower.indexOf("</device>", tag + 8);
+                if (closeTag >= 0) { at = closeTag + 9; continue; }
+                openTag = out.length();
+                out.append(text, tag, tag + 8);
+                at = tag + 8;
+                continue;
+            }
+            int name = fence + 3;
+            while (name < text.length() && " \t\n\r\f\u000b".indexOf(text.charAt(name)) >= 0) name++;
+            if (lower.startsWith("device", name) || lower.startsWith("hermes-device", name)) {
+                int lineEnd = text.indexOf('\n', name);
+                int end = lineEnd < 0 ? -1 : text.indexOf("```", lineEnd + 1);
+                if (end >= 0) { at = end + 3; continue; }
+                break;
+            }
+            out.append(text.charAt(fence));
+            at = fence + 1;
+        }
+        return openTag < 0 ? out.toString() : out.substring(0, openTag);
     }
 
     private static String extract(Pattern p, String text, List<Action> into) {

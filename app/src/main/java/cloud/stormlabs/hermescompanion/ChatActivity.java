@@ -93,6 +93,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
     private ScrollView scroller; private EditText composer; private ImageButton sendMic;
     private HermesApi.Message replyTarget; private Speaker speaker;
     private final List<HermesApi.Message> history = new ArrayList<>();
+    private java.util.Map<String, String> actionReports = new java.util.HashMap<>();
     private final List<String> pendingImages = new ArrayList<>();
     /** Text files ride inline as fenced blocks: the gateway rejects file parts on this endpoint. */
     private final List<String[]> pendingFiles = new ArrayList<>();
@@ -373,9 +374,11 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         network.submit(() -> {
             try {
                 List<HermesApi.Message> loaded = api.messages(sid, PAGE, 0);
+                java.util.Map<String, String> reports = loadActionReports(sid);
                 runOnUiThread(() -> {
                     if (!sid.equals(sessionId)) return;
                     history.clear(); history.addAll(loaded);
+                    actionReports = reports;
                     loadedCount = loaded.size(); hasMore = loaded.size() >= PAGE;
                     renderMessages(true);
                 });
@@ -400,10 +403,12 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         network.submit(() -> {
             try {
                 List<HermesApi.Message> older = api.messages(sid, PAGE, loadedCount);
+                java.util.Map<String, String> reports = loadActionReports(sid);
                 runOnUiThread(() -> {
                     if (!sid.equals(sessionId)) return;
                     loadedCount += older.size(); hasMore = older.size() >= PAGE;
                     history.addAll(0, older);
+                    actionReports = reports;
                     int before = messages.getHeight();
                     int y = scroller.getScrollY();
                     renderMessages(false);
@@ -415,15 +420,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
 
     private void renderMessages(boolean toBottom) {
         messages.removeAllViews();
-        java.util.Map<String, StringBuilder> reports = new java.util.HashMap<>();
-        List<ActivityLog.Entry> entries = ActivityLog.forSession(this, sessionId, Integer.MAX_VALUE);
-        for (int i = entries.size() - 1; i >= 0; i--) {
-            ActivityLog.Entry e = entries.get(i);
-            if (e.replyKey == null) continue;
-            StringBuilder report = reports.computeIfAbsent(e.replyKey, key -> new StringBuilder());
-            if (report.length() > 0) report.append('\n');
-            report.append(e.ok ? "✓ " : "✕ ").append(e.detail.split("\n", 2)[0]);
-        }
+        java.util.Map<String, String> reports = actionReports;
         if (history.isEmpty() && runs.run(sessionId) == null) { renderEmptyState(); return; }
         if (hasMore) {
             TextView more = pill("Load earlier messages", Ui.BLUE);
@@ -448,14 +445,29 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
                 groupedWithPrevious = m.role.equals(lastRole);
                 View bubble = addBubble(m, messages);
                 if (bubble != null) lastRole = m.role;
-                StringBuilder report = "assistant".equals(m.role) ? reports.get(replyKey(sessionId, m.content)) : null;
-                if (report != null) messages.addView(actionChip(report.toString()), toolParams());
+                String report = "assistant".equals(m.role) ? reports.get(replyKey(sessionId, m.content)) : null;
+                if (report != null) messages.addView(actionChip(report), toolParams());
                 if (bubble != null && m == lastReply) messages.addView(replyActions(m, previousUser.startsWith("Rewrite this dictation")), match(-2));
             } else if (!m.toolCalls.isEmpty()) lastRole = "tool";
             if ("user".equals(m.role)) previousUser = m.content;
             for (HermesApi.ToolCall t : m.toolCalls) messages.addView(toolCard(t), toolParams());
         }
         if (toBottom) scrollBottom();
+    }
+
+    private java.util.Map<String, String> loadActionReports(String sid) {
+        java.util.Map<String, StringBuilder> reports = new java.util.HashMap<>();
+        List<ActivityLog.Entry> entries = ActivityLog.forSession(this, sid, Integer.MAX_VALUE);
+        for (int i = entries.size() - 1; i >= 0; i--) {
+            ActivityLog.Entry e = entries.get(i);
+            if (e.replyKey == null) continue;
+            StringBuilder report = reports.computeIfAbsent(e.replyKey, key -> new StringBuilder());
+            if (report.length() > 0) report.append('\n');
+            report.append(e.ok ? "✓ " : "✕ ").append(e.detail.split("\n", 2)[0]);
+        }
+        java.util.Map<String, String> result = new java.util.HashMap<>();
+        for (java.util.Map.Entry<String, StringBuilder> e : reports.entrySet()) result.put(e.getKey(), e.getValue().toString());
+        return result;
     }
 
     /** A fresh conversation shows what Hermes can do instead of a blank screen. */
@@ -841,10 +853,9 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
             run.actionsHandled = true;
             if (!run.pendingActions.isEmpty()) {
                 runPendingActions(run, 0, new ArrayList<>());
-            }
-        }
+            } else loadMessages(false);
+        } else loadMessages(false);
         if (run.voice && !run.spoken && store.speakReplies()) { run.spoken = true; speak(Markdown.speakable(run.finalText()), store.conversationMode()); }
-        loadMessages(false);
         runs.forget(sessionId);
     }
 
@@ -865,12 +876,12 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
 
     private void runPendingActions(RunManager.LiveRun run, int index, List<DeviceActionRunner.Outcome> results) {
         if (index == run.pendingActions.size()) {
+            loadMessages(false);
             String followUp = DeviceActionRunner.resultsMessage(results);
             if (followUp != null) {
                 if (agentRound < store.agentRounds()) {
                     agentRound++;
                     ui.postDelayed(() -> sendText(followUp, run.voice, true), 400);
-                    loadMessages(false);
                 } else {
                     systemBubble("Hermes wanted more phone data — paused after " + agentRound + " steps. Reply to let it continue.", Ui.AMBER);
                 }
@@ -879,6 +890,18 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         }
         DeviceActions.Action action = run.pendingActions.get(index);
         String key = replyKey(run.sessionId, run.finalText());
+        if (DeviceActions.isQuery(action.type)) {
+            network.submit(() -> {
+                List<DeviceActionRunner.Outcome> done = DeviceActionRunner.runAll(this,
+                        java.util.Collections.singletonList(action), run.sessionId, key);
+                runOnUiThread(() -> {
+                    if (!run.sessionId.equals(sessionId) || isFinishing() || isDestroyed()) return;
+                    results.addAll(done);
+                    runPendingActions(run, index + 1, results);
+                });
+            });
+            return;
+        }
         Runnable refused = () -> {
             results.addAll(DeviceActionRunner.runAll(this, java.util.Collections.singletonList(action), run.sessionId, key));
             runPendingActions(run, index + 1, results);

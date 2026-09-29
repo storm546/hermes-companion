@@ -81,6 +81,34 @@ public class MarkdownAndDeviceActionsTest {
         assertFalse(DeviceActions.stripForDisplay("x <device>{\"a\"").contains("device"));
     }
 
+    @Test public void streamingHidesSeveralCompleteAndUnclosedBlocks() {
+        assertEquals("before  middle  after", DeviceActions.stripForDisplay(
+                "before ```device\n{}\n``` middle <device>{}</device> after"));
+        assertEquals("before ", DeviceActions.stripForDisplay("before ```HERMES-DEVICE\n{}"));
+        assertEquals("before <device>one ", DeviceActions.stripForDisplay("before <device>one <device>two"));
+    }
+
+    @Test(timeout = 5000) public void manyUnclosedDeviceTagsStayFast() {
+        StringBuilder text = new StringBuilder("start ");
+        for (int i = 0; i < 20000; i++) text.append("<device>x");
+        assertEquals(text.substring(0, text.lastIndexOf("<device>")), DeviceActions.stripForDisplay(text.toString()));
+    }
+
+    @Test public void bracketsAndLinksKeepTheirTextAndSpans() {
+        Markdown.Inline in = Markdown.inline("[loose [docs](https://x.io) and [open **bold**");
+        assertEquals("loose [docs and [open bold", in.text);
+        assertEquals(2, in.spans.size());
+        assertEquals(Markdown.Style.LINK, in.spans.get(0).style);
+        assertEquals(Markdown.Style.BOLD, in.spans.get(1).style);
+    }
+
+    @Test(timeout = 5000) public void manyUnclosedBracketsStayFast() {
+        StringBuilder text = new StringBuilder();
+        for (int i = 0; i < 30000; i++) text.append('[');
+        text.append("tail");
+        assertEquals(text.toString(), Markdown.inline(text.toString()).text);
+    }
+
     @Test public void instructionsListEverySupportedAction() {
         String text = DeviceActions.instructions();
         for (String a : DeviceActions.SUPPORTED) assertTrue(a, text.contains("- " + a + " "));
