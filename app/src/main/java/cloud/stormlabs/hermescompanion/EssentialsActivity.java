@@ -1193,7 +1193,6 @@ public final class EssentialsActivity extends Activity {
 
     private void finishRecording() {
         MediaRecorder r = recorder;
-        if (r != null) WakeWordService.resume();
         recorder = null;
         recording = false;
         stopTicking();
@@ -1204,6 +1203,7 @@ public final class EssentialsActivity extends Activity {
         if (r != null) {
             try { r.stop(); } catch (Exception e) { /* stop() fails when nothing was written; the size check below decides */ }
             try { r.release(); } catch (Exception ignored) { }
+            WakeWordService.resume();
         }
         vibrate(16);
         if (file == null || !file.exists() || file.length() < 1024) {

@@ -18,6 +18,7 @@ final class Speaker {
     static final String GOOGLE = "com.google.android.tts";
     private TextToSpeech tts;
     private volatile boolean ready;
+    private volatile boolean failed, closed;
     private final SettingsStore store;
     private Done done;
     private String pendingText, pendingId;
@@ -27,7 +28,12 @@ final class Speaker {
         Context app = c.getApplicationContext();
         String engine = pickEngine(app, store.ttsEngine());
         TextToSpeech.OnInitListener init = status -> {
-            if (status != TextToSpeech.SUCCESS) return;
+            if (closed) return;
+            if (status != TextToSpeech.SUCCESS) {
+                failed = true;
+                if (pendingText != null) { String id = pendingId; pendingText = null; if (done != null) done.onDone(id); }
+                return;
+            }
             ready = true;
             try { tts.setLanguage(Locale.getDefault()); } catch (Throwable ignored) {}
             tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
@@ -68,13 +74,15 @@ final class Speaker {
     boolean ready() { return ready; }
 
     void speak(String text, String utteranceId) {
-        if (text == null || text.trim().isEmpty()) return;
+        if (text == null || text.trim().isEmpty() || failed) { if (done != null) done.onDone(utteranceId); return; }
         if (!ready) { pendingText = text; pendingId = utteranceId; return; }
-        tts.setSpeechRate(store.speechRate());
-        tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId);
+        try {
+            tts.setSpeechRate(store.speechRate());
+            if (tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId) != TextToSpeech.SUCCESS && done != null) done.onDone(utteranceId);
+        } catch (Throwable t) { if (done != null) done.onDone(utteranceId); }
     }
 
     void stop() { pendingText = null; WakeWordService.speaking(false); try { if (tts != null) tts.stop(); } catch (Throwable ignored) {} }
     boolean speaking() { try { return tts != null && tts.isSpeaking(); } catch (Throwable t) { return false; } }
-    void shutdown() { WakeWordService.speaking(false); try { if (tts != null) tts.shutdown(); } catch (Throwable ignored) {} tts = null; ready = false; }
+    void shutdown() { closed = true; pendingText = null; WakeWordService.speaking(false); try { if (tts != null) tts.shutdown(); } catch (Throwable ignored) {} tts = null; ready = false; }
 }

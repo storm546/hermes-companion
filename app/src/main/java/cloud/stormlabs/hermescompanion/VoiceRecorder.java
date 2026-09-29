@@ -47,17 +47,30 @@ final class VoiceRecorder {
 
     private void record(Listener l) {
         WakeWordService.suspendAndWait();
-        try { recordNow(l); } finally { WakeWordService.resume(); }
+        Take take = null;
+        String error = null;
+        try { take = recordNow(l); }
+        catch (Throwable t) { error = t.getMessage() == null ? "Recording failed" : t.getMessage(); }
+        finally { running = false; WakeWordService.resume(); }
+        if (cancelled) return;
+        if (error != null) l.onError(error);
+        else if (take != null) l.onDone(take.pcm, take.heardSpeech);
+    }
+
+    private static final class Take {
+        final byte[] pcm;
+        final boolean heardSpeech;
+        Take(byte[] pcm, boolean heardSpeech) { this.pcm = pcm; this.heardSpeech = heardSpeech; }
     }
 
     @SuppressWarnings("MissingPermission")
-    private void recordNow(Listener l) {
+    private Take recordNow(Listener l) throws InterruptedException {
         int min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
         AudioRecord rec = null; NoiseSuppressor ns = null; AutomaticGainControl agc = null;
         ByteArrayOutputStream pcm = new ByteArrayOutputStream();
         try {
             rec = new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, Math.max(min, RATE));
-            if (rec.getState() != AudioRecord.STATE_INITIALIZED) { running = false; l.onError("Microphone unavailable"); return; }
+            if (rec.getState() != AudioRecord.STATE_INITIALIZED) throw new IllegalStateException("Microphone unavailable");
             try { if (NoiseSuppressor.isAvailable()) { ns = NoiseSuppressor.create(rec.getAudioSessionId()); if (ns != null) ns.setEnabled(true); } } catch (Throwable ignored) {}
             try { if (AutomaticGainControl.isAvailable()) { agc = AutomaticGainControl.create(rec.getAudioSessionId()); if (agc != null) agc.setEnabled(true); } } catch (Throwable ignored) {}
             rec.startRecording();
@@ -67,23 +80,20 @@ final class VoiceRecorder {
             long start = System.currentTimeMillis();
             while (running && System.currentTimeMillis() - start < maxMs) {
                 int n = rec.read(buf, 0, buf.length);
-                if (n <= 0) continue;
+                if (n < 0) throw new IllegalStateException("Microphone read failed (" + n + ")");
+                if (n == 0) { Thread.sleep(10); continue; }
                 for (int i = 0; i < n; i++) { bytes[2 * i] = (byte) (buf[i] & 0xff); bytes[2 * i + 1] = (byte) ((buf[i] >> 8) & 0xff); }
                 pcm.write(bytes, 0, n * 2);
                 boolean done = ep.feed(buf, n);
                 l.onLevel(ep.level);
                 if (autoStop && done) break;
             }
-            boolean heard = ep.speech;
-            running = false;
-            if (cancelled) return;
-            l.onDone(pcm.toByteArray(), heard);
-        } catch (Throwable t) {
-            running = false;
-            l.onError(t.getMessage() == null ? "Recording failed" : t.getMessage());
+            return new Take(pcm.toByteArray(), ep.speech);
         } finally {
-            try { if (rec != null) { rec.stop(); rec.release(); } } catch (Throwable ignored) {}
-            try { if (ns != null) ns.release(); if (agc != null) agc.release(); } catch (Throwable ignored) {}
+            try { if (rec != null) rec.stop(); } catch (Throwable ignored) {}
+            try { if (rec != null) rec.release(); } catch (Throwable ignored) {}
+            try { if (ns != null) ns.release(); } catch (Throwable ignored) {}
+            try { if (agc != null) agc.release(); } catch (Throwable ignored) {}
         }
     }
 

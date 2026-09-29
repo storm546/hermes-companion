@@ -27,6 +27,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.io.ByteArrayOutputStream;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
@@ -56,6 +57,8 @@ public final class HermesVoiceSession extends VoiceInteractionSession implements
     private VoiceRecorder recorder;
     private boolean listening;
     private Speaker speaker;
+    private int invocationToken;
+    private int submissionToken = -1;
 
     // Screen context captured by the framework for this invocation only.
     private String screenText;
@@ -249,6 +252,7 @@ public final class HermesVoiceSession extends VoiceInteractionSession implements
 
     @Override public void onShow(Bundle args, int flags) {
         super.onShow(args, flags);
+        final int token = ++invocationToken;
         if (!shown) { shown = true; WakeWordService.suspend(); }
         if (!store.profileId().equals(apiProfile)) { api = Backends.create(store); apiProfile = store.profileId(); sessionId = null; }
         boolean fromWake = args != null && args.getBoolean(ARG_FROM_WAKE);
@@ -263,11 +267,18 @@ public final class HermesVoiceSession extends VoiceInteractionSession implements
             boolean hasMic = getContext().checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
             permissionRow.setVisibility(hasMic ? View.GONE : View.VISIBLE);
             micButton.setVisibility(hasMic ? View.VISIBLE : View.GONE);
-            if (fromWake) { listening = true; micButton.setContentDescription("Stop listening"); statusLine.setText("Listening…"); WakeWordService.attachCapture(wakeCapture); }
+            if (fromWake) {
+                listening = true; micButton.setContentDescription("Stop listening"); statusLine.setText("Listening…");
+                wakeCapture = new WakeWordService.Capture() {
+                    public void onLevel(float level) { if (token == invocationToken && shown && listening) statusLine.setText(levelText(level)); }
+                    public void onCaptured(byte[] pcm, boolean heardSpeech) { if (token == invocationToken && shown) handleTake(pcm, heardSpeech, true); }
+                };
+                WakeWordService.attachCapture(wakeCapture);
+            }
             resolveSession(() -> {
                 RunManager.LiveRun active = runs.active(sessionId);
                 if (active != null) { attach(active); return; }
-                if (fromWake) return;
+                if (fromWake || submissionToken == token) return;
                 if (hasMic) startListening(false);
                 else statusLine.setText("Microphone access needed");
             });
@@ -276,6 +287,7 @@ public final class HermesVoiceSession extends VoiceInteractionSession implements
 
     @Override public void onHide() {
         super.onHide();
+        ++invocationToken;
         WakeWordService.detachCapture(wakeCapture);
         if (shown) { shown = false; WakeWordService.resume(); }
         stopListening();
@@ -288,6 +300,7 @@ public final class HermesVoiceSession extends VoiceInteractionSession implements
 
     @Override public void onDestroy() {
         super.onDestroy();
+        ++invocationToken;
         bg.shutdownNow();
     }
 
@@ -350,8 +363,14 @@ public final class HermesVoiceSession extends VoiceInteractionSession implements
     // ── session resolution ──────────────────────────────────────────────────────────────────────
 
     private boolean sessionResolving;
+    private final List<Runnable> sessionWaiters = new ArrayList<>();
     private void resolveSession(Runnable then) {
         if (sessionId != null) { then.run(); return; }
+        final int token = invocationToken;
+        sessionWaiters.add(() -> {
+            if (token != invocationToken) return;
+            if (sessionId != null) then.run(); else resolveSession(then);
+        });
         if (sessionResolving) return;
         sessionResolving = true;
         bg.submit(() -> {
@@ -369,7 +388,13 @@ public final class HermesVoiceSession extends VoiceInteractionSession implements
                 }
             } catch (Throwable t) { sid = store.sessionId(); stitle = "Hermes"; }
             final String fsid = sid, ftitle = stitle;
-            main.post(() -> { sessionId = fsid; sessionTitle = ftitle; sessionResolving = false; then.run(); });
+            main.post(() -> {
+                if (token == invocationToken) { sessionId = fsid; sessionTitle = ftitle; }
+                sessionResolving = false;
+                List<Runnable> waiters = new ArrayList<>(sessionWaiters);
+                sessionWaiters.clear();
+                for (Runnable waiter : waiters) waiter.run();
+            });
         });
     }
 
@@ -378,6 +403,7 @@ public final class HermesVoiceSession extends VoiceInteractionSession implements
     /** Record with end-of-speech detection and use the selected recognizer. */
     /** {@code followUp}: opened by conversation mode after a reply, where silence just means "done". */
     private void startListening(boolean followUp) {
+        if (!shown) return;
         this.followUp = followUp;
         if (getContext().checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             permissionRow.setVisibility(View.VISIBLE); micButton.setVisibility(View.GONE);
@@ -391,20 +417,18 @@ public final class HermesVoiceSession extends VoiceInteractionSession implements
         transcriptLine.setText("");
         statusLine.setText("Listening…");
         recorder = new VoiceRecorder(true);
+        final int token = invocationToken;
         recorder.start(new VoiceRecorder.Listener() {
-            public void onLevel(float level) { main.post(() -> statusLine.setText(levelText(level))); }
-            public void onError(String message) { main.post(() -> { listening = false; micButton.setContentDescription("Listen"); statusLine.setText("Microphone problem · " + message); }); }
-            public void onDone(byte[] pcm, boolean heardSpeech) { main.post(() -> handleTake(pcm, heardSpeech, false)); }
+            public void onLevel(float level) { main.post(() -> { if (token == invocationToken && shown) statusLine.setText(levelText(level)); }); }
+            public void onError(String message) { main.post(() -> { if (token != invocationToken || !shown) return; listening = false; micButton.setContentDescription("Listen"); statusLine.setText("Microphone problem · " + message); }); }
+            public void onDone(byte[] pcm, boolean heardSpeech) { main.post(() -> { if (token == invocationToken && shown) handleTake(pcm, heardSpeech, false); }); }
         });
     }
 
     private boolean shown, followUp;
 
     /** The command the wake word recorded right after "Hermes". */
-    private final WakeWordService.Capture wakeCapture = new WakeWordService.Capture() {
-        public void onLevel(float level) { if (listening) statusLine.setText(levelText(level)); }
-        public void onCaptured(byte[] pcm, boolean heardSpeech) { handleTake(pcm, heardSpeech, true); }
-    };
+    private WakeWordService.Capture wakeCapture;
 
     private static String levelText(float level) {
         StringBuilder b = new StringBuilder("Listening ");
@@ -414,6 +438,7 @@ public final class HermesVoiceSession extends VoiceInteractionSession implements
 
     /** Main thread: a finished recording, from the mic button, conversation mode or the wake word. */
     private void handleTake(byte[] pcm, boolean heardSpeech, boolean fromWake) {
+        final int token = invocationToken;
         listening = false;
         micButton.setContentDescription("Listen");
         statusLine.setText(heardSpeech ? "Transcribing…" : followUp && !fromWake ? "Tap the mic to keep talking" : "Didn't catch that · tap the mic, or type below");
@@ -423,13 +448,14 @@ public final class HermesVoiceSession extends VoiceInteractionSession implements
                 String raw = SpeechRecognition.transcribe(getContext(), store, pcm);
                 String text = fromWake ? WakeWordService.stripWake(raw) : raw.trim();
                 main.post(() -> {
+                    if (token != invocationToken || !shown) return;
                     if (!text.isEmpty()) submit(text, true);
                     // Only "Hermes" made it into the take: the command is still coming, so listen for it.
                     else if (fromWake && !raw.trim().isEmpty()) startListening(false);
                     else statusLine.setText("Nothing recognised · tap the mic to retry");
                 });
             } catch (Exception e) {
-                main.post(() -> statusLine.setText("Speech recognition failed · type below"));
+                main.post(() -> { if (token == invocationToken && shown) statusLine.setText("Speech recognition failed · type below"); });
             }
         }, "whisper").start();
     }
@@ -456,6 +482,7 @@ public final class HermesVoiceSession extends VoiceInteractionSession implements
 
     private void submit(String text, boolean voice) {
         if (text == null || text.trim().isEmpty()) return;
+        submissionToken = invocationToken;
         lastText = text; lastVoice = voice;
         stopListening();
         transcriptLine.setText(text);
@@ -560,10 +587,16 @@ public final class HermesVoiceSession extends VoiceInteractionSession implements
     // ── text to speech ──────────────────────────────────────────────────────────────────────────
 
     private void speak(String text) {
-        if (text == null || text.trim().isEmpty()) return;
+        if (text == null || text.trim().isEmpty()) {
+            if (shown && store.conversationMode()) startListening(true);
+            return;
+        }
         if (speaker == null) {
+            final int token = invocationToken;
             speaker = new Speaker(getContext(), store);
-            speaker.onDone(id -> { if ("converse".equals(id) && store.conversationMode()) main.post(() -> startListening(true)); });
+            speaker.onDone(id -> { if ("converse".equals(id) && store.conversationMode()) main.post(() -> {
+                if (token == invocationToken && shown) startListening(true);
+            }); });
         }
         speaker.speak(text, store.conversationMode() ? "converse" : "hermes");
     }
