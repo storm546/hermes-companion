@@ -213,7 +213,7 @@ final class MarkdownView {
         row.setPadding(0, dp(a, 6), 0, 0);
         if (answered != null) {
             row.addView(Ui.text(a, "Approved".equals(answered) ? "✓ Approved" : "✕ Rejected", 13, "Approved".equals(answered) ? Ui.GREEN : Ui.SUB, true));
-        } else if (chat != null) {
+        } else {
             final TextView reject = Ui.text(a, "REJECT", 13, Ui.SUB, true), approve = Ui.text(a, "APPROVE", 13, 0xffffffff, true);
             reject.setGravity(Gravity.CENTER); approve.setGravity(Gravity.CENTER);
             reject.setBackground(Ui.ripple(a, 0x00000000, 10)); approve.setBackground(Ui.ripple(a, Ui.BLUE, 10));
@@ -221,7 +221,12 @@ final class MarkdownView {
             View.OnClickListener answer = v -> {
                 boolean ok = v == approve;
                 reject.setEnabled(false); approve.setEnabled(false); approve.setAlpha(.5f);
-                chat.answerProposal(id, ok);
+                if (chat != null) { chat.answerProposal(id, ok); return; }
+                // Outside a chat (agent run output) there's no conversation to answer into: open the chat with the
+                // answer and the proposal's own action pre-filled, for the user to review and send.
+                String text = (ok ? "Approved #" : "Rejected #") + id + " (from a scheduled run): " + title + (action.isEmpty() ? "" : " — " + action);
+                a.startActivity(new android.content.Intent(a, MainActivity.class).putExtra(MainActivity.EXTRA_OPEN_CHAT, true)
+                        .putExtra(ChatActivity.EXTRA_PROMPT, text).putExtra(ChatActivity.EXTRA_AUTOSEND, false));
             };
             reject.setOnClickListener(answer); approve.setOnClickListener(answer);
             row.addView(reject, new LinearLayout.LayoutParams(dp(a, 96), dp(a, 44)));
