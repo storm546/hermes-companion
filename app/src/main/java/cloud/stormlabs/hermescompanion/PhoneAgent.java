@@ -540,7 +540,7 @@ final class PhoneAgent implements RunManager.Observer {
             if (!readScreen && o.result != null && !o.result.trim().isEmpty())
                 b.append(o.result.length() > 2000 ? o.result.substring(0, 2000) + "…" : o.result.trim()).append('\n');
         }
-        b.append('\n').append(screen == null ? "" : screen);
+        b.append('\n').append(DeviceContext.screenBlock(screen));
         return b.toString();
     }
 
