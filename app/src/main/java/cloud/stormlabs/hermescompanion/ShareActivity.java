@@ -2,8 +2,10 @@ package cloud.stormlabs.hermescompanion;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.database.Cursor;
 import android.net.Uri;
 import android.os.Bundle;
+import android.provider.OpenableColumns;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -26,7 +28,7 @@ import java.util.concurrent.Executors;
  *
  * Registered for SEND and SEND_MULTIPLE. Text goes up as a note; a stream is copied into the cache
  * directory first (the backend infers image/audio/video from the stored file) and deleted again
- * afterwards. There is deliberately no form here: sharing should be one tap, not a compose screen.
+ * afterwards. The user confirms the preview before anything is uploaded.
  */
 public class ShareActivity extends Activity {
     private final ExecutorService io = Executors.newSingleThreadExecutor();
@@ -34,9 +36,15 @@ public class ShareActivity extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        Intent intent = getIntent();
+        String action = intent == null ? null : intent.getAction();
+        if (!Intent.ACTION_SEND.equals(action) && !Intent.ACTION_SEND_MULTIPLE.equals(action)) {
+            finish();
+            return;
+        }
         try {
             buildUi();
-            handle(getIntent());
+            handle(intent);
         } catch (Throwable t) {
             CrashReporter.show(this, t);
         }
@@ -75,34 +83,70 @@ public class ShareActivity extends Activity {
             return;
         }
 
-        say(hasText && uris.isEmpty() ? "Saving note…"
-                : "Saving " + uris.size() + " file" + (uris.size() == 1 ? "" : "s") + "…");
-        io.submit(() -> {
-            List<File> copied = new ArrayList<>();
-            try {
-                for (Uri uri : uris) {
-                    File local = copyIn(uri);
-                    if (local != null) copied.add(local);
+        List<String> names = new ArrayList<>();
+        for (int i = 0; i < Math.min(uris.size(), 3); i++) names.add(fileName(uris.get(i)));
+        String source = sourceLabel();
+        String preview = (source == null ? "" : "From " + source + "\n\n")
+                + SharePreview.text(body, names, uris.size());
+        say("Review this share before saving.");
+        Sheets.confirm(this, "Save to Essentials?", preview, "Save", false, () -> {
+            say(hasText && uris.isEmpty() ? "Saving note…"
+                    : "Saving " + uris.size() + " file" + (uris.size() == 1 ? "" : "s") + "…");
+            io.submit(() -> {
+                List<File> copied = new ArrayList<>();
+                try {
+                    for (Uri uri : uris) {
+                        File local = copyIn(uri);
+                        if (local != null) copied.add(local);
+                    }
+                    new EssentialsApi(base.trim(), token.trim())
+                            .upload(UUID.randomUUID().toString(),
+                                    copied.isEmpty() ? "text" : "file",
+                                    hasText ? body : null,
+                                    subject,
+                                    copied,
+                                    null);
+                    runOnUiThread(() -> {
+                        Toast.makeText(this, "Saved to Essentials", Toast.LENGTH_SHORT).show();
+                        finish();
+                    });
+                } catch (Throwable t) {
+                    runOnUiThread(() -> CrashReporter.show(this, t));
+                } finally {
+                    for (File f : copied) {
+                        try { f.delete(); } catch (Throwable ignored) { }
+                    }
                 }
-                new EssentialsApi(base.trim(), token.trim())
-                        .upload(UUID.randomUUID().toString(),
-                                copied.isEmpty() ? "text" : "file",
-                                hasText ? body : null,
-                                subject,
-                                copied,
-                                null);
-                runOnUiThread(() -> {
-                    Toast.makeText(this, "Saved to Essentials", Toast.LENGTH_SHORT).show();
-                    finish();
-                });
-            } catch (Throwable t) {
-                runOnUiThread(() -> CrashReporter.show(this, t));
-            } finally {
-                for (File f : copied) {
-                    try { f.delete(); } catch (Throwable ignored) { }
+            });
+        }, this::finish);
+    }
+
+    private String fileName(Uri uri) {
+        if ("content".equals(uri.getScheme())) {
+            try (Cursor cursor = getContentResolver().query(uri,
+                    new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+                if (cursor != null && cursor.moveToFirst()) {
+                    int column = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                    if (column >= 0 && cursor.getString(column) != null) return cursor.getString(column);
                 }
-            }
-        });
+            } catch (RuntimeException ignored) { }
+        }
+        String name = uri.getLastPathSegment();
+        return name == null || name.isEmpty() ? "Shared file" : name;
+    }
+
+    private String sourceLabel() {
+        String source = getCallingPackage();
+        Uri referrer = getReferrer();
+        if (source == null && referrer != null && "android-app".equals(referrer.getScheme()))
+            source = referrer.getHost();
+        if (source == null) return null;
+        try {
+            return String.valueOf(getPackageManager().getApplicationLabel(
+                    getPackageManager().getApplicationInfo(source, 0)));
+        } catch (android.content.pm.PackageManager.NameNotFoundException ignored) {
+            return null;
+        }
     }
 
     /** Copy a shared stream into our cache dir, keeping an extension the server can classify. */

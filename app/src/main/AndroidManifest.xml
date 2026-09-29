@@ -196,8 +196,7 @@
     android:launchMode="singleTop"
     android:windowSoftInputMode="adjustResize" />
 
-<!-- Share-sheet target: anything shared from another app is filed as a capture. No compose screen —
-     sharing already expressed the intent, so the work is the upload, not another form. -->
+<!-- Share-sheet target: shared content is previewed for confirmation before upload. -->
 <activity
     android:name=".ShareActivity"
     android:exported="true"
