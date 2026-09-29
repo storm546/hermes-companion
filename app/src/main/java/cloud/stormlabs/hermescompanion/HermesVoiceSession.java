@@ -300,7 +300,7 @@ public final class HermesVoiceSession extends VoiceInteractionSession implements
         if (recorder != null) { recorder.cancel(); recorder = null; }
         if (speaker != null) { speaker.shutdown(); speaker = null; }
         runs.removeObserver(this);
-        if (currentRun != null && currentRun.sessionId.equals(runs.visibleSession())) runs.setVisibleSession(null);
+        if (sessionId != null && sessionId.equals(runs.visibleSession())) runs.setVisibleSession(null);
         currentRun = null;
     }
 
@@ -491,6 +491,14 @@ public final class HermesVoiceSession extends VoiceInteractionSession implements
 
     private void submit(String text, boolean voice, boolean automatic) {
         if (text == null || text.trim().isEmpty()) return;
+        PhoneAgent agent = PhoneAgent.current();
+        if (!automatic && agent != null && isAgentStopCommand(text)) {
+            stopListening();
+            agent.stop();
+            transcriptLine.setText("Stopped");
+            statusLine.setText("Stopped");
+            return;
+        }
         if (!automatic) agentRound = 0;
         submissionToken = invocationToken;
         lastText = text; lastVoice = voice;
@@ -508,6 +516,26 @@ public final class HermesVoiceSession extends VoiceInteractionSession implements
             run.voice = voice;
             attach(run);
         });
+    }
+
+    static boolean isAgentStopCommand(String text) {
+        switch (normalizeStopCommand(text)) {
+            case "stop": case "cancel": case "stop it": case "cancel it": case "thats enough": return true;
+            default: return false;
+        }
+    }
+
+    static String normalizeStopCommand(String text) {
+        if (text == null) return "";
+        String lower = text.toLowerCase(java.util.Locale.ROOT);
+        StringBuilder words = new StringBuilder();
+        for (int i = 0; i < lower.length(); i++) {
+            char c = lower.charAt(i);
+            if (Character.isLetterOrDigit(c)) words.append(c);
+            else if (c != '\'' && c != '’' && words.length() > 0 && words.charAt(words.length() - 1) != ' ') words.append(' ');
+        }
+        String normalized = words.toString().trim();
+        return normalized.startsWith("hermes ") ? normalized.substring(7) : normalized;
     }
 
     private void attach(RunManager.LiveRun run) {

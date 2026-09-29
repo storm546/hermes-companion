@@ -176,12 +176,8 @@ final class Notifier {
     }
 
     static void result(Context c, RunManager.LiveRun run) {
-        boolean failed = run.error != null || (run.outcome != null && !run.outcome.completed());
-        String body = run.error != null ? run.error : Markdown.plain(run.finalText());
-        if (body.trim().isEmpty()) body = failed ? "The run did not finish" : "Done";
-        if (run.error == null && run.outcome != null && "cancelled".equals(run.outcome.status)) body = "Stopped. " + body;
-        if (!run.pendingActions.isEmpty()) body = body + "\n\nTap to run on this phone: " + run.pendingActions.get(0).describe()
-                + (run.pendingActions.size() > 1 ? " +" + (run.pendingActions.size() - 1) : "");
+        boolean failed = run.agentFailure != null || run.error != null || (run.outcome != null && !run.outcome.completed());
+        String body = resultBody(run, failed);
         Notification.Builder b = builder(c, CH_RESULTS)
                 .setContentTitle((failed ? "Hermes hit a problem · " : "Hermes · ") + run.sessionTitle)
                 .setContentText(body)
@@ -193,6 +189,15 @@ final class Notifier {
         b.addAction(new Notification.Action.Builder(null, "Reply", action(c, RunActionReceiver.ACTION_REPLY, run.profileId, run.sessionId, run.sessionTitle, true))
                 .addRemoteInput(input).build());
         post(c, resultTag(run.profileId, run.sessionId), ID_RESULT, b.build());
+    }
+
+    static String resultBody(RunManager.LiveRun run, boolean failed) {
+        String body = run.agentFailure != null ? run.agentFailure : run.error != null ? run.error : Markdown.plain(run.finalText());
+        if (body.trim().isEmpty()) body = failed ? "The run did not finish" : "Done";
+        if (run.agentFailure == null && run.error == null && run.outcome != null && "cancelled".equals(run.outcome.status)) body = "Stopped. " + body;
+        if (!run.actionsHandled && !run.pendingActions.isEmpty()) body = body + "\n\nTap to run on this phone: " + run.pendingActions.get(0).describe()
+                + (run.pendingActions.size() > 1 ? " +" + (run.pendingActions.size() - 1) : "");
+        return body;
     }
 
     static void presence(Context c, String title, String reply, String profileId, String sessionId) {

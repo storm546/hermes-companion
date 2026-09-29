@@ -15,4 +15,12 @@ public class NotifierTest {
         assertNotEquals(Notifier.presenceTag("main", "FB"), Notifier.presenceTag("main", "Ea"));
         assertNotEquals(Notifier.draftTag("FB"), Notifier.draftTag("Ea"));
     }
+
+    @Test public void failedAgentResultShowsReasonInsteadOfLastReply() {
+        RunManager.LiveRun run = new RunManager.LiveRun(null, "main", "session", "Hermes", "task", false);
+        run.text.append("I will tap Next");
+        run.agentFailure = "Ended early: step limit";
+        run.actionsHandled = true;
+        assertEquals("Ended early: step limit", Notifier.resultBody(run, true));
+    }
 }

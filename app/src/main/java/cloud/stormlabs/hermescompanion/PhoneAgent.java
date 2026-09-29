@@ -161,6 +161,8 @@ final class PhoneAgent implements RunManager.Observer {
         Log.i("PhoneAgent", "step " + (step + 1) + ": " + actions.size() + " action(s) from Hermes");
         run.actionsHandled = true;
         lastRun = run;
+        String earlyEnd = earlyEndReason(run);
+        if (earlyEnd != null) { finish("Ended early: " + earlyEnd, false, false); return; }
         switch (stopReason(!actions.isEmpty(), false, store.agentPaused(), step, store.agentSteps(), false)) {
             case DONE: finish(run.finalText(), true, false); return;
             case PAUSED: finish("Paused in the permission centre", false, false); return;
@@ -277,7 +279,7 @@ final class PhoneAgent implements RunManager.Observer {
         if (stopped) return;
         if (stuck.sample(screen)) { finish("Stuck — the screen isn't changing.", false, false); return; }
         pendingRun = run; pendingResults = results; pendingScreen = screen;
-        if (canFastStep()) tryFastStep(run, results, screen);
+        if (stuck.repeats != 2 && canFastStep()) tryFastStep(run, results, screen);
         else finishObservation(run, results, screen);
     }
 
@@ -336,7 +338,7 @@ final class PhoneAgent implements RunManager.Observer {
 
     private void sendFollowUp(RunManager.LiveRun run, List<DeviceActionRunner.Outcome> results, String screen, String screenshotUrl) {
         if (stopped) return;
-        String text = followUpMessage(step, results, screen);
+        String text = followUpMessage(step, results, screen, stuck.repeats == 2);
         if (imagesRejected) text += "\n\n(Screenshots turned off after the server rejected an image; continuing with text only.)";
         Object payload = screenshotUrl == null ? text : ChatActivity.payload(text, Collections.singletonList(screenshotUrl));
         String systemMessage = DeviceContext.systemMessage(app, store, run.voice);
@@ -358,7 +360,7 @@ final class PhoneAgent implements RunManager.Observer {
                 sendFollowUp(pendingRun, pendingResults, pendingScreen, null);
                 return;
             }
-            finish(run.error == null ? "Run failed" : run.error, false, false);
+            finish("Ended early: " + earlyEndReason(run), false, false);
             return;
         }
         if (RunManager.UPDATE_FINISHED.equals(kind) && !run.actionsHandled) runStep(run, new ArrayList<>(run.pendingActions));
@@ -372,13 +374,25 @@ final class PhoneAgent implements RunManager.Observer {
         runs.removeObserver(this);
         worker.shutdown();
         RunManager.LiveRun run = lastRun;
-        if (run != null) run.actionsHandled = true;
+        if (run != null) { run.actionsHandled = true; if (!ok) run.agentFailure = summary; }
         Listener l = listener;
         if (l != null) l.onFinished(summary, ok, needsScreenContent);
         if (run != null && !sessionId.equals(runs.visibleSession())) Notifier.result(app, run);
     }
 
     // ── pure parts: unit-tested directly ───────────────────────────────────────────────────────────
+
+    static String earlyEndReason(RunManager.LiveRun run) {
+        if (run.error != null) return run.error.trim().isEmpty() ? "error" : run.error;
+        HermesApi.RunOutcome outcome = run.outcome;
+        if (outcome == null) return "no reply";
+        if (!outcome.completed()) {
+            if ("cancelled".equals(outcome.status) || "stopped".equals(outcome.status)) return "stopped";
+            if ("iteration_budget".equals(outcome.turnExitReason) || "step_limit".equals(outcome.turnExitReason)) return "step limit";
+            return outcome.turnExitReason.isEmpty() ? "error" : outcome.turnExitReason.replace('_', ' ');
+        }
+        return run.finalText().trim().isEmpty() ? "no reply" : null;
+    }
 
     /** True when a task's first action would land on Hermes' own app: it should press Home first,
      *  so the user's previous app (or the launcher) is what the agent actually sees. */
@@ -532,6 +546,10 @@ final class PhoneAgent implements RunManager.Observer {
 
     /** The "[PHONE RESULTS] step N" follow-up: each action's outcome, then the current screen. */
     static String followUpMessage(int step, List<DeviceActionRunner.Outcome> outcomes, String screen) {
+        return followUpMessage(step, outcomes, screen, false);
+    }
+
+    static String followUpMessage(int step, List<DeviceActionRunner.Outcome> outcomes, String screen, boolean unchanged) {
         StringBuilder b = new StringBuilder(DeviceActionRunner.RESULTS_PREFIX).append(" step ").append(step).append('\n');
         for (DeviceActionRunner.Outcome o : outcomes) {
             b.append(o.ok ? "✓ " : "✕ ").append(o.message).append('\n');
@@ -539,6 +557,12 @@ final class PhoneAgent implements RunManager.Observer {
             boolean readScreen = o.action != null && "read_screen".equals(o.action.type);
             if (!readScreen && o.result != null && !o.result.trim().isEmpty())
                 b.append(o.result.length() > 2000 ? o.result.substring(0, 2000) + "…" : o.result.trim()).append('\n');
+        }
+        if (unchanged) {
+            b.append("Screen did not change after your last step. Try a different element, scroll, or close any dialog.\n");
+            String lower = screen == null ? "" : screen.toLowerCase(Locale.ROOT);
+            if (lower.contains("cookie") || lower.contains("consent") || lower.contains("accept all"))
+                b.append("A cookie/consent dialog may be blocking; accept or close it first.\n");
         }
         b.append('\n').append(DeviceContext.screenBlock(screen));
         return b.toString();

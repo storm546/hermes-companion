@@ -40,6 +40,7 @@ public final class RunManager {
         public volatile HermesApi.Approval approval;
         public volatile HermesApi.RunOutcome outcome;
         public volatile String error, lastToolLine = "";
+        public volatile String agentFailure;
         /** Device actions found in the reply, executed once by whichever screen sees them first. */
         public final List<DeviceActions.Action> pendingActions = new ArrayList<>();
         public volatile boolean actionsHandled, spoken;
