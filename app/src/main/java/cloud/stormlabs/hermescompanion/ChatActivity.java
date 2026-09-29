@@ -1809,7 +1809,10 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
 
     @Override public void onRequestPermissionsResult(int request, String[] p, int[] g) {
         super.onRequestPermissionsResult(request, p, g);
-        if (request == MIC_REQ && g.length > 0 && g[0] == PackageManager.PERMISSION_GRANTED) startVoice(requestedVoiceMode);
+        if (request == MIC_REQ && g.length > 0) {
+            if (g[0] == PackageManager.PERMISSION_GRANTED) startVoice(requestedVoiceMode);
+            else if (!shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)) VoiceSheet.showPermissionDenied(this);
+        }
     }
 
     private void openAssistantSettings() {

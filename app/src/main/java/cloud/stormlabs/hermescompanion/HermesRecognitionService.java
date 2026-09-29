@@ -49,6 +49,10 @@ public final class HermesRecognitionService extends RecognitionService {
 
     @Override protected void onStopListening(Callback cb) { if (recorder != null) recorder.stop(); }
     @Override protected void onCancel(Callback cb) { if (recorder != null) recorder.cancel(); }
+    @Override public void onDestroy() {
+        if (recorder != null) { recorder.cancel(); recorder = null; }
+        super.onDestroy();
+    }
 
     private static void error(Callback cb, int code) { try { cb.error(code); } catch (RemoteException ignored) { } }
 }

@@ -7,6 +7,8 @@ import android.app.Dialog;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.net.Uri;
+import android.provider.Settings;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
@@ -35,6 +37,12 @@ final class VoiceSheet {
     interface Callback { void onTranscript(String text); }
 
     private VoiceSheet() {}
+
+    static void showPermissionDenied(Activity a) {
+        Sheets.confirm(a, "Microphone access needed", "Allow microphone access in App info to record your voice.",
+                "App info", false, () -> a.startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.fromParts("package", a.getPackageName(), null))));
+    }
 
     static void show(Activity a, SettingsStore store, Mode mode, Callback cb) {
         if (a.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -86,17 +94,22 @@ final class VoiceSheet {
 
         final VoiceRecorder rec = new VoiceRecorder(true);
         final boolean[] finished = {false};
-        cancel.setOnClickListener(v -> { rec.cancel(); finished[0] = true; d.dismiss(); });
+        cancel.setOnClickListener(v -> { finished[0] = true; rec.cancel(); d.dismiss(); });
         done.setOnClickListener(v -> rec.stop());
-        d.setOnDismissListener(x -> { if (rec.running()) rec.cancel(); orb.stop(); });
+        d.setOnDismissListener(x -> { finished[0] = true; if (rec.running()) rec.cancel(); orb.stop(); });
 
         rec.start(new VoiceRecorder.Listener() {
             public void onLevel(float level) { a.runOnUiThread(() -> orb.level(level)); }
             public void onError(String message) {
-                a.runOnUiThread(() -> { status.setText("Microphone problem"); hint.setText(message); orb.stop(); });
+                a.runOnUiThread(() -> {
+                    if (finished[0]) return;
+                    status.setText("Microphone problem"); hint.setText(message); orb.stop();
+                    done.setText("Done"); done.setOnClickListener(v -> d.dismiss());
+                });
             }
             public void onDone(byte[] pcm, boolean heardSpeech) {
                 a.runOnUiThread(() -> {
+                    if (finished[0]) return;
                     if (!heardSpeech) { status.setText("I didn't catch that"); hint.setText("Tap Retry to try again"); orb.idle();
                         done.setText("Retry"); done.setOnClickListener(v -> { d.dismiss(); show(a, store, mode, cb); }); return; }
                     status.setText("Transcribing…"); hint.setText(source.getText()); orb.thinking();
@@ -116,6 +129,7 @@ final class VoiceSheet {
                         });
                     } catch (Exception e) {
                         a.runOnUiThread(() -> {
+                            if (finished[0]) return;
                             status.setText("Speech recognition failed");
                             hint.setText(HermesApi.friendly(e) + "\nCheck Settings › Voice.");
                             orb.idle();

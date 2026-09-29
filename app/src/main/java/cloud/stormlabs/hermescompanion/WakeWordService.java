@@ -200,7 +200,10 @@ public final class WakeWordService extends Service {
     private volatile boolean showFailed;
 
     /** The user stopped or closed the overlay while the wake word was recording the command. */
-    static void abortCapture() { abort = true; }
+    static void abortCapture() {
+        abort = true;
+        synchronized (lock) { pendingPcm = null; }
+    }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         try {
@@ -437,12 +440,14 @@ public final class WakeWordService extends Service {
     }
 
     private void deliver(byte[] pcm, boolean heard, boolean overlay) {
+        if (abort) return;
         if (overlay) {
             Capture c;
             boolean failed;
             synchronized (lock) {
                 failed = showFailed;
                 c = failed ? null : capture;
+                if (abort) return;
                 if (!failed && c == null) { pendingPcm = pcm; pendingHeard = heard; pendingAt = SystemClock.elapsedRealtime(); }
             }
             if (!failed) {
