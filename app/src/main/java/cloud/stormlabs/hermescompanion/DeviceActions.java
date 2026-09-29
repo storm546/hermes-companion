@@ -30,6 +30,7 @@ public final class DeviceActions {
         Action(String type, JSONObject args) { this.type = type; this.args = args; }
         public String str(String k) { return HermesApi.clean(args.optString(k, "")); }
         public String raw(String k) { return args.optString(k, ""); }
+        String appName() { return first(first(str("name"), str("app")), first(str("label"), str("package"))); }
 
         /** One line for chips, toasts and confirmations. */
         public String describe() {
@@ -51,7 +52,7 @@ public final class DeviceActions {
                 case "map_search": return "Map · " + str("query");
                 case "open_url": return "Open " + str("url");
                 case "web_search": return "Search · " + str("query");
-                case "open_app": return "Open " + first(str("name"), str("package"));
+                case "open_app": return "Open " + appName();
                 case "calendar_event": return "Event · " + str("title");
                 case "play_music": return "Play · " + str("query");
                 case "media": return "Media · " + str("command");
@@ -274,6 +275,17 @@ public final class DeviceActions {
         if (m > 0) b.append(m).append("m ");
         if (s > 0 && h == 0) b.append(s).append("s");
         return b.toString().trim();
+    }
+
+    static int bestAppLabelIndex(List<String> labels, String name) {
+        String query = name.toLowerCase(Locale.ROOT);
+        int best = -1, bestScore = 0;
+        for (int i = 0; i < labels.size(); i++) {
+            String label = labels.get(i).toLowerCase(Locale.ROOT);
+            int score = label.equals(query) ? 3 : label.startsWith(query) ? 2 : label.contains(query) ? 1 : 0;
+            if (score > bestScore) { best = i; bestScore = score; }
+        }
+        return best;
     }
 
     private static String first(String a, String b) { return a == null || a.isEmpty() ? (b == null ? "" : b) : a; }

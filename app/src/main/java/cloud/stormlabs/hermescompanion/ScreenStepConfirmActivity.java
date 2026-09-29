@@ -18,7 +18,7 @@ public final class ScreenStepConfirmActivity extends Activity {
     private boolean prompted;
     private final List<DeviceActions.Action> actions = new ArrayList<>();
 
-    static Intent intent(Context context, List<DeviceActions.Action> steps, String sessionId) {
+    static Intent intent(Context context, List<DeviceActions.Action> steps, String sessionId, String app) {
         JSONArray json = new JSONArray();
         for (DeviceActions.Action step : steps) {
             try { json.put(new JSONObject(step.args.toString()).put("action", step.type)); }
@@ -27,7 +27,7 @@ public final class ScreenStepConfirmActivity extends Activity {
         return new Intent(context, ScreenStepConfirmActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 .putExtra("actions", json.toString()).putExtra("session", sessionId)
-                .putExtra("app", HermesAccessibilityService.currentApp());
+                .putExtra("app", app);
     }
 
     @Override protected void onCreate(Bundle state) {

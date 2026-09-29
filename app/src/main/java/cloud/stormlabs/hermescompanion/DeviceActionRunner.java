@@ -106,6 +106,17 @@ final class DeviceActionRunner {
         return b.toString();
     }
 
+    static String screenStepApp(List<Outcome> outcomes) {
+        for (int i = outcomes.size() - 1; i >= 0; i--) {
+            Outcome previous = outcomes.get(i);
+            if ("open_app".equals(previous.action.type)) {
+                if (previous.ok && !previous.result.isEmpty()) return previous.result;
+                break;
+            }
+        }
+        return HermesAccessibilityService.currentApp();
+    }
+
     static Outcome run(Context c, DeviceActions.Action a) throws Exception {
         switch (a.type) {
             case "read_screen": {
@@ -309,20 +320,19 @@ final class DeviceActionRunner {
         String pkg = a.str("package");
         if (!pkg.isEmpty()) {
             Intent i = pm.getLaunchIntentForPackage(pkg);
-            if (i != null) return launch(c, a, i);
+            if (i != null) return launch(c, a, i).withResult(pkg);
         }
-        String name = a.str("name").toLowerCase(Locale.ROOT);
+        String name = a.appName();
         if (name.isEmpty()) return fail(a, "No app named");
         Intent main = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
-        ResolveInfo best = null; int bestScore = 0;
-        for (ResolveInfo ri : pm.queryIntentActivities(main, 0)) {
-            String label = String.valueOf(ri.loadLabel(pm)).toLowerCase(Locale.ROOT);
-            int score = label.equals(name) ? 3 : label.startsWith(name) ? 2 : label.contains(name) ? 1 : 0;
-            if (score > bestScore) { best = ri; bestScore = score; }
-        }
-        if (best == null) return fail(a, "No app called \"" + a.str("name") + "\" is installed");
-        Intent i = pm.getLaunchIntentForPackage(best.activityInfo.packageName);
-        return i == null ? fail(a, "That app can't be opened") : launch(c, a, i);
+        List<ResolveInfo> apps = pm.queryIntentActivities(main, 0);
+        List<String> labels = new ArrayList<>();
+        for (ResolveInfo ri : apps) labels.add(String.valueOf(ri.loadLabel(pm)));
+        int best = DeviceActions.bestAppLabelIndex(labels, name);
+        if (best < 0) return fail(a, "No app called \"" + name + "\" is installed");
+        String matchedPkg = apps.get(best).activityInfo.packageName;
+        Intent i = pm.getLaunchIntentForPackage(matchedPkg);
+        return i == null ? fail(a, "That app can't be opened") : launch(c, a, i).withResult(matchedPkg);
     }
 
     /** Resolve a number from the args, or look a contact name up when contacts access was granted. */

@@ -900,7 +900,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
             while (end < run.pendingActions.size() && DeviceActions.isScreenStep(run.pendingActions.get(end).type)) end++;
             final int next = end;
             List<DeviceActions.Action> steps = run.pendingActions.subList(index, end);
-            String app = HermesAccessibilityService.currentApp();
+            String app = DeviceActionRunner.screenStepApp(results);
             if ("Unknown app".equals(app)) {
                 results.addAll(DeviceActionRunner.runAll(this, steps, run.sessionId, key));
                 runPendingActions(run, next, results);

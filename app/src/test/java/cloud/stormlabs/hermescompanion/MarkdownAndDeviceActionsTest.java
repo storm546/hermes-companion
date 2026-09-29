@@ -5,7 +5,9 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
+import org.json.JSONObject;
 
+import java.util.Arrays;
 import java.util.List;
 
 public class MarkdownAndDeviceActionsTest {
@@ -112,6 +114,26 @@ public class MarkdownAndDeviceActionsTest {
     @Test public void instructionsListEverySupportedAction() {
         String text = DeviceActions.instructions();
         for (String a : DeviceActions.SUPPORTED) assertTrue(a, text.contains("- " + a + " "));
+    }
+
+    @Test public void launcherLabelMatchingPrefersExactThenPrefixThenContains() {
+        List<String> labels = Arrays.asList("World Clock", "Clock Timer", "cLoCk", "Timer");
+        assertEquals(2, DeviceActions.bestAppLabelIndex(labels, "Clock"));
+        assertEquals(1, DeviceActions.bestAppLabelIndex(labels, "clock t"));
+        assertEquals(0, DeviceActions.bestAppLabelIndex(labels, "world"));
+        assertEquals(0, DeviceActions.bestAppLabelIndex(labels, "rld clo"));
+        assertEquals(-1, DeviceActions.bestAppLabelIndex(labels, "missing"));
+    }
+
+    @Test public void openAppAcceptsPromptNameAndCommonAliases() throws Exception {
+        for (String key : Arrays.asList("name", "app", "label", "package")) {
+            DeviceActions.Action action = new DeviceActions.Action("open_app", new JSONObject().put(key, "Clock"));
+            assertEquals("Clock", action.appName());
+            assertEquals("Open Clock", action.describe());
+        }
+        DeviceActions.Action open = new DeviceActions.Action("open_app", new JSONObject().put("label", "Clock"));
+        DeviceActionRunner.Outcome outcome = DeviceActionRunner.okResult(open, "com.sec.android.app.clockpackage");
+        assertEquals("com.sec.android.app.clockpackage", DeviceActionRunner.screenStepApp(Arrays.asList(outcome)));
     }
 
     @Test public void queryResultsBecomeAFollowUpOnlyForQueries() {

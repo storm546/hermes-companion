@@ -591,7 +591,8 @@ public final class HermesVoiceSession extends VoiceInteractionSession implements
                 String summary = DeviceActionRunner.summary(results);
                 if (!screenSteps.isEmpty()) {
                     if (HermesAccessibilityService.enabled()) {
-                        Intent confirmation = ScreenStepConfirmActivity.intent(getContext(), screenSteps, run.sessionId);
+                        Intent confirmation = ScreenStepConfirmActivity.intent(getContext(), screenSteps, run.sessionId,
+                                DeviceActionRunner.screenStepApp(results));
                         try {
                             try { startAssistantActivity(confirmation); }
                             catch (Throwable fallback) { getContext().startActivity(confirmation); }
