@@ -116,9 +116,11 @@ public final class HermesVoiceSession extends VoiceInteractionSession implements
         headerRow.addView(useScreenChip, new LinearLayout.LayoutParams(-2, -2));
         TextView close = Ui.text(c, "×", 26, Ui.SUB, false);
         close.setPadding(dp(c, 12), 0, dp(c, 4), 0);
+        close.setContentDescription("Close voice overlay");
         close.setOnClickListener(v -> hide());
         headerRow.addView(close, new LinearLayout.LayoutParams(-2, dp(c, 40)));
         card.addView(headerRow, new LinearLayout.LayoutParams(-1, -2));
+        Ui.touchTarget(close, card);
 
         statusLine = Ui.text(c, "Listening…", 13, Ui.SUB, false);
         statusLine.setPadding(dp(c, 16), 0, dp(c, 16), dp(c, 4));
@@ -213,6 +215,7 @@ public final class HermesVoiceSession extends VoiceInteractionSession implements
         LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(dp(c, 44), dp(c, 44));
         sp.setMargins(dp(c, 8), 0, 0, 0);
         row.addView(sendButton, sp);
+        Ui.touchTarget(sendButton, row);
         return row;
     }
 
@@ -225,12 +228,13 @@ public final class HermesVoiceSession extends VoiceInteractionSession implements
         micButton.setImageTintList(android.content.res.ColorStateList.valueOf(Ui.BLUE));
         micButton.setOnClickListener(v -> { if (listening) stopListening(); else startListening(false); });
         row.addView(micButton, new LinearLayout.LayoutParams(dp(c, 44), dp(c, 44)));
+        Ui.touchTarget(micButton, row);
 
         stopButton = Ui.text(c, "STOP", 12, Ui.RED, true);
         stopButton.setGravity(Gravity.CENTER); stopButton.setLetterSpacing(.04f);
         stopButton.setVisibility(View.GONE);
         stopButton.setOnClickListener(v -> { if (currentRun != null) runs.stop(currentRun); });
-        row.addView(stopButton, new LinearLayout.LayoutParams(0, dp(c, 40), 1));
+        row.addView(stopButton, new LinearLayout.LayoutParams(0, dp(c, 48), 1));
 
         openInAppButton = Ui.text(c, "OPEN IN APP", 12, Ui.SUB, true);
         openInAppButton.setGravity(Gravity.CENTER); openInAppButton.setLetterSpacing(.03f);
@@ -259,7 +263,7 @@ public final class HermesVoiceSession extends VoiceInteractionSession implements
             boolean hasMic = getContext().checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
             permissionRow.setVisibility(hasMic ? View.GONE : View.VISIBLE);
             micButton.setVisibility(hasMic ? View.VISIBLE : View.GONE);
-            if (fromWake) { listening = true; statusLine.setText("Listening…"); WakeWordService.attachCapture(wakeCapture); }
+            if (fromWake) { listening = true; micButton.setContentDescription("Stop listening"); statusLine.setText("Listening…"); WakeWordService.attachCapture(wakeCapture); }
             resolveSession(() -> {
                 RunManager.LiveRun active = runs.active(sessionId);
                 if (active != null) { attach(active); return; }
@@ -340,6 +344,7 @@ public final class HermesVoiceSession extends VoiceInteractionSession implements
         useScreenChip.setVisibility(has ? View.VISIBLE : View.GONE);
         useScreenChip.setBackground(Ui.stroke(getContext(), useScreen ? 0x225a9cf4 : Color.TRANSPARENT, Ui.BLUE, 99));
         useScreenChip.setText(useScreen ? "Use screen ✓" : "Use screen");
+        useScreenChip.setContentDescription("Use screen, " + (useScreen ? "On" : "Off"));
     }
 
     // ── session resolution ──────────────────────────────────────────────────────────────────────
@@ -382,12 +387,13 @@ public final class HermesVoiceSession extends VoiceInteractionSession implements
         if (speaker != null) speaker.stop();
         if (recorder != null && recorder.running()) return;
         listening = true;
+        micButton.setContentDescription("Stop listening");
         transcriptLine.setText("");
         statusLine.setText("Listening…");
         recorder = new VoiceRecorder(true);
         recorder.start(new VoiceRecorder.Listener() {
             public void onLevel(float level) { main.post(() -> statusLine.setText(levelText(level))); }
-            public void onError(String message) { main.post(() -> { listening = false; statusLine.setText("Microphone problem · " + message); }); }
+            public void onError(String message) { main.post(() -> { listening = false; micButton.setContentDescription("Listen"); statusLine.setText("Microphone problem · " + message); }); }
             public void onDone(byte[] pcm, boolean heardSpeech) { main.post(() -> handleTake(pcm, heardSpeech, false)); }
         });
     }
@@ -409,6 +415,7 @@ public final class HermesVoiceSession extends VoiceInteractionSession implements
     /** Main thread: a finished recording, from the mic button, conversation mode or the wake word. */
     private void handleTake(byte[] pcm, boolean heardSpeech, boolean fromWake) {
         listening = false;
+        micButton.setContentDescription("Listen");
         statusLine.setText(heardSpeech ? "Transcribing…" : followUp && !fromWake ? "Tap the mic to keep talking" : "Didn't catch that · tap the mic, or type below");
         if (!heardSpeech) return;
         new Thread(() -> {
@@ -430,6 +437,7 @@ public final class HermesVoiceSession extends VoiceInteractionSession implements
     private void stopListening() {
         if (listening) statusLine.setText("Tap the mic, or type below");
         listening = false;
+        micButton.setContentDescription("Listen");
         WakeWordService.abortCapture();
         if (recorder != null) recorder.stop();
     }

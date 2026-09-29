@@ -190,6 +190,10 @@ public final class SettingsActivity extends Activity {
                 checked -> store.conversationMode(checked));
         addToggle(voice, R.drawable.ic_mic, 0xff7658b6, "Wake word \"Hey Hermes\"", wakeSubtitle(),
                 store.wakeEnabled(), checked -> onWakeToggled(checked));
+        if (store.wakeEnabled()) addRow(voice, R.drawable.ic_mic, 0xff7658b6, "Wake word sensitivity",
+                store.wakeSensitivity() + " · High wakes more easily but may wake by mistake", false,
+                v -> Sheets.actions(this, "Wake word sensitivity", "High wakes more easily but may wake by mistake",
+                        sensitivityItem("Low"), sensitivityItem("Normal"), sensitivityItem("High")));
         addRow(voice, R.drawable.ic_voice, 0xff4d675f, "Speech rate", speechRateLabel(), false,
                 v -> openSpeechRatePicker());
 
@@ -266,6 +270,7 @@ public final class SettingsActivity extends Activity {
         card.setPadding(dp(16), dp(16), dp(16), dp(16));
         card.setBackground(Ui.gradient(this, 0xff22272e, 0xff1b1f24, 18));
         IdentityGlyph glyph = new IdentityGlyph();
+        glyph.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         card.addView(glyph, new LinearLayout.LayoutParams(dp(76), dp(76)));
         LinearLayout text = new LinearLayout(this);
         text.setOrientation(LinearLayout.VERTICAL);
@@ -300,6 +305,7 @@ public final class SettingsActivity extends Activity {
         if (click != null) {
             TextView arrow = Ui.text(this, "›", 25, Ui.FAINT, false);
             arrow.setGravity(Gravity.CENTER);
+            arrow.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             row.addView(arrow, new LinearLayout.LayoutParams(dp(26), dp(56)));
             row.setOnClickListener(click);
             row.setBackground(Ui.ripple(this, Color.TRANSPARENT, 16));
@@ -312,7 +318,12 @@ public final class SettingsActivity extends Activity {
         LinearLayout row = baseRow(icon, color, title, subtitle);
         HermesSwitch sw = new HermesSwitch(this);
         sw.setChecked(checked);
-        sw.setListener(listener);
+        row.setContentDescription(title + ", " + (checked ? "On" : "Off"));
+        sw.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        sw.setListener(value -> {
+            row.setContentDescription(title + ", " + (value ? "On" : "Off"));
+            listener.onChanged(value);
+        });
         row.addView(sw, new LinearLayout.LayoutParams(dp(44), dp(44)));
         row.setOnClickListener(v -> sw.performClick());
         card.addView(row, match(68));
@@ -327,6 +338,7 @@ public final class SettingsActivity extends Activity {
         image.setImageTintList(ColorStateList.valueOf(Color.WHITE));
         image.setPadding(dp(8), dp(8), dp(8), dp(8));
         image.setBackground(Ui.gradient(this, light(color), color, 10));
+        image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         row.addView(image, new LinearLayout.LayoutParams(dp(38), dp(38)));
         LinearLayout copy = new LinearLayout(this);
         copy.setOrientation(LinearLayout.VERTICAL);
@@ -414,11 +426,19 @@ public final class SettingsActivity extends Activity {
     /** Says what the wake word will actually do: that depends on being the default assistant. */
     private String wakeSubtitle() {
         if (!store.wakeEnabled()) return "Say \"Hey Hermes\" hands-free · on-device, mic stays on";
+        long remaining = WakeWordService.pauseRemaining(store);
+        if (remaining > 0) return "Paused until " + android.text.format.DateFormat.format("HH:mm", System.currentTimeMillis() + remaining);
         if (!WakeWordService.isRunning()) return "Paused · open Hermes to resume";
         if (HermesVoiceInteractionService.active()) return "Listening · opens over any app";
         boolean held = Build.VERSION.SDK_INT >= 29 && getSystemService(android.app.role.RoleManager.class).isRoleHeld(android.app.role.RoleManager.ROLE_ASSISTANT);
         // An older build's assistant registration was incomplete; picking Hermes again activates the overlay.
         return held ? "Listening · pick Hermes as default assistant again" : "Listening · make Hermes the default assistant";
+    }
+
+    private Sheets.Item sensitivityItem(String level) {
+        return Sheets.Item.of(R.drawable.ic_mic, 0xff7658b6, level,
+                level.equals(store.wakeSensitivity()) ? "Current" : null,
+                () -> { store.wakeSensitivity(level); render(); });
     }
 
     private void onWakeToggled(boolean on) {

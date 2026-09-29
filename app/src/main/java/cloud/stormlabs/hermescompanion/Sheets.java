@@ -60,6 +60,7 @@ public final class Sheets {
             icon.setImageTintList(ColorStateList.valueOf(Color.WHITE));
             icon.setPadding(dp(a, 13), dp(a, 13), dp(a, 13), dp(a, 13));
             icon.setBackground(Ui.gradient(a, light(item.color), item.color, 18));
+            icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             t.addView(icon, lp(a, 54, 54));
             TextView label = text(a, item.title, 12, Ui.SUB, false);
             label.setGravity(Gravity.CENTER);
@@ -131,7 +132,8 @@ public final class Sheets {
                 copy.addView(text(a, c.title, 15, c.selected ? Ui.BLUE : Ui.TEXT, c.selected));
                 if (c.subtitle != null && !c.subtitle.isEmpty()) copy.addView(text(a, c.subtitle, 12, Ui.SUB, false));
                 row.addView(copy, new LinearLayout.LayoutParams(0,-2,1));
-                if (c.selected) row.addView(text(a, "✓", 16, Ui.BLUE, true));
+                if (c.selected) { TextView check = text(a, "✓", 16, Ui.BLUE, true); check.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO); row.addView(check); }
+                row.setContentDescription(c.title + (c.selected ? ", selected" : "") + (c.subtitle == null ? "" : ", " + c.subtitle));
                 row.setOnClickListener(v -> { d.dismiss(); if (onPick != null) onPick.accept(c); });
                 rows.addView(row, lp(a, -1, -2));
                 shown++;
@@ -154,7 +156,7 @@ public final class Sheets {
     }
 
 
-    private static View actionRow(Activity a,Dialog d,Item item){LinearLayout row=new LinearLayout(a);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(a,16),dp(a,4),dp(a,14),dp(a,4));row.setBackground(Ui.ripple(a,Ui.BAR,0));ImageView icon=new ImageView(a);icon.setImageResource(item.icon);icon.setImageTintList(ColorStateList.valueOf(Color.WHITE));icon.setPadding(dp(a,9),dp(a,9),dp(a,9),dp(a,9));icon.setBackground(Ui.gradient(a,light(item.color),item.color,11));row.addView(icon,lp(a,40,40));LinearLayout copy=new LinearLayout(a);copy.setOrientation(LinearLayout.VERTICAL);copy.setPadding(dp(a,14),0,0,0);copy.addView(text(a,item.title,16,item.danger?Ui.RED:Ui.TEXT,false));if(item.subtitle!=null&&!item.subtitle.isEmpty())copy.addView(text(a,item.subtitle,12,Ui.SUB,false));row.addView(copy,new LinearLayout.LayoutParams(0,-2,1));row.setOnClickListener(v->{d.dismiss();if(item.action!=null)item.action.run();});return row;}
+    private static View actionRow(Activity a,Dialog d,Item item){LinearLayout row=new LinearLayout(a);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(a,16),dp(a,4),dp(a,14),dp(a,4));row.setBackground(Ui.ripple(a,Ui.BAR,0));ImageView icon=new ImageView(a);icon.setImageResource(item.icon);icon.setImageTintList(ColorStateList.valueOf(Color.WHITE));icon.setPadding(dp(a,9),dp(a,9),dp(a,9),dp(a,9));icon.setBackground(Ui.gradient(a,light(item.color),item.color,11));icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);row.addView(icon,lp(a,40,40));LinearLayout copy=new LinearLayout(a);copy.setOrientation(LinearLayout.VERTICAL);copy.setPadding(dp(a,14),0,0,0);copy.addView(text(a,item.title,16,item.danger?Ui.RED:Ui.TEXT,false));if(item.subtitle!=null&&!item.subtitle.isEmpty())copy.addView(text(a,item.subtitle,12,Ui.SUB,false));row.addView(copy,new LinearLayout.LayoutParams(0,-2,1));row.setOnClickListener(v->{d.dismiss();if(item.action!=null)item.action.run();});return row;}
     private static LinearLayout sheet(Activity a,String title,String subtitle){LinearLayout box=new LinearLayout(a);box.setOrientation(LinearLayout.VERTICAL);box.setBackground(Ui.round(a,Ui.BAR,20));box.setPadding(0,0,0,dp(a,8));View handle=new View(a);handle.setBackground(Ui.round(a,Ui.FAINT,99));LinearLayout.LayoutParams hp=lp(a,36,4);hp.gravity=Gravity.CENTER_HORIZONTAL;hp.setMargins(0,dp(a,8),0,dp(a,10));box.addView(handle,hp);TextView h=text(a,title,20,Ui.TEXT,true);h.setLetterSpacing(-.01f);h.setPadding(dp(a,18),0,dp(a,18),0);box.addView(h);if(subtitle!=null&&!subtitle.isEmpty()){TextView s=text(a,subtitle,13,Ui.SUB,false);s.setLineSpacing(0,1.15f);s.setPadding(dp(a,18),dp(a,4),dp(a,18),dp(a,12));box.addView(s);}else{View gap=new View(a);box.addView(gap,lp(a,1,8));}return box;}
     private static Dialog dialog(Activity a){Dialog d=new Dialog(a);d.requestWindowFeature(Window.FEATURE_NO_TITLE);return d;}
     private static void present(Activity a,Dialog d,View content,boolean tall){FrameLayout frame=new FrameLayout(a);frame.setPadding(dp(a,8),dp(a,8),dp(a,8),dp(a,8));frame.addView(content,new FrameLayout.LayoutParams(-1,tall?(int)(a.getResources().getDisplayMetrics().heightPixels*.78f):-2,Gravity.BOTTOM));d.setContentView(frame);Window w=d.getWindow();if(w!=null){w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));w.setGravity(Gravity.BOTTOM);w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);WindowManager.LayoutParams attrs=w.getAttributes();attrs.width=-1;attrs.height=-2;attrs.dimAmount=.62f;w.setAttributes(attrs);}d.show();}

@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
+import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.Drawable;
@@ -11,6 +12,8 @@ import android.graphics.drawable.RippleDrawable;
 import android.os.Build;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
+import android.view.TouchDelegate;
 import android.view.WindowInsets;
 import android.widget.ImageButton;
 import android.widget.TextView;
@@ -31,6 +34,21 @@ public final class Ui {
     public static Drawable ripple(Context c,int fill,int radius){return new RippleDrawable(ColorStateList.valueOf(0x225a9cf4),round(c,fill,radius),null);}
     public static GradientDrawable circle(int fill){GradientDrawable d=new GradientDrawable();d.setShape(GradientDrawable.OVAL);d.setColor(fill);return d;}
     public static ImageButton icon(Context c,int res,String description){ImageButton b=new ImageButton(c);b.setImageResource(res);b.setContentDescription(description);b.setBackgroundColor(Color.TRANSPARENT);b.setImageTintList(ColorStateList.valueOf(SUB));b.setPadding(dp(c,10),dp(c,10),dp(c,10),dp(c,10));return b;}
+    /** Expand a small control's hit area in an ancestor without changing its layout. An ancestor holds one TouchDelegate, so one control per ancestor. */
+    public static void touchTarget(View target, ViewGroup ancestor) {
+        target.addOnLayoutChangeListener((v, l, t, r, b, oldL, oldT, oldR, oldB) -> {
+            if (target.getWidth() == 0 || target.getHeight() == 0) return;
+            Rect bounds = new Rect(0, 0, target.getWidth(), target.getHeight());
+            ancestor.offsetDescendantRectToMyCoords(target, bounds);
+            int size = dp(target.getContext(), 48);
+            bounds.inset(-Math.max(0, (size - bounds.width() + 1) / 2), -Math.max(0, (size - bounds.height() + 1) / 2));
+            if (bounds.left < 0) bounds.offset(-bounds.left, 0);
+            if (bounds.right > ancestor.getWidth()) bounds.offset(ancestor.getWidth() - bounds.right, 0);
+            if (bounds.top < 0) bounds.offset(0, -bounds.top);
+            if (bounds.bottom > ancestor.getHeight()) bounds.offset(0, ancestor.getHeight() - bounds.bottom);
+            ancestor.setTouchDelegate(new TouchDelegate(bounds, target));
+        });
+    }
     public static TextView avatar(Context c,String title,int color,int size){String clean=title==null?"H":title.trim();String initial=clean.isEmpty()?"H":clean.substring(0,1).toUpperCase();TextView v=text(c,initial,size*.34f,Color.WHITE,true);v.setGravity(Gravity.CENTER);v.setBackground(circle(color));return v;}
     /** Lighten a colour per channel (adding to the packed int overflows one channel into the next). */
     public static int lighten(int c, int amount) {

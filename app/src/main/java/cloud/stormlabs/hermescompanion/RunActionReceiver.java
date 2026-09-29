@@ -13,12 +13,21 @@ public final class RunActionReceiver extends BroadcastReceiver {
     static final String ACTION_APPROVE = "cloud.stormlabs.hermescompanion.APPROVE_RUN";
     static final String ACTION_REPLY = "cloud.stormlabs.hermescompanion.REPLY_RUN";
     static final String ACTION_STOP_WAKE = "cloud.stormlabs.hermescompanion.STOP_WAKE";
+    static final String ACTION_PAUSE_WAKE = "cloud.stormlabs.hermescompanion.PAUSE_WAKE";
+    static final String ACTION_RESUME_WAKE = "cloud.stormlabs.hermescompanion.RESUME_WAKE";
     static final String EXTRA_SESSION = "session", EXTRA_CHOICE = "choice";
 
     @Override public void onReceive(Context context, Intent intent) {
         if (ACTION_STOP_WAKE.equals(intent.getAction())) {
             new SettingsStore(context).wakeEnabled(false);
             WakeWordService.stop(context);
+            return;
+        }
+        if (ACTION_PAUSE_WAKE.equals(intent.getAction()) || ACTION_RESUME_WAKE.equals(intent.getAction())) {
+            if (!new SettingsStore(context).wakeEnabled()) return;
+            if (ACTION_PAUSE_WAKE.equals(intent.getAction())) WakeWordService.pause(context);
+            else WakeWordService.unpause(context);
+            WakeWordService.ensure(context);
             return;
         }
         Context c = context.getApplicationContext();

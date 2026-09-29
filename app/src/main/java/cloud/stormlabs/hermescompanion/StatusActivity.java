@@ -264,9 +264,11 @@ public final class StatusActivity extends Activity {
             cell.setGravity(Gravity.CENTER_VERTICAL);
             cell.setPadding(dp(8), dp(6), dp(8), dp(6));
             TextView mark = Ui.text(this, on ? "✓" : "✕", 13, on ? Ui.GREEN : Ui.FAINT, true);
+            mark.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             cell.addView(mark, new LinearLayout.LayoutParams(dp(18), -2));
             TextView label = Ui.text(this, TimeFmt.humanizeKey(key), 13, on ? Ui.TEXT : Ui.FAINT, false);
             cell.addView(label, new LinearLayout.LayoutParams(0, -2, 1));
+            cell.setContentDescription(label.getText() + ", " + (on ? "Available" : "Unavailable"));
             GridLayout.LayoutParams p = new GridLayout.LayoutParams();
             p.width = 0;
             p.columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f);

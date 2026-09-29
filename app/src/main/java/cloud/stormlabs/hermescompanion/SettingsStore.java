@@ -221,7 +221,18 @@ public final class SettingsStore {
     public boolean speakReplies() { return prefs.getBoolean("speak", true); }
     public void speakReplies(boolean value) { prefs.edit().putBoolean("speak", value).apply(); }
     public boolean wakeEnabled() { return prefs.getBoolean("wake", false); }
-    public void wakeEnabled(boolean value) { prefs.edit().putBoolean("wake", value).apply(); }
+    public void wakeEnabled(boolean value) {
+        SharedPreferences.Editor edit = prefs.edit().putBoolean("wake", value);
+        if (!value) edit.remove("wake_pause_end").remove("wake_pause_started_elapsed");
+        edit.apply();
+    }
+    public String wakeSensitivity() { return prefs.getString("wake_sensitivity", "Normal"); }
+    public void wakeSensitivity(String value) { prefs.edit().putString("wake_sensitivity", value).apply(); }
+    public long wakePauseEnd() { return prefs.getLong("wake_pause_end", 0); }
+    public long wakePauseStartedElapsed() { return prefs.getLong("wake_pause_started_elapsed", 0); }
+    public void wakePause(long end, long startedElapsed) {
+        prefs.edit().putLong("wake_pause_end", end).putLong("wake_pause_started_elapsed", startedElapsed).apply();
+    }
     /* ---- assistant behaviour ---- */
     public boolean deviceActions() { return prefs.getBoolean("device_actions", true); }
     public void deviceActions(boolean v) { prefs.edit().putBoolean("device_actions", v).apply(); }

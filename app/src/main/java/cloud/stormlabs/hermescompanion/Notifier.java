@@ -57,10 +57,19 @@ final class Notifier {
     static Notification wake(Context c) {
         PendingIntent off = PendingIntent.getBroadcast(c, ID_WAKE,
                 new Intent(c, RunActionReceiver.class).setAction(RunActionReceiver.ACTION_STOP_WAKE), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        SettingsStore store = new SettingsStore(c);
+        long remaining = WakeWordService.pauseRemaining(store);
+        boolean paused = remaining > 0;
+        String title = paused ? "Wake word paused until " + android.text.format.DateFormat.format("HH:mm", System.currentTimeMillis() + remaining)
+                : "Listening for \"Hey Hermes\"";
+        PendingIntent toggle = PendingIntent.getBroadcast(c, ID_WAKE + 1,
+                new Intent(c, RunActionReceiver.class).setAction(paused ? RunActionReceiver.ACTION_RESUME_WAKE : RunActionReceiver.ACTION_PAUSE_WAKE),
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         return builder(c, CH_WAKE).setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false)
-                .setContentTitle("Listening for \"Hey Hermes\"")
-                .setContentText("On this phone only · say \"Hey Hermes\" and your question")
+                .setContentTitle(title)
+                .setContentText(paused ? "Microphone off · resumes automatically" : "On this phone only · say \"Hey Hermes\" and your question")
                 .setContentIntent(openSettings(c))
+                .addAction(new Notification.Action.Builder(null, paused ? "Resume" : "Pause 1 h", toggle).build())
                 .addAction(new Notification.Action.Builder(null, "Turn off", off).build())
                 .build();
     }

@@ -240,7 +240,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         View line = new View(this); line.setBackgroundColor(Ui.BLUE); replyBar.addView(line, new LinearLayout.LayoutParams(dp(3), dp(36)));
         replyText = Ui.text(this, "", 13, Ui.SUB, false); replyText.setPadding(dp(10), 0, dp(6), 0); replyText.setMaxLines(2);
         replyBar.addView(replyText, new LinearLayout.LayoutParams(0, -2, 1));
-        TextView close = closeGlyph(); close.setOnClickListener(v -> clearReply()); replyBar.addView(close, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        TextView close = closeGlyph("Cancel reply"); close.setOnClickListener(v -> clearReply()); replyBar.addView(close, new LinearLayout.LayoutParams(dp(44), dp(44)));
         replyBar.setVisibility(View.GONE); column.addView(replyBar, match(-2));
 
         commandPanel = new LinearLayout(this); commandPanel.setOrientation(LinearLayout.VERTICAL); commandPanel.setBackgroundColor(Ui.BAR);
@@ -251,7 +251,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         LinearLayout attachHead = new LinearLayout(this); attachHead.setGravity(Gravity.CENTER_VERTICAL);
         attachLabel = Ui.text(this, "", 13, Ui.TEXT, false); attachLabel.setMaxLines(1); attachLabel.setEllipsize(TextUtils.TruncateAt.END);
         attachHead.addView(attachLabel, new LinearLayout.LayoutParams(0, -2, 1));
-        TextView dropAttach = closeGlyph(); dropAttach.setOnClickListener(v -> clearAttachments());
+        TextView dropAttach = closeGlyph("Clear attachments"); dropAttach.setOnClickListener(v -> clearAttachments());
         attachHead.addView(dropAttach, new LinearLayout.LayoutParams(dp(44), dp(40)));
         attachBar.addView(attachHead, match(-2));
         HorizontalScrollView thumbScroll = new HorizontalScrollView(this); thumbScroll.setHorizontalScrollBarEnabled(false);
@@ -264,14 +264,14 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         setContentView(root);
     }
 
-    private TextView closeGlyph() { TextView t = Ui.text(this, "×", 28, Ui.SUB, false); t.setGravity(Gravity.CENTER); t.setContentDescription("Remove"); return t; }
+    private TextView closeGlyph(String description) { TextView t = Ui.text(this, "×", 28, Ui.SUB, false); t.setGravity(Gravity.CENTER); t.setContentDescription(description); return t; }
 
     private View buildHeader() {
         LinearLayout bar = new LinearLayout(this); bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setPadding(dp(2), 0, dp(2), 0); bar.setBackgroundColor(Ui.BAR);
         ImageButton menu = Ui.icon(this, R.drawable.ic_menu, "Conversations"); menu.setOnClickListener(v -> showSessionsDrawer());
         bar.addView(menu, new LinearLayout.LayoutParams(dp(52), dp(56)));
-        TextView avatar = Ui.avatar(this, title, Ui.BLUE, 39); avatar.setOnClickListener(v -> showSessionInfo());
+        TextView avatar = Ui.avatar(this, title, Ui.BLUE, 39); avatar.setContentDescription("Conversation info"); avatar.setOnClickListener(v -> showSessionInfo());
         bar.addView(avatar, new LinearLayout.LayoutParams(dp(39), dp(39)));
         LinearLayout names = new LinearLayout(this); names.setOrientation(LinearLayout.VERTICAL); names.setPadding(dp(10), 0, 0, 0);
         titleView = Ui.text(this, title, 16, Ui.TEXT, true); titleView.setSingleLine(true); titleView.setEllipsize(TextUtils.TruncateAt.END);
@@ -461,7 +461,9 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
     private void renderEmptyState() {
         LinearLayout box = new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL); box.setGravity(Gravity.CENTER_HORIZONTAL);
         box.setPadding(dp(18), dp(48), dp(18), dp(12));
-        box.addView(Ui.avatar(this, "Hermes", Ui.BLUE, 64), new LinearLayout.LayoutParams(dp(64), dp(64)));
+        TextView greetingAvatar = Ui.avatar(this, "Hermes", Ui.BLUE, 64);
+        greetingAvatar.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        box.addView(greetingAvatar, new LinearLayout.LayoutParams(dp(64), dp(64)));
         TextView h = Ui.text(this, "What can I do for you?", 18, Ui.TEXT, true); h.setPadding(0, dp(14), 0, dp(4)); h.setGravity(Gravity.CENTER);
         box.addView(h);
         TextView s = Ui.text(this, "Hermes runs tools on your server and can act on this phone.", 13, Ui.SUB, false); s.setGravity(Gravity.CENTER);
@@ -644,8 +646,11 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         text.addView(sum);
         card.addView(text, new LinearLayout.LayoutParams(0, -2, 1));
         int state = "failed".equals(t.status) ? Ui.RED : "running".equals(t.status) ? Ui.AMBER : Ui.GREEN;
-        card.addView(Ui.text(this, "running".equals(t.status) ? "◌" : "●", 12, state, true), new LinearLayout.LayoutParams(dp(22), -2));
+        TextView statusIcon = Ui.text(this, "running".equals(t.status) ? "◌" : "●", 12, state, true);
+        statusIcon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        card.addView(statusIcon, new LinearLayout.LayoutParams(dp(22), -2));
         TextView arrow = Ui.text(this, "›", 25, Ui.FAINT, false); arrow.setGravity(Gravity.CENTER);
+        arrow.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         card.addView(arrow, new LinearLayout.LayoutParams(dp(20), dp(34)));
         card.setOnClickListener(v -> openTool(t));
         card.setContentDescription(Tools.label(t.name) + ", " + t.status);
@@ -1014,7 +1019,9 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         LinearLayout hero = new LinearLayout(this); hero.setGravity(Gravity.CENTER_VERTICAL);
         hero.setPadding(dp(18), dp(22), dp(16), dp(14)); hero.setBackground(Ui.gradient(this, 0xff262c34, 0xff1a1e24, 0));
         String profile = store.profileName();
-        hero.addView(Ui.avatar(this, profile, Ui.BLUE, 52), new LinearLayout.LayoutParams(dp(52), dp(52)));
+        TextView profileAvatar = Ui.avatar(this, profile, Ui.BLUE, 52);
+        profileAvatar.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        hero.addView(profileAvatar, new LinearLayout.LayoutParams(dp(52), dp(52)));
         LinearLayout identity = new LinearLayout(this); identity.setOrientation(LinearLayout.VERTICAL); identity.setPadding(dp(14), 0, 0, 0);
         identity.addView(Ui.text(this, profile, 20, Ui.TEXT, true));
         identity.addView(Ui.text(this, Profiles.where(store.endpoint()), 12, Ui.SUB, false));
@@ -1076,6 +1083,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         t.setBackground(Ui.ripple(this, Color.TRANSPARENT, 12));
         ImageView image = new ImageView(this); image.setImageResource(icon); image.setImageTintList(ColorStateList.valueOf(Color.WHITE));
         image.setPadding(dp(8), dp(8), dp(8), dp(8)); image.setBackground(Ui.gradient(this, Ui.lighten(color, 24), color, 11));
+        image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         t.addView(image, new LinearLayout.LayoutParams(dp(36), dp(36)));
         TextView l = Ui.text(this, label, 11, Ui.SUB, false); l.setPadding(0, dp(4), 0, 0);
         l.setGravity(Gravity.CENTER); l.setSingleLine(true); l.setEllipsize(TextUtils.TruncateAt.END);
@@ -1228,8 +1236,11 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         row.setBackground(active ? Ui.stroke(this, 0x1f5a9cf4, 0x335a9cf4, 0) : Ui.ripple(this, Color.TRANSPARENT, 0));
         row.setOnLongClickListener(v -> { v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); showSessionActions(si); return true; });
         row.setOnClickListener(v -> { drawerDialog.dismiss(); switchSession(si); });
+        row.setContentDescription(si.displayTitle() + (active ? ", current conversation" : "") + (si.pinned ? ", pinned" : "") + (si.unread ? ", unread" : "")
+                + (working ? ", Hermes is working" : "") + ", " + previewOf(si));
         TextView av = Ui.text(this, init(si.displayTitle()), 15, Color.WHITE, true); av.setGravity(Gravity.CENTER);
         av.setBackground(active ? Ui.gradient(this, 0xff3a63b8, 0xff4e7ff1, 24) : Ui.circle(isInboxSession(si) ? 0xff318f88 : Ui.avatarColor(si.id)));
+        av.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         row.addView(av, new LinearLayout.LayoutParams(dp(44), dp(44)));
         LinearLayout mid = new LinearLayout(this); mid.setOrientation(LinearLayout.VERTICAL); mid.setPadding(dp(12), 0, dp(8), 0);
         TextView name = Ui.text(this, si.displayTitle(), 15, active || si.unread ? Ui.TEXT : 0xffd6dce4, active || si.unread);
@@ -1244,6 +1255,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         if (si.unread) {
             TextView badge = Ui.text(this, "●", 12, Ui.BLUE, true);
             badge.setGravity(Gravity.END); badge.setPadding(0, dp(4), 0, 0); right.addView(badge);
+            badge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         }
         row.addView(right, new LinearLayout.LayoutParams(-2, -2));
         return row;
@@ -1597,6 +1609,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
             TextView chip = Ui.text(this, "📎 " + pendingFiles.get(i)[0] + "  ×", 12, Ui.TEXT, false);
             chip.setPadding(dp(10), dp(8), dp(10), dp(8)); chip.setBackground(Ui.round(this, Ui.RAISED, 99));
             chip.setOnClickListener(v -> { pendingFiles.remove(idx); refreshAttachBar(); });
+            chip.setContentDescription("Remove attachment " + pendingFiles.get(i)[0]);
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2); p.setMargins(0, dp(2), dp(6), dp(2)); p.gravity = Gravity.CENTER_VERTICAL;
             attachThumbs.addView(chip, p);
         }

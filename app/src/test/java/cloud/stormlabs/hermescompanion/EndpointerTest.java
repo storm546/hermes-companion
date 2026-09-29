@@ -50,6 +50,23 @@ public class EndpointerTest {
         assertTrue(wake >= 1);
     }
 
+    @Test public void wakeSensitivitySetsOnlyThreshold() {
+        assertEquals(0.35f, WakeWordService.threshold("Low"), 0f);
+        assertEquals(0.25f, WakeWordService.threshold("Normal"), 0f);
+        assertEquals(0.15f, WakeWordService.threshold("High"), 0f);
+        assertEquals(0.25f, WakeWordService.threshold("unknown"), 0f);
+    }
+
+    @Test public void wakePauseExpiresByFirstClockAndNeverExtendsPastOneHour() {
+        long hour = WakeWordService.PAUSE_MS;
+        assertEquals(hour, WakeWordService.pauseRemaining(10_000 + hour, 1_000, 10_000, 1_000));
+        assertEquals(20_000, WakeWordService.pauseRemaining(10_000 + hour, 1_000, 10_000 + hour - 20_000, 1_000 + 100));
+        assertEquals(10_000, WakeWordService.pauseRemaining(10_000 + hour, 1_000, 5_000, 1_000 + hour - 10_000));
+        assertEquals(0, WakeWordService.pauseRemaining(10_000 + hour, 1_000, 10_000 + hour, 1_000 + 100));
+        assertEquals(0, WakeWordService.pauseRemaining(10_000 + hour, 1_000, 5_000, 1_000 + hour));
+        assertEquals(0, WakeWordService.pauseRemaining(10_000 + hour, 1_000, 5_000, 500));
+    }
+
     @Test public void wakeWordIsStrippedFromCommandTranscripts() {
         assertEquals("what time is it?", WakeWordService.stripWake("Hermes, what time is it?"));
         assertEquals("what time is it?", WakeWordService.stripWake(" Hey Hermès what time is it?"));

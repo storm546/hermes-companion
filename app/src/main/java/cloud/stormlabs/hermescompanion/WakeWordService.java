@@ -76,7 +76,9 @@ public final class WakeWordService extends Service {
     private static final int PREROLL = RATE / 2;
     /** A suspension older than this is treated as leaked (its resume() never came). */
     private static final long SUSPEND_LEASE_MS = 10 * 60_000L;
+    static final long PAUSE_MS = 60 * 60_000L;
     private static final Object lock = new Object();
+    private static final Object workerLock = new Object();
     private static int suspensions;
     private static long lastSuspendAt;
     private static volatile boolean running, micHeld;
@@ -109,6 +111,28 @@ public final class WakeWordService extends Service {
     static void onBoot(Context c) {
         if (!new SettingsStore(c).wakeEnabled()) return;
         if (Build.VERSION.SDK_INT >= 30) Notifier.wakePaused(c); else ensure(c);
+    }
+
+    /** Remaining time is bounded by both wall time and elapsed time, even if the clock moves back. */
+    static long pauseRemaining(long endWall, long startedElapsed, long nowWall, long nowElapsed) {
+        if (endWall <= nowWall || startedElapsed <= 0 || nowElapsed < startedElapsed) return 0;
+        long elapsed = nowElapsed - startedElapsed;
+        return elapsed >= PAUSE_MS ? 0 : Math.min(endWall - nowWall, PAUSE_MS - elapsed);
+    }
+
+    static long pauseRemaining(SettingsStore store) {
+        return pauseRemaining(store.wakePauseEnd(), store.wakePauseStartedElapsed(),
+                System.currentTimeMillis(), SystemClock.elapsedRealtime());
+    }
+
+    static void pause(Context c) {
+        new SettingsStore(c).wakePause(System.currentTimeMillis() + PAUSE_MS, SystemClock.elapsedRealtime());
+        Notifier.post(c, Notifier.ID_WAKE, Notifier.wake(c));
+    }
+
+    static void unpause(Context c) {
+        new SettingsStore(c).wakePause(0, 0);
+        Notifier.post(c, Notifier.ID_WAKE, Notifier.wake(c));
     }
 
     /** Someone else in the app needs the mic: release it (up to 500 ms) before they open it. */
@@ -202,8 +226,10 @@ public final class WakeWordService extends Service {
         int failures = 0;
         while (!stopped) {
             try {
-                listen();
+                // A destroyed instance may still be releasing its recorder when a new one starts.
+                synchronized (workerLock) { if (!stopped) listen(); }
                 failures = 0;
+                continue;
             } catch (Throwable t) {
                 failures++;
             } finally { if (!stopped) micHeld = false; }
@@ -219,7 +245,9 @@ public final class WakeWordService extends Service {
             main.post(this::stopSelf);
             return;
         }
-        KeywordSpotter kws = new KeywordSpotter(null, spotterConfig());
+        SettingsStore store = new SettingsStore(this);
+        String sensitivity = store.wakeSensitivity();
+        KeywordSpotter kws = new KeywordSpotter(null, spotterConfig(sensitivity));
         OnlineStream stream = null;
         AudioRecord rec = null;
         try {
@@ -230,12 +258,17 @@ public final class WakeWordService extends Service {
             int ringPos = 0, quiet = 0;
             double ambient = 0;
             boolean open = false;
+            boolean wasPaused = false;
             while (!stopped) {
-                if (suspended()) {
+                boolean paused = pauseRemaining(store) > 0;
+                if (wasPaused && !paused) Notifier.post(this, Notifier.ID_WAKE, Notifier.wake(this));
+                wasPaused = paused;
+                if (suspended() || paused) {
                     if (rec != null) { Log.i("WakeWord", "suspended"); rec.stop(); rec.release(); rec = null; micHeld = false; kws.reset(stream); open = false; java.util.Arrays.fill(ring, (short) 0); }
                     SystemClock.sleep(200);
                     continue;
                 }
+                if (!sensitivity.equals(store.wakeSensitivity())) return; // finally releases this spotter and recorder first
                 if (rec == null) {
                     int min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
                     rec = new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, AudioFormat.CHANNEL_IN_MONO,
@@ -280,7 +313,10 @@ public final class WakeWordService extends Service {
                     if (WAKE.equals(keyword)) {
                         short[] preroll = new short[ring.length];
                         for (int i = 0; i < ring.length; i++) preroll[i] = ring[(ringPos + i) % ring.length];
-                        captureCommand(rec, buf, ambient, preroll);
+                        Captured command = captureCommand(rec, buf, ambient, preroll);
+                        try { rec.stop(); } catch (Throwable ignored) { }
+                        rec.release(); rec = null; micHeld = false;
+                        if (command != null) deliver(command.pcm, command.heard, command.overlay);
                         open = false;
                         java.util.Arrays.fill(ring, (short) 0);
                     }
@@ -295,7 +331,7 @@ public final class WakeWordService extends Service {
         }
     }
 
-    private KeywordSpotterConfig spotterConfig() throws Exception {
+    private KeywordSpotterConfig spotterConfig(String sensitivity) throws Exception {
         File dir = modelDir(this), keywords = new File(dir, "keywords.txt");
         try (FileOutputStream out = new FileOutputStream(keywords)) { out.write(KEYWORDS.getBytes(StandardCharsets.UTF_8)); }
         OnlineTransducerModelConfig transducer = new OnlineTransducerModelConfig();
@@ -315,13 +351,23 @@ public final class WakeWordService extends Service {
         config.setMaxActivePaths(4);
         config.setKeywordsFile(keywords.getAbsolutePath());
         config.setKeywordsScore(1.0f);
-        config.setKeywordsThreshold(0.25f);
+        config.setKeywordsThreshold(threshold(sensitivity));
         config.setNumTrailingBlanks(1);
         return config;
     }
 
+    static float threshold(String sensitivity) {
+        return "Low".equals(sensitivity) ? 0.35f : "High".equals(sensitivity) ? 0.15f : 0.25f;
+    }
+
+    private static final class Captured {
+        final byte[] pcm;
+        final boolean heard, overlay;
+        Captured(byte[] pcm, boolean heard, boolean overlay) { this.pcm = pcm; this.heard = heard; this.overlay = overlay; }
+    }
+
     /** Woken: open the overlay and keep recording on the same stream until the command ends. */
-    private void captureCommand(AudioRecord rec, short[] buf, double ambient, short[] preroll) {
+    private Captured captureCommand(AudioRecord rec, short[] buf, double ambient, short[] preroll) {
         // Decided here, not on the main thread: deliver() must agree with what onWake() does.
         boolean overlay = HermesVoiceInteractionService.active();
         abort = false;
@@ -343,7 +389,8 @@ public final class WakeWordService extends Service {
         // over before live audio starts: then waiting the full 6 s for speech only delays it.
         VoiceRecorder.Endpointer ep = new VoiceRecorder.Endpointer(1300, prerollSpeech ? 2500 : 6000, ambient);
         long started = SystemClock.elapsedRealtime();
-        while (!stopped && !abort && SystemClock.elapsedRealtime() - started < 30_000) {
+        SettingsStore store = new SettingsStore(this);
+        while (!stopped && !abort && pauseRemaining(store) == 0 && SystemClock.elapsedRealtime() - started < 30_000) {
             int n = rec.read(buf, 0, buf.length);
             if (n < 0) break;
             if (n == 0) { SystemClock.sleep(20); continue; }
@@ -354,8 +401,8 @@ public final class WakeWordService extends Service {
             if (c != null) { float level = ep.level; main.post(() -> c.onLevel(level)); }
             if (done) break;
         }
-        if (abort || stopped) return;
-        deliver(pcm.toByteArray(), ep.speech || prerollSpeech, overlay);
+        if (abort || stopped || pauseRemaining(store) > 0) return null;
+        return new Captured(pcm.toByteArray(), ep.speech || prerollSpeech, overlay);
     }
 
     private void onWake(boolean overlay) {
