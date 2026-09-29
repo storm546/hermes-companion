@@ -44,5 +44,5 @@ public final class CrashActivity extends Activity {
         root.addView(hint,match(-2));
         setContentView(root);Ui.fitInsets(root, root);
     }
-    @Override public void onBackPressed(){ Ui.back(this); }
+    @Override public void onBackPressed(){ finish(); } // Ui.back would relaunch a crashing MainActivity
 }

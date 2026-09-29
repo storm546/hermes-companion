@@ -391,7 +391,7 @@ final class PhoneAgent implements RunManager.Observer {
             if ("iteration_budget".equals(outcome.turnExitReason) || "step_limit".equals(outcome.turnExitReason)) return "step limit";
             return outcome.turnExitReason.isEmpty() ? "error" : outcome.turnExitReason.replace('_', ' ');
         }
-        return run.finalText().trim().isEmpty() ? "no reply" : null;
+        return run.finalText().trim().isEmpty() && run.pendingActions.isEmpty() ? "no reply" : null;
     }
 
     /** True when a task's first action would land on Hermes' own app: it should press Home first,

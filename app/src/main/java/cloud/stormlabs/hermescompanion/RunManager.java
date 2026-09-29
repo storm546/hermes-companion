@@ -31,7 +31,7 @@ public final class RunManager {
     /** Everything a screen needs to redraw a run it did not start, or re-attach after rotation. */
     public static final class LiveRun {
         public final String profileId, sessionId, sessionTitle, userText, systemMessage;
-        public final Object payload;
+        public volatile Object payload; // kept for Retry; cleared once the run succeeds
         public final boolean presence;
         public final long startedAt = System.currentTimeMillis();
         public volatile String runId;
@@ -145,6 +145,7 @@ public final class RunManager {
                 run.outcome = outcome;
             }
             public void onComplete(String finalText) {
+                run.payload = null;
                 if (run.outcome == null) { HermesApi.RunOutcome o = new HermesApi.RunOutcome(); o.finalText = finalText; onRunFinished(o); }
                 post(run, UPDATE_FINISHED);
             }

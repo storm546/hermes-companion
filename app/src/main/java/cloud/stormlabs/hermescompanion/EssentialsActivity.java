@@ -1512,7 +1512,8 @@ public final class EssentialsActivity extends Activity {
         for (Row row : rows.values()) if (row.expanded) { toggle(row); collapsed = true; }
         if (collapsed) return;
         if (banner.getVisibility() == View.VISIBLE) { hideBanner(); return; }
-        Ui.back(this);
+        // Capture-first launch lands here as the task root; keep it the app's front door.
+        if (isTaskRoot()) moveTaskToBack(true); else finish();
     }
 
     @Override protected void onDestroy() {

@@ -169,7 +169,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         WakeWordService.ensure(this);
         askNotificationPermission();
         // Agent follow-ups and other devices add turns while we're away; onCreate already loaded once.
-        if (resumedBefore && !busy()) loadMessages(false);
+        if (resumedBefore && !busy() && loadedCount <= PAGE && nearBottom()) loadMessages(false);
         resumedBefore = true;
         resumed = true;
         runs.addObserver(this);
@@ -341,6 +341,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         return outer;
     }
 
+    private boolean nearBottom() { View c = scroller.getChildAt(0); return c == null || c.getBottom() - (scroller.getScrollY() + scroller.getHeight()) < dp(160); }
     private boolean busy() { return runs.active(sessionId) != null; }
     private boolean hasAttachments() { return !pendingImages.isEmpty() || !pendingFiles.isEmpty(); }
 
@@ -1019,7 +1020,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         String shown = text.isEmpty() ? (pendingImages.isEmpty() ? "" : "📷 " + pendingImages.size() + " image" + (pendingImages.size() == 1 ? "" : "s")) : text;
         if (!pendingFiles.isEmpty()) shown += (shown.isEmpty() ? "" : "\n") + "📎 " + pendingFiles.size() + " file" + (pendingFiles.size() == 1 ? "" : "s");
         lastDraft = text;
-        clearAttachments();
+        if (retryPayload == null) clearAttachments();
         RunManager.LiveRun run = runs.start(api, sessionId, title, payload, retryPayload == null ? DeviceContext.systemMessage(this, store, voice) : retrySystemMessage, shown);
         if (run == null) { toast("Hermes is already working here"); return; }
         if (newTitle != null) {

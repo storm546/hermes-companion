@@ -287,7 +287,7 @@ public final class HermesAccessibilityService extends AccessibilityService {
                         r.left, r.top, r.right, r.bottom, label));
             }
         }
-        for (int i = 0; i < node.getChildCount() && (out.size() < limit || omitted != null); i++)
+        for (int i = 0; i < node.getChildCount() && (out.size() < limit || (omitted != null && omitted[0] < 500)); i++)
             collectElements(node.getChild(i), out, limit, omitted);
     }
 

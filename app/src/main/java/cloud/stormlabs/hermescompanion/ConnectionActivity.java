@@ -93,7 +93,7 @@ public final class ConnectionActivity extends Activity {
     // An unconfigured Claude Code bridge has no way into the app; leaving goes back to Hermes.
     private String[] fields(){return new String[]{name.getText().toString(),endpoint.getText().toString(),key.getText().toString(),creating?"":essBase.getText().toString(),creating?"":essToken.getText().toString()};}
     @Override public void onBackPressed(){if(originalFields!=null&&!java.util.Arrays.equals(originalFields,fields()))Sheets.confirm(this,"Discard changes?","Your connection edits have not been saved.","Discard",true,this::leave);else leave();}
-    private void leave(){if(!creating&&"Claude Code".equals(store.serverType())&&store.apiKey().isEmpty())useHermes();else if(isTaskRoot()&&!store.apiKey().isEmpty())Ui.back(this);else super.onBackPressed();}
+    private void leave(){if(!creating&&"Claude Code".equals(store.serverType())&&key.length()==0)useHermes();else if(isTaskRoot()&&!store.apiKey().isEmpty())Ui.back(this);else super.onBackPressed();}
     private void useHermes(){store.serverType("Hermes");startActivity(new Intent(this,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TASK));finish();}
     private void setStatus(String text,int color){statusText.setText(text);statusText.setTextColor(color);}
     @Override protected void onDestroy(){super.onDestroy();network.shutdown();}
