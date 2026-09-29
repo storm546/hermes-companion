@@ -1858,6 +1858,17 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         messages.addView(v, p);
         return v;
     }
+    /** "Approved"/"Rejected" if the user already answered proposal #id in this conversation, else null. */
+    String proposalAnswer(String id) {
+        for (HermesApi.Message m : history) if ("user".equals(m.role)) {
+            String c = m.content.trim();
+            if (c.equalsIgnoreCase("Approved #" + id)) return "Approved";
+            if (c.equalsIgnoreCase("Rejected #" + id)) return "Rejected";
+        }
+        return null;
+    }
+    void answerProposal(String id, boolean approved) { sendText((approved ? "Approved #" : "Rejected #") + id, false); }
+
     private void systemNote(String content) {
         String text = content.contains("network error") ? "Reply was interrupted · Hermes continued"
                 : content.contains("length limit") ? "Reply hit the length limit · Hermes continued" : "Hermes continued";

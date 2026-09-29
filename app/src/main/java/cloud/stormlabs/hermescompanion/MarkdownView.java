@@ -156,6 +156,7 @@ final class MarkdownView {
     }
 
     private static View code(final Activity a, final String code, String lang, View.OnLongClickListener longClick) {
+        if ("proposal".equals(lang)) { View p = proposal(a, code); if (p != null) return p; }
         LinearLayout card = new LinearLayout(a);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setBackground(Ui.stroke(a, 0xff0c0e11, Ui.LINE, 10));
@@ -183,6 +184,51 @@ final class MarkdownView {
         if (longClick != null) body.setOnLongClickListener(longClick);
         hs.addView(body);
         card.addView(hs, new LinearLayout.LayoutParams(-1, -2));
+        return card;
+    }
+
+    /** The companion skills' approval protocol: a ```proposal {"id","title","summary","action"} block answered with
+     *  "Approved #id" / "Rejected #id". Anything that isn't valid proposal JSON falls back to a code block. */
+    private static View proposal(final Activity a, String json) {
+        final String id, title, summary, action;
+        try {
+            org.json.JSONObject o = new org.json.JSONObject(json.trim());
+            id = o.optString("id", "").trim(); title = o.optString("title", "").trim();
+            summary = o.optString("summary", "").trim(); action = o.optString("action", "").trim();
+        } catch (Exception e) { return null; }
+        if (id.isEmpty() || title.isEmpty()) return null;
+        LinearLayout card = new LinearLayout(a);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(a, 14), dp(a, 12), dp(a, 14), dp(a, 8));
+        card.setBackground(Ui.stroke(a, 0xff1f2630, Ui.AMBER, 12));
+        TextView eyebrow = Ui.text(a, "NEEDS YOUR OK · #" + id, 11, Ui.AMBER, true);
+        eyebrow.setLetterSpacing(.06f);
+        card.addView(eyebrow);
+        TextView t = Ui.text(a, title, 16, Ui.TEXT, true); t.setPadding(0, dp(a, 4), 0, 0); card.addView(t);
+        if (!summary.isEmpty()) { TextView v = Ui.text(a, summary, 13, Ui.SUB, false); v.setPadding(0, dp(a, 2), 0, 0); card.addView(v); }
+        if (!action.isEmpty()) { TextView v = Ui.text(a, "If approved: " + action, 12, Ui.FAINT, false); v.setPadding(0, dp(a, 6), 0, 0); card.addView(v); }
+        final ChatActivity chat = a instanceof ChatActivity ? (ChatActivity) a : null;
+        String answered = chat == null ? null : chat.proposalAnswer(id);
+        LinearLayout row = new LinearLayout(a); row.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(a, 6), 0, 0);
+        if (answered != null) {
+            row.addView(Ui.text(a, "Approved".equals(answered) ? "✓ Approved" : "✕ Rejected", 13, "Approved".equals(answered) ? Ui.GREEN : Ui.SUB, true));
+        } else if (chat != null) {
+            final TextView reject = Ui.text(a, "REJECT", 13, Ui.SUB, true), approve = Ui.text(a, "APPROVE", 13, 0xffffffff, true);
+            reject.setGravity(Gravity.CENTER); approve.setGravity(Gravity.CENTER);
+            reject.setBackground(Ui.ripple(a, 0x00000000, 10)); approve.setBackground(Ui.ripple(a, Ui.BLUE, 10));
+            reject.setContentDescription("Reject " + title); approve.setContentDescription("Approve " + title);
+            View.OnClickListener answer = v -> {
+                boolean ok = v == approve;
+                reject.setEnabled(false); approve.setEnabled(false); approve.setAlpha(.5f);
+                chat.answerProposal(id, ok);
+            };
+            reject.setOnClickListener(answer); approve.setOnClickListener(answer);
+            row.addView(reject, new LinearLayout.LayoutParams(dp(a, 96), dp(a, 44)));
+            LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(dp(a, 110), dp(a, 44)); ap.setMargins(dp(a, 8), 0, 0, 0);
+            row.addView(approve, ap);
+        }
+        card.addView(row, new LinearLayout.LayoutParams(-1, -2));
         return card;
     }
 
