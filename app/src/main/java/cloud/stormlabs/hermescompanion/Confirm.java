@@ -71,6 +71,8 @@ final class Confirm {
     }
 
     private static void dialog(Activity activity, String title, String detail, Runnable onOk, Runnable onCancel) {
+        // A sheet is never shown on a finished activity; decline so the caller isn't left waiting.
+        if (activity.isFinishing() || activity.isDestroyed()) { onCancel.run(); return; }
         Sheets.confirm(activity, title, detail, "Allow", false, onOk, onCancel);
     }
 
