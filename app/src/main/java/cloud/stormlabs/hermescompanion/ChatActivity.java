@@ -289,8 +289,6 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         accessView.setPadding(dp(4), 0, dp(4), 0);
         accessView.setVisibility("Full access".equals(store.actionMode()) ? View.VISIBLE : View.GONE);
         bar.addView(accessView);
-        ImageButton voice = Ui.icon(this, R.drawable.ic_voice, "Talk to " + store.serverType()); voice.setOnClickListener(v -> startVoice());
-        bar.addView(voice, new LinearLayout.LayoutParams(dp(48), dp(56)));
         ImageButton more = Ui.icon(this, R.drawable.ic_more, "More"); more.setOnClickListener(v -> showMore());
         bar.addView(more, new LinearLayout.LayoutParams(dp(48), dp(56)));
         return bar;
@@ -1496,7 +1494,6 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
                 Sheets.Item.of(R.drawable.ic_file, 0xff318f88, "Document", null, this::pickDocument),
                 Sheets.Item.of(R.drawable.ic_search, 0xff3f82d0, "Recall", null, () -> Sheets.input(this, "What do you want to remember?", "Search memory and past conversations", "", "A person, decision, or topic", q -> sendText("Search your memory and our past conversations (session search) and tell me: " + q + ". Cite which conversation it came from.", false))),
                 Sheets.Item.of(R.drawable.ic_copy, 0xff5d56a0, "Clipboard", null, this::pasteClipboard),
-                Sheets.Item.of(R.drawable.ic_voice, 0xff7658b6, "Talk", null, this::startVoice),
                 Sheets.Item.of(R.drawable.ic_mic, 0xff7658b6, "Dictate", null, () -> startVoice(VoiceSheet.Mode.DICTATE)),
                 Sheets.Item.of(R.drawable.ic_file, 0xff916239, "Receipt", null, () -> { receiptPhoto = true; takePhoto(); }),
                 Sheets.Item.of(R.drawable.ic_home, 0xff318f88, "Shopping", null, () -> Sheets.input(this, "Add to shopping list", "What should Hermes add?", "", "Milk, bread…", items -> sendText("Add to my Home Assistant shopping list: " + items + ". Reply with the updated list.", false))),
