@@ -187,6 +187,7 @@
 <activity
     android:name=".EssentialsActivity"
     android:exported="false"
+    android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
     android:windowSoftInputMode="adjustResize" />
 
 <!-- First-run connection setup: launched by MainActivity when no API key is stored. -->
