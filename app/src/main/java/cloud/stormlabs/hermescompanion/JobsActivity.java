@@ -387,7 +387,7 @@ public final class JobsActivity extends Activity {
         saveButton = save;
         save.setLetterSpacing(.06f);
         save.setPadding(dp(10), dp(8), dp(4), dp(8));
-        save.setMinHeight(dp(48));
+        save.setMinHeight(dp(48)); save.setGravity(Gravity.CENTER);
         save.setOnClickListener(v -> saveJob());
         bar.addView(save, new LinearLayout.LayoutParams(-2, -2));
         root.addView(bar, match(56));
