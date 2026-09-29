@@ -207,7 +207,7 @@ public final class SettingsActivity extends Activity {
         LinearLayout voice = section("VOICE");
         addRow(voice, R.drawable.ic_mic, 0xff318f88, "Speech recognition",
                 speechRecognitionLabel(), true, v -> pickSpeechRecognition());
-        addRow(voice, R.drawable.ic_phone, 0xff3f82d0, "On-device model",
+        addRow(voice, R.drawable.ic_file, 0xff3f82d0, "On-device model",
                 OnDeviceModel.installed(this) ? OnDeviceModel.NAME + " · installed" : OnDeviceModel.NAME + " · download ~116 MB", true,
                 v -> manageOnDeviceModel());
         addRow(voice, R.drawable.ic_server, 0xff318f88, "Whisper server",
@@ -392,7 +392,7 @@ public final class SettingsActivity extends Activity {
         copy.setPadding(dp(14), 0, dp(6), 0);
         copy.addView(Ui.text(this, title, 15, Ui.TEXT, false));
         TextView sub = Ui.text(this, subtitle, 12, Ui.SUB, false);
-        sub.setMaxLines(2);
+        sub.setMaxLines(3);
         sub.setEllipsize(TextUtils.TruncateAt.END);
         copy.addView(sub);
         row.addView(copy, new LinearLayout.LayoutParams(0, -2, 1));
