@@ -47,7 +47,7 @@ public final class HomeActivity extends Activity implements RunManager.Observer 
         root.setOrientation(LinearLayout.VERTICAL); root.setBackgroundColor(Ui.BG);
         LinearLayout bar = new LinearLayout(this);
         bar.setGravity(Gravity.CENTER_VERTICAL); bar.setBackgroundColor(Ui.BAR);
-        ImageButton back = Ui.icon(this, R.drawable.ic_back, "Back"); back.setOnClickListener(v -> finish());
+        ImageButton back = Ui.icon(this, R.drawable.ic_back, "Back"); back.setOnClickListener(v -> onBackPressed());
         bar.addView(back, new LinearLayout.LayoutParams(dp(52), dp(56)));
         bar.addView(Ui.text(this, "Home", 19, Ui.TEXT, true));
         root.addView(bar, match(56));
@@ -132,12 +132,13 @@ public final class HomeActivity extends Activity implements RunManager.Observer 
         EditText phrase = field(form, "What to say to Hermes", old == null ? "" : old.phrase);
         AlertDialog d = new AlertDialog.Builder(this).setTitle(old == null ? "Add command" : "Edit command")
                 .setView(scrolled(form)).setNegativeButton("Cancel", null).setPositiveButton("Save", null).create();
-        d.setOnShowListener(x -> d.getButton(-1).setOnClickListener(v -> {
+        confirmDiscard(d, name, phrase);
+        d.setOnShowListener(x -> { d.getButton(-2).setOnClickListener(v -> d.cancel()); d.getButton(-1).setOnClickListener(v -> {
             String n = name.getText().toString().trim(), p = phrase.getText().toString().trim();
             if (n.isEmpty() || p.isEmpty()) { toast("Add a label and phrase"); return; }
             if (index < 0) tiles.add(new HomeData.Tile(n, p)); else tiles.set(index, new HomeData.Tile(n, p));
             store.homeTiles(tiles); d.dismiss(); render();
-        })); d.show();
+        }); }); d.show();
     }
 
     private void send(String phrase) {
@@ -222,7 +223,8 @@ public final class HomeActivity extends Activity implements RunManager.Observer 
         EditText leave = field(form, "On leave · what to say", old == null ? "" : old.leave);
         AlertDialog d = new AlertDialog.Builder(this).setTitle(old == null ? "Add place" : "Edit place")
                 .setView(scrolled(form)).setNegativeButton("Cancel", null).setPositiveButton("Save", null).create();
-        d.setOnShowListener(x -> d.getButton(-1).setOnClickListener(v -> {
+        confirmDiscard(d, name, radius, arrive, leave);
+        d.setOnShowListener(x -> { d.getButton(-2).setOnClickListener(v -> d.cancel()); d.getButton(-1).setOnClickListener(v -> {
             String n = name.getText().toString().trim(), a = arrive.getText().toString().trim(), l = leave.getText().toString().trim();
             int metres;
             try { metres = Integer.parseInt(radius.getText().toString().trim()); } catch (NumberFormatException e) { metres = 0; }
@@ -235,7 +237,19 @@ public final class HomeActivity extends Activity implements RunManager.Observer 
             List<HomeData.Place> all = store.places();
             if (old != null) all.removeIf(p -> p.id.equals(old.id));
             all.add(next); store.places(all); PresenceReceiver.register(this, next); d.dismiss(); render();
-        })); d.show();
+        }); }); d.show();
+    }
+
+    private void confirmDiscard(AlertDialog dialog, EditText... fields) {
+        String[] initial = new String[fields.length];
+        for (int i = 0; i < fields.length; i++) initial[i] = fields[i].getText().toString();
+        dialog.setOnCancelListener(x -> {
+            for (int i = 0; i < fields.length; i++) if (!initial[i].equals(fields[i].getText().toString())) {
+                getWindow().getDecorView().post(() -> Sheets.confirm(this, "Discard changes?",
+                        "Your edits have not been saved.", "Discard", true, () -> {}, dialog::show));
+                break;
+            }
+        });
     }
 
     private LinearLayout form() {
@@ -250,4 +264,5 @@ public final class HomeActivity extends Activity implements RunManager.Observer 
         form.addView(e, match(56)); return e;
     }
     private void toast(String text) { Toast.makeText(this, text, Toast.LENGTH_SHORT).show(); }
+    @Override public void onBackPressed() { Ui.back(this); }
 }

@@ -74,7 +74,7 @@ public final class AskActivity extends Activity {
 
     private void buildUi() {
         FrameLayout root = new FrameLayout(this);
-        root.setOnClickListener(v -> finish());
+        root.setOnClickListener(v -> onBackPressed());
 
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
@@ -221,6 +221,10 @@ public final class AskActivity extends Activity {
         finish();
     }
 
-    @Override public void onBackPressed() { finish(); }
+    @Override public void onBackPressed() {
+        if (question != null && question.length() > 0) Sheets.confirm(this, "Discard changes?",
+                "Your question has not been sent.", "Discard", true, this::finish);
+        else finish();
+    }
     private int dp(int v) { return Ui.dp(this, v); }
 }

@@ -76,7 +76,7 @@ public final class SettingsActivity extends Activity {
         bar.setPadding(dp(2), 0, dp(8), 0);
         bar.setBackgroundColor(Ui.BAR);
         ImageButton back = Ui.icon(this, R.drawable.ic_back, "Back");
-        back.setOnClickListener(v -> finish());
+        back.setOnClickListener(v -> onBackPressed());
         bar.addView(back, new LinearLayout.LayoutParams(dp(52), dp(56)));
         bar.addView(Ui.text(this, "Settings", 19, Ui.TEXT, true), new LinearLayout.LayoutParams(0, -2, 1));
         root.addView(bar, match(56));
@@ -790,4 +790,5 @@ public final class SettingsActivity extends Activity {
             p.setStyle(Paint.Style.FILL);
         }
     }
+    @Override public void onBackPressed() { Ui.back(this); }
 }

@@ -48,7 +48,7 @@ public final class OpsActivity extends Activity {
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setBackgroundColor(Ui.BAR);
         ImageButton back = Ui.icon(this, R.drawable.ic_back, "Back");
-        back.setOnClickListener(v -> finish());
+        back.setOnClickListener(v -> onBackPressed());
         bar.addView(back, new LinearLayout.LayoutParams(dp(52), dp(56)));
         bar.addView(Ui.text(this, "Homelab", 19, Ui.TEXT, true), new LinearLayout.LayoutParams(0, -2, 1));
         ImageButton refresh = Ui.icon(this, R.drawable.ic_refresh, "Refresh");
@@ -243,4 +243,5 @@ public final class OpsActivity extends Activity {
     }
 
     private void toast(String message) { Toast.makeText(this, message, Toast.LENGTH_SHORT).show(); }
+    @Override public void onBackPressed() { Ui.back(this); }
 }

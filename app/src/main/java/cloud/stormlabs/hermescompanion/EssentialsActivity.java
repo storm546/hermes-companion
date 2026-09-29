@@ -225,7 +225,7 @@ public final class EssentialsActivity extends Activity {
         bar.setPadding(dp(2), 0, dp(8), 0);
         bar.setBackgroundColor(Ui.BAR);
         ImageButton back = Ui.icon(this, R.drawable.ic_back, "Back");
-        back.setOnClickListener(v -> leave());
+        back.setOnClickListener(v -> onBackPressed());
         bar.addView(back, lp(48, 52));
         LinearLayout names = new LinearLayout(this);
         names.setOrientation(LinearLayout.VERTICAL);
@@ -1287,6 +1287,7 @@ public final class EssentialsActivity extends Activity {
         final Dialog dialog = new Dialog(this);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         dialog.setCancelable(true);
+        dialog.setCanceledOnTouchOutside(true);
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setBackground(Ui.round(this, Ui.BAR, 20));
@@ -1297,6 +1298,10 @@ public final class EssentialsActivity extends Activity {
         box.addView(sub);
         final EditText input = new EditText(this);
         input.setText(initial == null ? "" : initial);
+        String start = input.getText().toString();
+        dialog.setOnCancelListener(x -> { if (!start.equals(input.getText().toString()))
+            getWindow().getDecorView().post(() -> Sheets.confirm(this, "Discard changes?",
+                    "Your capture has not been sent.", "Discard", true, () -> {}, dialog::show)); });
         input.setSelection(input.length());
         input.setTextColor(Ui.TEXT);
         input.setHintTextColor(Ui.FAINT);
@@ -1325,14 +1330,14 @@ public final class EssentialsActivity extends Activity {
         cancel.setGravity(Gravity.CENTER);
         cancel.setLetterSpacing(.06f);
         cancel.setBackground(Ui.ripple(this, Color.TRANSPARENT, 10));
-        cancel.setOnClickListener(v -> dialog.dismiss());
-        buttons.addView(cancel, new LinearLayout.LayoutParams(dp(96), dp(46)));
+        cancel.setOnClickListener(v -> dialog.cancel());
+        buttons.addView(cancel, new LinearLayout.LayoutParams(dp(96), dp(48)));
         TextView send = Ui.text(this, "SEND", 13, Ui.BLUE, true);
         send.setGravity(Gravity.CENTER);
         send.setLetterSpacing(.06f);
         send.setBackground(Ui.ripple(this, Color.TRANSPARENT, 10));
         send.setOnClickListener(v -> submitNote(dialog, input));
-        buttons.addView(send, new LinearLayout.LayoutParams(dp(96), dp(46)));
+        buttons.addView(send, new LinearLayout.LayoutParams(dp(96), dp(48)));
         box.addView(buttons, new LinearLayout.LayoutParams(-1, -2));
 
         FrameLayout frame = new FrameLayout(this);
@@ -1426,7 +1431,6 @@ public final class EssentialsActivity extends Activity {
         } catch (Exception ignored) { /* haptics are decoration: never worth a crash or a dialog */ }
     }
 
-    private void leave() { finish(); }
 
     private static boolean blank(String s) { return s == null || s.trim().isEmpty(); }
 
@@ -1507,7 +1511,7 @@ public final class EssentialsActivity extends Activity {
         for (Row row : rows.values()) if (row.expanded) { toggle(row); collapsed = true; }
         if (collapsed) return;
         if (banner.getVisibility() == View.VISIBLE) { hideBanner(); return; }
-        finish();
+        Ui.back(this);
     }
 
     @Override protected void onDestroy() {

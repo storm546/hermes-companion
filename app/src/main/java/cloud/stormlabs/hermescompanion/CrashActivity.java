@@ -25,6 +25,9 @@ public final class CrashActivity extends Activity {
         if (stack == null || stack.isEmpty()) stack = "(no crash recorded)";
         LinearLayout root = new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setBackgroundColor(Ui.BG);
         LinearLayout bar = new LinearLayout(this); bar.setGravity(Gravity.CENTER_VERTICAL); bar.setPadding(dp(2),0,dp(8),0); bar.setBackgroundColor(Ui.BAR);
+        ImageButton back = Ui.icon(this,R.drawable.ic_back,"Back");
+        back.setOnClickListener(v -> onBackPressed());
+        bar.addView(back,new LinearLayout.LayoutParams(dp(52),dp(56)));
         bar.addView(Ui.text(this,"Hermes crashed",18,Ui.TEXT,true),new LinearLayout.LayoutParams(0,-2,1));
         final String stackText = stack;
         ImageButton copy = Ui.icon(this,R.drawable.ic_copy,"Copy stack");
@@ -41,5 +44,5 @@ public final class CrashActivity extends Activity {
         root.addView(hint,match(-2));
         setContentView(root);Ui.fitInsets(root, root);
     }
-    @Override public void onBackPressed(){ finish(); }
+    @Override public void onBackPressed(){ Ui.back(this); }
 }

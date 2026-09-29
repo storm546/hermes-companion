@@ -10,6 +10,7 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.LinearLayout;
+import android.widget.ImageButton;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -36,6 +37,7 @@ public class ShareActivity extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        Ui.legacyWindowInsets(this);
         Intent intent = getIntent();
         String action = intent == null ? null : intent.getAction();
         if (!Intent.ACTION_SEND.equals(action) && !Intent.ACTION_SEND_MULTIPLE.equals(action)) {
@@ -187,8 +189,17 @@ public class ShareActivity extends Activity {
     private void buildUi() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setGravity(Gravity.CENTER);
         root.setBackgroundColor(Ui.BG);
+        LinearLayout bar = new LinearLayout(this);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setBackgroundColor(Ui.BAR);
+        ImageButton back = Ui.icon(this, R.drawable.ic_back, "Back");
+        back.setOnClickListener(v -> onBackPressed());
+        bar.addView(back, new LinearLayout.LayoutParams(dp(52), dp(56)));
+        bar.addView(Ui.text(this, "Share to Essentials", 19, Ui.TEXT, true));
+        root.addView(bar, new LinearLayout.LayoutParams(-1, dp(56)));
+        LinearLayout center = new LinearLayout(this);
+        center.setGravity(Gravity.CENTER);
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(22), dp(20), dp(22), dp(20));
@@ -197,10 +208,13 @@ public class ShareActivity extends Activity {
         status = Ui.text(this, "Saving…", 15, Ui.TEXT, false);
         status.setPadding(0, dp(8), 0, 0);
         card.addView(status);
-        root.addView(card, new LinearLayout.LayoutParams(
+        center.addView(card, new LinearLayout.LayoutParams(
                 (int) (getResources().getDisplayMetrics().widthPixels * 0.78f), -2));
+        root.addView(center, new LinearLayout.LayoutParams(-1, 0, 1));
         setContentView(root);
     }
+
+    @Override public void onBackPressed() { finish(); }
 
     private void say(String message) {
         if (status != null) status.setText(message);

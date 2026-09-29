@@ -50,7 +50,7 @@ public final class PermissionCentreActivity extends Activity {
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setBackgroundColor(Ui.BAR);
         ImageButton back = Ui.icon(this, R.drawable.ic_back, "Back");
-        back.setOnClickListener(v -> finish());
+        back.setOnClickListener(v -> onBackPressed());
         bar.addView(back, new LinearLayout.LayoutParams(dp(52), dp(56)));
         bar.addView(Ui.text(this, "Permission centre", 19, Ui.TEXT, true));
         root.addView(bar, match(56));
@@ -273,4 +273,5 @@ public final class PermissionCentreActivity extends Activity {
     }
 
     @Override protected void onDestroy() { super.onDestroy(); logWorker.shutdown(); }
+    @Override public void onBackPressed() { Ui.back(this); }
 }

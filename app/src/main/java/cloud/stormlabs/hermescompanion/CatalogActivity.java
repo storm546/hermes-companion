@@ -69,7 +69,7 @@ public final class CatalogActivity extends Activity {
         bar.setPadding(dp(2), 0, dp(8), 0);
         bar.setBackgroundColor(Ui.BAR);
         ImageButton back = Ui.icon(this, R.drawable.ic_back, "Back");
-        back.setOnClickListener(v -> finish());
+        back.setOnClickListener(v -> onBackPressed());
         bar.addView(back, new LinearLayout.LayoutParams(dp(52), dp(56)));
         bar.addView(Ui.text(this, skillsMode ? "Skills" : "Toolsets", 19, Ui.TEXT, true), new LinearLayout.LayoutParams(0, -2, 1));
         ImageButton refresh = Ui.icon(this, R.drawable.ic_refresh, "Refresh");
@@ -338,4 +338,5 @@ public final class CatalogActivity extends Activity {
     private static boolean contains(String haystack, String needle) {
         return haystack != null && haystack.toLowerCase(Locale.ROOT).contains(needle);
     }
+    @Override public void onBackPressed() { Ui.back(this); }
 }

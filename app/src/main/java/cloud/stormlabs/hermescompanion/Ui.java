@@ -1,6 +1,7 @@
 package cloud.stormlabs.hermescompanion;
 
 import android.app.Activity;
+import android.content.Intent;
 import android.content.Context;
 import android.content.Intent;
 import android.content.res.ColorStateList;
@@ -22,6 +23,12 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 public final class Ui {
+    /** Return to the caller, or open chat when a direct entry has no caller. */
+    public static void back(Activity activity) {
+        if (activity.isTaskRoot()) activity.startActivity(new Intent(activity, MainActivity.class)
+                .putExtra(MainActivity.EXTRA_OPEN_CHAT, true));
+        activity.finish();
+    }
     // Neutral graphite lets blue mean "interactive" rather than tinting every surface.
     public static final int BG=0xff101214, BAR=0xff171a1e, SURFACE=0xff1d2126, RAISED=0xff252a31;
     public static final int LINE=0xff30363f, TEXT=0xfff1f3f5, SUB=0xffa1a9b4, FAINT=0xff8590a0;

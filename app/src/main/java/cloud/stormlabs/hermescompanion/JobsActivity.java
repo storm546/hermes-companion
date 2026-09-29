@@ -51,6 +51,7 @@ public final class JobsActivity extends Activity {
     private boolean editing;
     private HermesApi.Job editingJob;
     private EditText nameField, scheduleField, promptField, deliverField, skillsField, repeatField;
+    private String[] editorStart;
 
     private int dp(int n) { return Ui.dp(this, n); }
     private LinearLayout.LayoutParams match(int h) { return new LinearLayout.LayoutParams(-1, h < 0 ? h : dp(h)); }
@@ -70,6 +71,7 @@ public final class JobsActivity extends Activity {
             promptField.setText(prefillPrompt.trim());
             String prefillSkills = getIntent().getStringExtra(EXTRA_SKILLS);
             if (prefillSkills != null && !prefillSkills.trim().isEmpty()) skillsField.setText(prefillSkills.trim());
+            editorStart = editorState();
         } else {
             renderList();
             load();
@@ -101,7 +103,7 @@ public final class JobsActivity extends Activity {
         bar.setPadding(dp(2), 0, dp(8), 0);
         bar.setBackgroundColor(Ui.BAR);
         ImageButton back = Ui.icon(this, R.drawable.ic_back, "Back");
-        back.setOnClickListener(v -> finish());
+        back.setOnClickListener(v -> onBackPressed());
         bar.addView(back, new LinearLayout.LayoutParams(dp(52), dp(56)));
         bar.addView(Ui.text(this, "Agents", 19, Ui.TEXT, true), new LinearLayout.LayoutParams(0, -2, 1));
         ImageButton refresh = Ui.icon(this, R.drawable.ic_refresh, "Refresh");
@@ -339,7 +341,7 @@ public final class JobsActivity extends Activity {
         bar.setPadding(dp(2), 0, dp(14), 0);
         bar.setBackgroundColor(Ui.BAR);
         ImageButton close = Ui.icon(this, R.drawable.ic_back, "Cancel");
-        close.setOnClickListener(v -> { if (jobs.isEmpty() && !loading) load(); else renderList(); });
+        close.setOnClickListener(v -> onBackPressed());
         bar.addView(close, new LinearLayout.LayoutParams(dp(52), dp(56)));
         bar.addView(Ui.text(this, job == null ? "New job" : "Edit job", 19, Ui.TEXT, true), new LinearLayout.LayoutParams(0, -2, 1));
         TextView save = Ui.text(this, "SAVE", 13, Ui.BLUE, true);
@@ -366,6 +368,21 @@ public final class JobsActivity extends Activity {
         skillsField = field(body, "Skills (optional)", job == null ? "" : String.join(", ", job.skills), "comma separated skill names", false);
         repeatField = field(body, "Repeat count (optional)", job != null && job.repeatTimes > 0 ? String.valueOf(job.repeatTimes) : "", "leave blank to repeat forever", false);
         repeatField.setInputType(InputType.TYPE_CLASS_NUMBER);
+        editorStart = editorState();
+    }
+
+    private String[] editorState() {
+        return new String[]{nameField.getText().toString(), scheduleField.getText().toString(),
+                promptField.getText().toString(), deliverField.getText().toString(),
+                skillsField.getText().toString(), repeatField.getText().toString()};
+    }
+
+    @Override public void onBackPressed() {
+        if (!editing) { Ui.back(this); return; }
+        Runnable close = () -> { renderList(); if (jobs.isEmpty() && !loading) load(); };
+        if (java.util.Arrays.equals(editorStart, editorState())) close.run();
+        else Sheets.confirm(this, "Discard changes?", "Your job edits have not been saved.",
+                "Discard", true, close);
     }
 
     private EditText field(LinearLayout parent, String label, String value, String hint, boolean multiline) {

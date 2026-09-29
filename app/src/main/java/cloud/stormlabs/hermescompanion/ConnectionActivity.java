@@ -20,10 +20,10 @@ import java.util.concurrent.Executors;
 public final class ConnectionActivity extends Activity {
     /** Create and switch to a new profile instead of editing the current connection. */
     static final String EXTRA_NEW_PROFILE="new_profile";
-    private boolean creating; private EditText name;
+    private boolean creating; private EditText name; private String[] originalFields;
     private SettingsStore store; private EditText endpoint,key,essBase,essToken; private TextView testButton,statusText,saveButton; private final ExecutorService network=Executors.newSingleThreadExecutor();
     private int dp(int n){return Ui.dp(this,n);} private LinearLayout.LayoutParams match(int h){return new LinearLayout.LayoutParams(-1,h<0?h:dp(h));}
-    @Override public void onCreate(Bundle b){super.onCreate(b);CrashReporter.install(this);try{Ui.legacyWindowInsets(this);store=new SettingsStore(this);getWindow().setStatusBarColor(Ui.BAR);getWindow().setNavigationBarColor(Ui.BG);build();loadSecrets();}catch(Throwable t){CrashReporter.show(this,t);}}
+    @Override public void onCreate(Bundle b){super.onCreate(b);CrashReporter.install(this);try{Ui.legacyWindowInsets(this);store=new SettingsStore(this);getWindow().setStatusBarColor(Ui.BAR);getWindow().setNavigationBarColor(Ui.BG);build();if(creating)originalFields=fields();loadSecrets();}catch(Throwable t){CrashReporter.show(this,t);}}
     private void build(){creating=getIntent().getBooleanExtra(EXTRA_NEW_PROFILE,false);String serverType=store.serverType();boolean claudeBridge="Claude Code".equals(serverType);LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(Ui.BG);LinearLayout bar=new LinearLayout(this);bar.setGravity(Gravity.CENTER_VERTICAL);bar.setPadding(dp(2),0,dp(8),0);bar.setBackgroundColor(Ui.BAR);ImageButton back=Ui.icon(this,R.drawable.ic_back,"Back");back.setOnClickListener(v->onBackPressed());bar.addView(back,new LinearLayout.LayoutParams(dp(52),dp(56)));bar.addView(Ui.text(this,creating?"New profile":claudeBridge?"Claude Code bridge":"Hermes server",19,Ui.TEXT,true),new LinearLayout.LayoutParams(0,-2,1));root.addView(bar,match(56));ScrollView scroll=new ScrollView(this);LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(14),dp(16),dp(14),dp(32));
         LinearLayout status=new LinearLayout(this);status.setOrientation(LinearLayout.VERTICAL);status.setPadding(dp(18),dp(16),dp(18),dp(16));status.setBackground(Ui.gradient(this,0xff22272e,0xff1b1f24,16));TextView heading=Ui.text(this,"Direct connection",18,Ui.TEXT,true);status.addView(heading);TextView desc=Ui.text(this,claudeBridge?"Connect to your self-hosted Claude Code bridge. This version supports text chat and stopping runs.":"The phone connects to your Hermes API. Commands execute on your server, not on Android.",13,Ui.SUB,false);desc.setLineSpacing(0,1.18f);desc.setPadding(0,dp(5),0,dp(12));status.addView(desc);statusText=Ui.text(this,"●  NOT TESTED",11,Ui.FAINT,true);statusText.setLetterSpacing(.07f);status.addView(statusText);body.addView(status,match(-2));
         label(body,"PROFILE NAME");name=field(false);name.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_WORDS);name.setHint(creating?"Worker, Fitness, Alex's Hermes…":Profiles.defaultName(store.endpoint()));name.setText(creating?"":store.profileName().equals(Profiles.defaultName(store.endpoint()))?"":store.profileName());body.addView(name,match(56));
@@ -46,6 +46,7 @@ public final class ConnectionActivity extends Activity {
                 if (isFinishing() || isDestroyed()) return;
                 if (key.length() == 0) key.setText(api);
                 if (essToken.length() == 0) essToken.setText(essentials);
+                originalFields = fields();
                 saveButton.setEnabled(true);
                 testButton.setEnabled(true);
             });
@@ -90,7 +91,9 @@ public final class ConnectionActivity extends Activity {
         });
     }
     // An unconfigured Claude Code bridge has no way into the app; leaving goes back to Hermes.
-    @Override public void onBackPressed(){if(!creating&&"Claude Code".equals(store.serverType())&&store.apiKey().isEmpty())useHermes();else super.onBackPressed();}
+    private String[] fields(){return new String[]{name.getText().toString(),endpoint.getText().toString(),key.getText().toString(),creating?"":essBase.getText().toString(),creating?"":essToken.getText().toString()};}
+    @Override public void onBackPressed(){if(originalFields!=null&&!java.util.Arrays.equals(originalFields,fields()))Sheets.confirm(this,"Discard changes?","Your connection edits have not been saved.","Discard",true,this::leave);else leave();}
+    private void leave(){if(!creating&&"Claude Code".equals(store.serverType())&&store.apiKey().isEmpty())useHermes();else if(isTaskRoot()&&!store.apiKey().isEmpty())Ui.back(this);else super.onBackPressed();}
     private void useHermes(){store.serverType("Hermes");startActivity(new Intent(this,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TASK));finish();}
     private void setStatus(String text,int color){statusText.setText(text);statusText.setTextColor(color);}
     @Override protected void onDestroy(){super.onDestroy();network.shutdown();}

@@ -278,16 +278,17 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
     private View buildHeader() {
         LinearLayout bar = new LinearLayout(this); bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setPadding(dp(2), 0, dp(2), 0); bar.setBackgroundColor(Ui.BAR);
+        ImageButton back = Ui.icon(this, R.drawable.ic_back, "Back");
+        back.setOnClickListener(v -> onBackPressed());
+        bar.addView(back, new LinearLayout.LayoutParams(dp(48), dp(56)));
         ImageButton menu = Ui.icon(this, R.drawable.ic_menu, "Conversations"); menu.setOnClickListener(v -> showSessionsDrawer());
         bar.addView(menu, new LinearLayout.LayoutParams(dp(52), dp(56)));
-        TextView avatar = Ui.avatar(this, title, Ui.BLUE, 39); avatar.setContentDescription("Conversation info"); avatar.setOnClickListener(v -> showSessionInfo());
-        bar.addView(avatar, new LinearLayout.LayoutParams(dp(39), dp(39)));
         LinearLayout names = new LinearLayout(this); names.setOrientation(LinearLayout.VERTICAL); names.setPadding(dp(10), 0, 0, 0);
         titleView = Ui.text(this, title, 16, Ui.TEXT, true); titleView.setSingleLine(true); titleView.setEllipsize(TextUtils.TruncateAt.END);
         subView = Ui.text(this, modelLine(), 12, Ui.BLUE, false); subView.setSingleLine(true); subView.setEllipsize(TextUtils.TruncateAt.END);
         if (features().models) subView.setOnClickListener(v -> showModelPicker());
         names.addView(titleView); names.addView(subView);
-        names.setOnClickListener(v -> showSessionInfo());
+        names.setContentDescription("Conversation info"); names.setOnClickListener(v -> showSessionInfo());
         bar.addView(names, new LinearLayout.LayoutParams(0, -2, 1));
         accessView = Ui.text(this, "Full access", 11, Ui.AMBER, true);
         accessView.setPadding(dp(4), 0, dp(4), 0);
@@ -1079,7 +1080,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
 
     private void showSessionsDrawer() {
         drawerFilter = "all";
-        drawerDialog = new Dialog(this); drawerDialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        drawerDialog = new Dialog(this); drawerDialog.requestWindowFeature(Window.FEATURE_NO_TITLE); drawerDialog.setCanceledOnTouchOutside(true);
         LinearLayout root = new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setBackgroundColor(Ui.BAR);
         LinearLayout hero = new LinearLayout(this); hero.setGravity(Gravity.CENTER_VERTICAL);
         hero.setPadding(dp(18), dp(22), dp(16), dp(14)); hero.setBackground(Ui.gradient(this, 0xff262c34, 0xff1a1e24, 0));
@@ -1462,7 +1463,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
 
     /** A plain selectable copy of the message: reliable selection without fighting long-press handlers. */
     private void selectText(String text) {
-        Dialog d = new Dialog(this); d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        Dialog d = new Dialog(this); d.requestWindowFeature(Window.FEATURE_NO_TITLE); d.setCanceledOnTouchOutside(true);
         ScrollView sv = new ScrollView(this);
         TextView t = Ui.text(this, text, 15, Ui.TEXT, false);
         t.setTextIsSelectable(true); t.setPadding(dp(18), dp(18), dp(18), dp(18)); t.setLineSpacing(0, 1.15f);
@@ -1502,8 +1503,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
                 Sheets.Item.of(R.drawable.ic_file, 0xff916239, "Receipt", null, () -> { receiptPhoto = true; takePhoto(); }),
                 Sheets.Item.of(R.drawable.ic_home, 0xff318f88, "Shopping", null, () -> Sheets.input(this, "Add to shopping list", "What should Hermes add?", "", "Milk, bread…", items -> sendText("Add to my Home Assistant shopping list: " + items + ". Reply with the updated list.", false))),
                 Sheets.Item.of(R.drawable.ic_skills, 0xffb0793f, "Skills", null, () -> startActivity(new Intent(this, CatalogActivity.class).putExtra(CatalogActivity.EXTRA_SKILLS, true))),
-                Sheets.Item.of(R.drawable.ic_clock, 0xff916239, "Schedule", null, () -> startActivity(new Intent(this, JobsActivity.class).putExtra(JobsActivity.EXTRA_PROMPT, composer.getText().toString()))),
-                Sheets.Item.of(R.drawable.ic_new, 0xff4d675f, "New chat", null, () -> createSession("New conversation")));
+                Sheets.Item.of(R.drawable.ic_clock, 0xff916239, "Schedule", null, () -> startActivity(new Intent(this, JobsActivity.class).putExtra(JobsActivity.EXTRA_PROMPT, composer.getText().toString()))));
         Sheets.grid(this, "Add to message", tiles, visibleItems(
                 Sheets.Item.of(R.drawable.ic_next, 0xff3f82d0, "Next actions", "Prioritise the current context", () -> sendText("Give me the three highest-value next actions from our current context and offer to execute the first.", false)),
                 Sheets.Item.of(R.drawable.ic_server, 0xff4d675f, "Audit server", "Check critical homelab services", () -> sendText("Audit the homelab critical services now. Failures first.", false)),
@@ -1694,14 +1694,11 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
 
     private void showMore() {
         Sheets.Item[] tiles = {
-                Sheets.Item.of(R.drawable.ic_assistant, 0xff3f82d0, "Model", null, this::showModelPicker),
                 Sheets.Item.of(R.drawable.ic_edit, 0xff4d7fc4, "Rename", null, () -> prompt("Rename conversation", title, this::rename)),
                 Sheets.Item.of(R.drawable.ic_pin, 0xff7658b6, pinned ? "Unpin" : "Pin", null, this::togglePin),
                 Sheets.Item.of(R.drawable.ic_fork, 0xff916239, "Fork", null, () -> prompt("Fork conversation", title + " fork", this::forkSession)),
                 Sheets.Item.of(R.drawable.ic_share, 0xff318f88, "Export", null, this::shareTranscript),
-                Sheets.Item.of(R.drawable.ic_archive, 0xff4d675f, "Archive", null, this::archiveCurrent),
-                Sheets.Item.of(R.drawable.ic_info, 0xff5d6673, "Info", null, this::showSessionInfo),
-                Sheets.Item.of(R.drawable.ic_settings, 0xff5d56a0, "Settings", null, () -> startActivity(new Intent(this, SettingsActivity.class)))};
+                Sheets.Item.of(R.drawable.ic_archive, 0xff4d675f, "Archive", null, this::archiveCurrent)};
         if (features().deletes) Sheets.grid(this, title, visibleItems(tiles),
                 Sheets.Item.danger(R.drawable.ic_delete, "Delete conversation", "Remove the session and its transcript", this::deleteSession));
         else Sheets.grid(this, title, visibleItems(tiles));
@@ -1870,6 +1867,6 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         if (drawerDialog != null && drawerDialog.isShowing()) { drawerDialog.dismiss(); return; }
         if (replyBar.getVisibility() == View.VISIBLE) { clearReply(); return; }
         if (commandPanel.getVisibility() == View.VISIBLE) { commandPanel.setVisibility(View.GONE); return; }
-        moveTaskToBack(true);
+        if (isTaskRoot()) moveTaskToBack(true); else super.onBackPressed();
     }
 }
