@@ -1238,12 +1238,14 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         drawerChips.removeAllViews();
         int[] counts = new int[4];
         for (HermesApi.SessionInfo si : drawerSessions) { counts[0]++; String k = kindOf(si); counts[k.equals("chats") ? 1 : k.equals("auto") ? 2 : 3]++; }
-        String[][] chips = {{"all", "All"}, {"chats", "Chats"}, {"auto", "Auto"}, {"other", "Other"}, {"needs", "Needs you"}};
+        // {key, label, index into counts (all, chats, auto, other) or -1 for no count}; "Needs you" sits next to All.
+        String[][] chips = {{"all", "All", "0"}, {"needs", "Needs you", "-1"}, {"chats", "Chats", "1"}, {"auto", "Auto", "2"}, {"other", "Other", "3"}};
         for (int i = 0; i < chips.length; i++) {
-            if (i > 0 && i < 4 && counts[i] == 0) continue;
+            int ci = Integer.parseInt(chips[i][2]);
+            if (ci > 0 && counts[ci] == 0) continue;
             final String key = chips[i][0];
             boolean on = key.equals(drawerFilter);
-            TextView c = Ui.text(this, chips[i][1] + (i < 4 && counts[i] > 0 ? "  " + counts[i] : ""), 12.5f, on ? Color.WHITE : Ui.SUB, on);
+            TextView c = Ui.text(this, chips[i][1] + (ci >= 0 && counts[ci] > 0 ? "  " + counts[ci] : ""), 12.5f, on ? Color.WHITE : Ui.SUB, on);
             c.setGravity(Gravity.CENTER); c.setPadding(dp(10), 0, dp(10), 0);
             c.setBackground(on ? Ui.round(this, Ui.BLUE_DARK, 99) : Ui.stroke(this, Color.TRANSPARENT, Ui.LINE, 99));
             c.setOnClickListener(v -> { drawerFilter = key; renderDrawerChips(); renderDrawerList(drawerSearch == null ? "" : drawerSearch.getText().toString()); });
