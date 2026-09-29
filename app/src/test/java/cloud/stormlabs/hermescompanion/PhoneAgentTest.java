@@ -172,7 +172,7 @@ public class PhoneAgentTest {
         assertEquals(PhoneAgent.FastStepOp.CLICK, PhoneAgent.fastStepDecision("click", 0.75, "e0", 0.75));
         assertEquals(PhoneAgent.FastStepOp.STOP, PhoneAgent.fastStepDecision("click", 0.9, "e0", 0.74));
         assertEquals(PhoneAgent.FastStepOp.SCROLL_DOWN, PhoneAgent.fastStepDecision("scroll_down", 0.8, "", 0));
-        assertEquals(PhoneAgent.FastStepOp.BACK, PhoneAgent.fastStepDecision("back", 0.8, "", 0));
+        assertEquals(PhoneAgent.FastStepOp.STOP, PhoneAgent.fastStepDecision("back", 0.99, "", 0));
         assertEquals(PhoneAgent.FastStepOp.STOP, PhoneAgent.fastStepDecision("done", 0.99, "", 0));
         assertEquals(PhoneAgent.FastStepOp.STOP, PhoneAgent.fastStepDecision("planner", 0.99, "", 0));
         assertEquals(PhoneAgent.FastStepOp.STOP, PhoneAgent.fastStepDecision(null, 0.99, "", 0));

@@ -445,8 +445,8 @@ final class PhoneAgent implements RunManager.Observer {
             case "click": return targetConfidence >= TARGET_CONFIDENCE_MIN ? FastStepOp.CLICK : FastStepOp.STOP;
             case "scroll_down": return FastStepOp.SCROLL_DOWN;
             case "scroll_up": return FastStepOp.SCROLL_UP;
-            case "back": return FastStepOp.BACK;
-            default: return FastStepOp.STOP; // "done", "planner", or anything unrecognized
+            // "back" stays with Hermes: a wrong back undoes progress (seen: two confident backs right after opening Settings).
+            default: return FastStepOp.STOP; // "done", "planner", "back", or anything unrecognized
         }
     }
 
@@ -507,7 +507,6 @@ final class PhoneAgent implements RunManager.Observer {
                         .put("click", "tap one element to move the plan forward")
                         .put("scroll_down", "scroll down to see more of the screen")
                         .put("scroll_up", "scroll up to see more of the screen")
-                        .put("back", "go back to the previous screen")
                         .put("done", "the plan's current goal is already reached on this screen")
                         .put("planner", "needs typing, a choice, information, or anything unclear — hand back to Hermes"));
         JSONObject target = new JSONObject().put("type", "choice").put("instructions", "Which element to tap, if op is click.")
