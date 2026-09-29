@@ -278,7 +278,10 @@ final class MarkdownView {
         TextView save = Ui.text(a, "SAVE", 13, Color.WHITE, true);
         save.setPadding(dp(a, 16), dp(a, 10), dp(a, 16), dp(a, 10));
         save.setBackground(Ui.round(a, 0x66000000, 99));
-        save.setOnClickListener(v -> Toast.makeText(a, saveToGallery(a, bmp) ? "Saved to Pictures" : "Could not save", Toast.LENGTH_SHORT).show());
+        save.setOnClickListener(v -> DECODE.submit(() -> {
+            boolean saved = saveToGallery(a, bmp);
+            a.runOnUiThread(() -> Toast.makeText(a, saved ? "Saved to Pictures" : "Could not save", Toast.LENGTH_SHORT).show());
+        }));
         bar.addView(save);
         TextView close = Ui.text(a, "CLOSE", 13, Color.WHITE, true);
         close.setPadding(dp(a, 16), dp(a, 10), dp(a, 16), dp(a, 10));

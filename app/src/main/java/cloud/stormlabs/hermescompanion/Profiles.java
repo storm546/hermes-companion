@@ -71,13 +71,17 @@ final class Profiles {
                 for (String[] p : offered) {
                     String name = p[0].substring(0, 1).toUpperCase(Locale.ROOT) + p[0].substring(1);
                     items.add(Sheets.Item.of(R.drawable.ic_session, Ui.BLUE, name, "On this server · switch to it",
-                            () -> { store.addProfile(name, "Hermes", root + "/p/" + p[0], p[1]); restart(a); }));
+                            () -> new Thread(() -> { store.addProfile(name, "Hermes", root + "/p/" + p[0], p[1]); a.runOnUiThread(() -> restart(a)); }, "profiles-save").start()));
                 }
                 if (offered.size() > 1) items.add(Sheets.Item.of(R.drawable.ic_new, Ui.GREEN, "Add all " + offered.size(), "Keep " + store.profileName() + " open",
                         () -> {
-                            for (String[] p : offered) store.saveProfile(p[0].substring(0, 1).toUpperCase(Locale.ROOT) + p[0].substring(1), "Hermes", root + "/p/" + p[0], p[1]);
-                            android.widget.Toast.makeText(a, "Added " + offered.size() + " profiles", android.widget.Toast.LENGTH_SHORT).show();
-                            show(a);
+                            new Thread(() -> {
+                                for (String[] p : offered) store.saveProfile(p[0].substring(0, 1).toUpperCase(Locale.ROOT) + p[0].substring(1), "Hermes", root + "/p/" + p[0], p[1]);
+                                a.runOnUiThread(() -> {
+                                    android.widget.Toast.makeText(a, "Added " + offered.size() + " profiles", android.widget.Toast.LENGTH_SHORT).show();
+                                    show(a);
+                                });
+                            }, "profiles-save").start();
                         }));
                 items.add(Sheets.Item.of(R.drawable.ic_link, 0xff4d675f, "Another server", "Enter its URL and key", () -> manual(a)));
                 Sheets.actions(a, "Add profile", "Profiles on " + where(root), items.toArray(new Sheets.Item[0]));
@@ -102,7 +106,9 @@ final class Profiles {
     }
 
     static void switchTo(Activity a, String id) {
-        if (new SettingsStore(a).switchProfile(id)) restart(a);
+        new Thread(() -> {
+            if (new SettingsStore(a).switchProfile(id)) a.runOnUiThread(() -> restart(a));
+        }, "profiles-switch").start();
     }
 
     /** Every screen caches its client and session, so re-enter through the router with a clean task. */

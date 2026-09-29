@@ -104,20 +104,23 @@ final class Notifier {
     static void cancelWakePaused(Context c) { try { nm(c).cancel(ID_WAKE_PAUSED); } catch (Throwable ignored) {} }
 
     private static NotificationManager nm(Context c) { return (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE); }
-    private static int resultId(String sessionId) { return 5000 + (sessionId.hashCode() & 0xfff); }
-    private static int approvalId(String sessionId) { return 9000 + (sessionId.hashCode() & 0xfff); }
+    private static final int ID_RESULT = 5000, ID_APPROVAL = 9000, ID_PRESENCE = 13000, ID_DRAFT = 16000;
 
-    static int chatRequestCode(String profileId, String sessionId) {
-        return profileId == null ? sessionId.hashCode() : (profileId + "\u0000" + sessionId).hashCode();
+    static String sessionKey(String profileId, String sessionId) {
+        return (profileId == null ? "" : profileId) + "\u0000" + sessionId;
     }
+    static String resultTag(String profileId, String sessionId) { return "result:" + sessionKey(profileId, sessionId); }
+    static String approvalTag(String profileId, String sessionId) { return "approval:" + sessionKey(profileId, sessionId); }
+    static String presenceTag(String profileId, String sessionId) { return "presence:" + sessionKey(profileId, sessionId); }
+    static String draftTag(String key) { return "draft:" + key; }
 
     static PendingIntent openChat(Context c, String profileId, String sessionId, String title) {
         Intent i = new Intent(c, MainActivity.class).putExtra(MainActivity.EXTRA_OPEN_CHAT, true)
                 .putExtra(MainActivity.EXTRA_SESSION, sessionId).putExtra(ChatActivity.EXTRA_TITLE, title)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         forProfile(c, i, profileId);
-        if (profileId != null) i.setData(android.net.Uri.parse("hermes-chat:" + android.net.Uri.encode(profileId) + "/" + android.net.Uri.encode(sessionId)));
-        return PendingIntent.getActivity(c, chatRequestCode(profileId, sessionId), i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        i.setData(android.net.Uri.parse("hermes-chat:" + android.net.Uri.encode(sessionKey(profileId, sessionId))));
+        return PendingIntent.getActivity(c, 0, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
     /** Only this app's notifications may switch profile: MainActivity is exported, so the extra carries a secret. */
@@ -130,9 +133,9 @@ final class Notifier {
         Intent i = new Intent(c, RunActionReceiver.class).setAction(action).putExtra(RunActionReceiver.EXTRA_SESSION, sessionId);
         if (extra != null) i.putExtra(RunActionReceiver.EXTRA_CHOICE, extra);
         if (profileId != null) i.putExtra(MainActivity.EXTRA_PROFILE, profileId);
-        if (profileId != null) i.setData(android.net.Uri.parse("hermes-action:" + android.net.Uri.encode(profileId) + "/" + android.net.Uri.encode(sessionId)));
+        i.setData(android.net.Uri.parse("hermes-action:" + android.net.Uri.encode(action + "\u0000" + sessionKey(profileId, sessionId) + "\u0000" + extra)));
         int flags = PendingIntent.FLAG_UPDATE_CURRENT | (mutable && Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : PendingIntent.FLAG_IMMUTABLE);
-        return PendingIntent.getBroadcast(c, (action + (profileId == null ? "" : profileId) + sessionId + extra).hashCode(), i, flags);
+        return PendingIntent.getBroadcast(c, 0, i, flags);
     }
 
     static Notification.Builder builder(Context c, String channel) {
@@ -166,10 +169,10 @@ final class Notifier {
                 .setAutoCancel(true)
                 .setContentIntent(openChat(c, run.profileId, run.sessionId, run.sessionTitle));
         if (Build.VERSION.SDK_INT < 26) b.setPriority(Notification.PRIORITY_HIGH);
-        if (a.choices.contains("once")) b.addAction(new Notification.Action.Builder(null, "Allow once", action(c, RunActionReceiver.ACTION_APPROVE, null, run.sessionId, "once", false)).build());
-        if (a.choices.contains("session")) b.addAction(new Notification.Action.Builder(null, "This session", action(c, RunActionReceiver.ACTION_APPROVE, null, run.sessionId, "session", false)).build());
-        b.addAction(new Notification.Action.Builder(null, "Deny", action(c, RunActionReceiver.ACTION_APPROVE, null, run.sessionId, "deny", false)).build());
-        post(c, approvalId(run.sessionId), b.build());
+        if (a.choices.contains("once")) b.addAction(new Notification.Action.Builder(null, "Allow once", action(c, RunActionReceiver.ACTION_APPROVE, run.profileId, run.sessionId, "once", false)).build());
+        if (a.choices.contains("session")) b.addAction(new Notification.Action.Builder(null, "This session", action(c, RunActionReceiver.ACTION_APPROVE, run.profileId, run.sessionId, "session", false)).build());
+        b.addAction(new Notification.Action.Builder(null, "Deny", action(c, RunActionReceiver.ACTION_APPROVE, run.profileId, run.sessionId, "deny", false)).build());
+        post(c, approvalTag(run.profileId, run.sessionId), ID_APPROVAL, b.build());
     }
 
     static void result(Context c, RunManager.LiveRun run) {
@@ -189,13 +192,13 @@ final class Notifier {
         RemoteInput input = new RemoteInput.Builder(KEY_REPLY).setLabel("Reply to Hermes").build();
         b.addAction(new Notification.Action.Builder(null, "Reply", action(c, RunActionReceiver.ACTION_REPLY, run.profileId, run.sessionId, run.sessionTitle, true))
                 .addRemoteInput(input).build());
-        post(c, resultId(run.sessionId), b.build());
+        post(c, resultTag(run.profileId, run.sessionId), ID_RESULT, b.build());
     }
 
     static void presence(Context c, String title, String reply, String profileId, String sessionId) {
         String body = Markdown.plain(reply);
         if (body.length() > 4000) body = body.substring(0, 4000) + "…";
-        post(c, 13000 + (title.hashCode() & 0xfff), builder(c, CH_RESULTS)
+        post(c, presenceTag(profileId, sessionId), ID_PRESENCE, builder(c, CH_RESULTS)
                 .setContentTitle("Home · " + title).setContentText(body)
                 .setStyle(new Notification.BigTextStyle().bigText(body))
                 .setAutoCancel(true).setContentIntent(openChat(c, profileId, sessionId, "Home")).build());
@@ -249,14 +252,13 @@ final class Notifier {
         return PendingIntent.getActivity(c, (int) e.id, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
-    static void cancelResult(Context c, String sessionId) { try { nm(c).cancel(resultId(sessionId)); } catch (Throwable ignored) {} }
-    static void cancelApproval(Context c, String sessionId) { try { nm(c).cancel(approvalId(sessionId)); } catch (Throwable ignored) {} }
-
-    private static int draftId(String key) { return 16000 + (key.hashCode() & 0x7fff); }
+    static void cancelResult(Context c, String profileId, String sessionId) { try { nm(c).cancel(resultTag(profileId, sessionId), ID_RESULT); } catch (Throwable ignored) {} }
+    static void cancelApproval(Context c, String profileId, String sessionId) { try { nm(c).cancel(approvalTag(profileId, sessionId), ID_APPROVAL); } catch (Throwable ignored) {} }
 
     private static PendingIntent draftAction(Context c, String action, String key) {
         Intent i = new Intent(c, ReplyDraftReceiver.class).setAction(action).putExtra(ReplyDraftReceiver.KEY, key);
-        return PendingIntent.getBroadcast(c, (action + key).hashCode(), i,
+        i.setData(android.net.Uri.parse("hermes-draft:" + android.net.Uri.encode(action + "\u0000" + key)));
+        return PendingIntent.getBroadcast(c, 0, i,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
@@ -265,7 +267,7 @@ final class Notifier {
                 .setContentText("Message from " + sender).setAutoCancel(true)
                 .addAction(new Notification.Action.Builder(null, "Draft", draftAction(c, ReplyDraftReceiver.DRAFT, key)).build())
                 .build();
-        post(c, draftId(key), n);
+        post(c, draftTag(key), ID_DRAFT, n);
     }
 
     static void replyDraft(Context c, String key, String sender, String draft) {
@@ -274,20 +276,22 @@ final class Notifier {
                 .addAction(new Notification.Action.Builder(null, "Send", draftAction(c, ReplyDraftReceiver.SEND, key)).build())
                 .addAction(new Notification.Action.Builder(null, "Edit", draftAction(c, ReplyDraftReceiver.EDIT, key)).build())
                 .build();
-        post(c, draftId(key), n);
+        post(c, draftTag(key), ID_DRAFT, n);
     }
 
     static void replyError(Context c, String key, String error) {
-        post(c, draftId(key), builder(c, CH_DRAFTS).setContentTitle("Could not draft reply")
+        post(c, draftTag(key), ID_DRAFT, builder(c, CH_DRAFTS).setContentTitle("Could not draft reply")
                 .setContentText(error).setAutoCancel(true).build());
     }
 
-    static void cancelReplyDraft(Context c, String key) { try { nm(c).cancel(draftId(key)); } catch (Throwable ignored) {} }
+    static void cancelReplyDraft(Context c, String key) { try { nm(c).cancel(draftTag(key), ID_DRAFT); } catch (Throwable ignored) {} }
 
-    static void post(Context c, int id, Notification n) {
+    static void post(Context c, int id, Notification n) { post(c, null, id, n); }
+
+    static void post(Context c, String tag, int id, Notification n) {
         try {
             if (Build.VERSION.SDK_INT >= 33 && c.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return;
-            nm(c).notify(id, n);
+            nm(c).notify(tag, id, n);
         } catch (Throwable ignored) {}
     }
 }

@@ -42,7 +42,11 @@ public final class RunActionReceiver extends BroadcastReceiver {
             case ACTION_APPROVE: {
                 RunManager.LiveRun run = rm.active(session);
                 String choice = intent.getStringExtra(EXTRA_CHOICE);
-                if (run == null || choice == null) { Notifier.cancelApproval(c, session); return; }
+                if (run == null || choice == null) {
+                    String profile = run == null ? intent.getStringExtra(MainActivity.EXTRA_PROFILE) : run.profileId;
+                    Notifier.cancelApproval(c, profile == null ? new SettingsStore(c).profileId() : profile, session);
+                    return;
+                }
                 rm.approve(run, choice, r -> Toast.makeText(c, r.ok ? HermesApi.Approval.label(choice) : r.text, Toast.LENGTH_SHORT).show());
                 break;
             }
@@ -57,7 +61,7 @@ public final class RunActionReceiver extends BroadcastReceiver {
                 if (connection == null) { Toast.makeText(c, "Profile no longer available", Toast.LENGTH_SHORT).show(); return; }
                 AgentBackend api = Backends.create(connection.type, connection.endpoint, connection.key, session);
                 String title = intent.getStringExtra(EXTRA_CHOICE);
-                Notifier.cancelResult(c, session);
+                Notifier.cancelResult(c, profileId, session);
                 RunManager.LiveRun started = rm.start(api, profileId, session, title, text.toString().trim(), DeviceContext.systemMessage(c, store), text.toString().trim(), false);
                 if (started == null) Toast.makeText(c, "Hermes is still working on that conversation", Toast.LENGTH_SHORT).show();
                 break;

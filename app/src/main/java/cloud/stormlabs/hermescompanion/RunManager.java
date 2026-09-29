@@ -75,7 +75,7 @@ public final class RunManager {
 
     public void addObserver(Observer o) { if (!observers.contains(o)) observers.add(o); }
     public void removeObserver(Observer o) { observers.remove(o); }
-    public void setVisibleSession(String sessionId) { visibleSession = sessionId; if (sessionId != null) Notifier.cancelResult(app, sessionId); }
+    public void setVisibleSession(String sessionId) { visibleSession = sessionId; if (sessionId != null) Notifier.cancelResult(app, new SettingsStore(app).profileId(), sessionId); }
     public String visibleSession() { return visibleSession; }
 
     public synchronized LiveRun run(String sessionId) { return sessionId == null ? null : bySession.get(sessionId); }
@@ -172,7 +172,7 @@ public final class RunManager {
             HermesApi.Result r = runId == null ? HermesApi.Result.error("No run to approve") : run.api.approveRun(runId, choice, a == null ? null : a.requestId);
             if (r.ok) run.approval = null;
             main.post(() -> {
-                Notifier.cancelApproval(app, run.sessionId);
+                Notifier.cancelApproval(app, run.profileId, run.sessionId);
                 if (done != null) done.accept(r);
                 notifyObservers(run, UPDATE_TOOL);
             });
@@ -189,7 +189,7 @@ public final class RunManager {
                 if (!watched && run.approval != null) Notifier.approval(app, run);
                 break;
             case UPDATE_FINISHED: case UPDATE_ERROR:
-                Notifier.cancelApproval(app, run.sessionId);
+                Notifier.cancelApproval(app, run.profileId, run.sessionId);
                 if (!watched && !run.presence && !"Reply drafts".equals(run.sessionTitle)) Notifier.result(app, run);
                 break;
             default:

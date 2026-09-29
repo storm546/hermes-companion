@@ -40,6 +40,7 @@ public final class SettingsActivity extends Activity {
     private final List<TextView> sectionTitles = new ArrayList<>();
     private TextView connectionState;
     private final ExecutorService network = Executors.newSingleThreadExecutor();
+    private boolean hasApiKey;
 
     private int dp(int n) { return Ui.dp(this, n); }
     private LinearLayout.LayoutParams match(int h) { return new LinearLayout.LayoutParams(-1, h < 0 ? h : dp(h)); }
@@ -56,7 +57,13 @@ public final class SettingsActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         WakeWordService.ensure(this);
-        if (body != null) { render(); checkConnection(); }
+        if (body != null) {
+            render(); checkConnection();
+            network.submit(() -> {
+                boolean present = !store.apiKey().isEmpty();
+                runOnUiThread(() -> { hasApiKey = present; render(); });
+            });
+        }
     }
 
     private void build() {
@@ -572,7 +579,7 @@ public final class SettingsActivity extends Activity {
     private String pushStatusLabel() {
         if (Build.VERSION.SDK_INT >= 33 && !hasPermission(Manifest.permission.POST_NOTIFICATIONS))
             return "Notifications blocked — tap to allow";
-        if (store.apiKey().isEmpty()) return "Off";
+        if (!hasApiKey) return "Off";
         if (store.pushEnabled()) return "UnifiedPush via " + distributorLabel(store.pushDistributor());
         return "Polling every 15 min";
     }
@@ -664,7 +671,10 @@ public final class SettingsActivity extends Activity {
             new android.app.AlertDialog.Builder(this).setTitle("Delete on-device model?")
                     .setMessage("Removes the downloaded model. Auto will use your Whisper server again.")
                     .setNegativeButton("Cancel", null)
-                    .setPositiveButton("Delete", (dialog, which) -> { OnDeviceModel.delete(this); render(); })
+                    .setPositiveButton("Delete", (dialog, which) -> network.submit(() -> {
+                        OnDeviceModel.delete(this);
+                        runOnUiThread(this::render);
+                    }))
                     .show();
             return;
         }

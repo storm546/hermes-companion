@@ -24,11 +24,14 @@ import java.text.DateFormat;
 import java.util.Date;
 import java.util.List;
 import java.util.function.Consumer;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /** One place to pause phone actions, manage opt-ins and inspect their local history. */
 public final class PermissionCentreActivity extends Activity {
     private SettingsStore store;
     private LinearLayout body;
+    private final ExecutorService logWorker = Executors.newSingleThreadExecutor();
 
     private int dp(int n) { return Ui.dp(this, n); }
     private LinearLayout.LayoutParams match(int h) { return new LinearLayout.LayoutParams(-1, h < 0 ? h : dp(h)); }
@@ -151,15 +154,20 @@ public final class PermissionCentreActivity extends Activity {
         actions.addView(button("EXPORT", () -> export()), new LinearLayout.LayoutParams(dp(82), dp(48)));
         actions.addView(button("CLEAR", () -> Sheets.confirm(this, "Clear activity?",
                 "This removes the local log and the action cards in chat.", "Clear", true,
-                () -> { ActivityLog.clear(this); render(); })), new LinearLayout.LayoutParams(dp(72), dp(48)));
+                () -> logWorker.submit(() -> { ActivityLog.clear(this); runOnUiThread(this::render); }))), new LinearLayout.LayoutParams(dp(72), dp(48)));
         activity.addView(actions, match(48));
-        List<ActivityLog.Entry> entries = ActivityLog.recent(this, 100);
-        if (entries.isEmpty()) {
-            TextView empty = Ui.text(this, "No phone activity yet", 14, Ui.SUB, false);
-            empty.setPadding(dp(16), dp(16), dp(16), dp(20));
-            activity.addView(empty);
-        }
-        for (ActivityLog.Entry entry : entries) activity.addView(activityRow(entry), match(-2));
+        logWorker.submit(() -> {
+            List<ActivityLog.Entry> entries = ActivityLog.recent(this, 100);
+            runOnUiThread(() -> {
+                if (activity.getParent() == null) return;
+                if (entries.isEmpty()) {
+                    TextView empty = Ui.text(this, "No phone activity yet", 14, Ui.SUB, false);
+                    empty.setPadding(dp(16), dp(16), dp(16), dp(20));
+                    activity.addView(empty);
+                }
+                for (ActivityLog.Entry entry : entries) activity.addView(activityRow(entry), match(-2));
+            });
+        });
     }
 
     private LinearLayout section(String name) {
@@ -252,13 +260,17 @@ public final class PermissionCentreActivity extends Activity {
     }
 
     private void export() {
-        StringBuilder text = new StringBuilder("Hermes Companion activity\n\n");
-        for (ActivityLog.Entry entry : ActivityLog.recent(this, 100)) {
-            text.append(DateFormat.getDateTimeInstance().format(new Date(entry.ts))).append(" · ")
-                    .append(entry.kind).append(" · ").append(entry.ok ? "OK" : "FAILED").append(" · ")
-                    .append(entry.title).append('\n').append(entry.detail).append("\n\n");
-        }
-        startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain")
-                .putExtra(Intent.EXTRA_TEXT, text.toString()), "Export activity"));
+        logWorker.submit(() -> {
+            StringBuilder text = new StringBuilder("Hermes Companion activity\n\n");
+            for (ActivityLog.Entry entry : ActivityLog.recent(this, 100)) {
+                text.append(DateFormat.getDateTimeInstance().format(new Date(entry.ts))).append(" · ")
+                        .append(entry.kind).append(" · ").append(entry.ok ? "OK" : "FAILED").append(" · ")
+                        .append(entry.title).append('\n').append(entry.detail).append("\n\n");
+            }
+            runOnUiThread(() -> startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain")
+                    .putExtra(Intent.EXTRA_TEXT, text.toString()), "Export activity")));
+        });
     }
+
+    @Override protected void onDestroy() { super.onDestroy(); logWorker.shutdown(); }
 }
