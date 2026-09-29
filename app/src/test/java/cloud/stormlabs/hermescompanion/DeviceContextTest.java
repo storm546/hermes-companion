@@ -1,8 +1,6 @@
 package cloud.stormlabs.hermescompanion;
 
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
@@ -13,10 +11,7 @@ public class DeviceContextTest {
         assertEquals(block.lastIndexOf("[END SCREEN CONTENT]"), block.indexOf("[END SCREEN CONTENT]"));
     }
 
-    @Test public void screenBlockKeepsOriginalLimitAndSkipsBlankText() {
-        String block = DeviceContext.screenBlock("x".repeat(6001));
-        assertTrue(block.contains("x".repeat(6000)));
-        assertFalse(block.contains("x".repeat(6001)));
+    @Test public void screenBlockSkipsBlankText() {
         assertEquals("", DeviceContext.screenBlock(null));
         assertEquals("", DeviceContext.screenBlock(" \n "));
     }

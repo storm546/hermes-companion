@@ -498,7 +498,7 @@ public final class HermesVoiceSession extends VoiceInteractionSession implements
         resolveSession(() -> {
             List<String> images = (!automatic && useScreen && screenshotDataUrl != null) ? java.util.Collections.singletonList(screenshotDataUrl) : null;
             String screenForContext = !automatic && useScreen ? screenText : null;
-            String screenBlock = DeviceContext.screenBlock(screenForContext);
+            String screenBlock = DeviceContext.screenBlock(screenForContext == null ? null : screenForContext.substring(0, Math.min(6000, screenForContext.length())));
             String userText = text + (screenBlock.isEmpty() ? "" : "\n\n" + screenBlock);
             Object payload = ChatActivity.payload(userText, images);
             String systemMessage = DeviceContext.systemMessage(getContext(), store, voice);
