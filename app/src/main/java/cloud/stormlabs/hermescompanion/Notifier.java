@@ -213,10 +213,16 @@ final class Notifier {
     private static final int ID_EVENT_SUMMARY = 5999;
 
     /** A hermes-hub event pushed or polled in: alerts, jobs, briefings, proposals. */
+    /** Skills send alerts as "alert" with priority 4 (e.g. a failed deploy) and proposals as "proposal": both need the user. */
+    static boolean urgent(String type, String priority) {
+        if ("alert".equalsIgnoreCase(type) || "proposal".equalsIgnoreCase(type) || "high".equalsIgnoreCase(priority)) return true;
+        try { return Integer.parseInt(priority == null ? "" : priority.trim()) >= 4; } catch (NumberFormatException e) { return false; }
+    }
+
     static boolean event(Context c, HubApi.Event e) {
         if (e.body.trim().isEmpty()) return true;
         String profileId = new SettingsStore(c).mainProfileId();
-        boolean urgent = "5".equals(e.priority) || "high".equalsIgnoreCase(e.priority);
+        boolean urgent = urgent(e.type, e.priority);
         String title = e.title.isEmpty() ? "Hermes" : e.title;
         Notification.Builder b = builder(c, urgent ? CH_ALERTS : CH_EVENTS)
                 .setContentTitle(title)

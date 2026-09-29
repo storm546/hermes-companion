@@ -23,4 +23,13 @@ public class NotifierTest {
         run.actionsHandled = true;
         assertEquals("Ended early: step limit", Notifier.resultBody(run, true));
     }
+
+    @Test public void alertsProposalsAndHighPriorityAreUrgent() {
+        org.junit.Assert.assertTrue(Notifier.urgent("alert", "3"));
+        org.junit.Assert.assertTrue(Notifier.urgent("proposal", ""));
+        org.junit.Assert.assertTrue(Notifier.urgent("info", "4"));
+        org.junit.Assert.assertTrue(Notifier.urgent("info", "high"));
+        org.junit.Assert.assertFalse(Notifier.urgent("info", "3"));
+        org.junit.Assert.assertFalse(Notifier.urgent("done", null));
+    }
 }
