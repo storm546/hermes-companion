@@ -3,6 +3,7 @@ package cloud.stormlabs.hermescompanion;
 import static org.junit.Assert.assertEquals;
 
 import org.junit.Test;
+import org.json.JSONObject;
 
 public class DeviceActionTierTest {
     @Test public void everySupportedActionHasExpectedTier() {
@@ -10,10 +11,17 @@ public class DeviceActionTierTest {
             DeviceActions.Tier expected;
             if (DeviceActions.isQuery(type)) expected = DeviceActions.Tier.READ;
             else if ("call".equals(type) || "sms".equals(type) || "email".equals(type)
-                    || "share".equals(type) || "capture".equals(type)) expected = DeviceActions.Tier.SENSITIVE;
+                    || "share".equals(type) || "capture".equals(type) || "open_url".equals(type)) expected = DeviceActions.Tier.SENSITIVE;
             else expected = DeviceActions.Tier.LOCAL;
             assertEquals(type, expected, DeviceActions.tier(type));
         }
         assertEquals(DeviceActions.Tier.SENSITIVE, DeviceActions.tier("unknown"));
+    }
+
+    @Test public void openUrlSchemeSetsTier() throws Exception {
+        for (String url : new String[]{"https://example.com", "HTTP://example.com", "example.com"})
+            assertEquals(url, DeviceActions.Tier.LOCAL, DeviceActions.tier(new DeviceActions.Action("open_url", new JSONObject().put("url", url))));
+        for (String url : new String[]{"tel:123", "mailto:a@example.com", "sms:123", "geo:0,0", "market://details", "intent://scan", "javascript:alert(1)"})
+            assertEquals(url, DeviceActions.Tier.SENSITIVE, DeviceActions.tier(new DeviceActions.Action("open_url", new JSONObject().put("url", url))));
     }
 }

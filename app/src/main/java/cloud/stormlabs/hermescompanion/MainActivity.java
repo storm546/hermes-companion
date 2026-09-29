@@ -28,7 +28,7 @@ public final class MainActivity extends Activity {
     /** A notification from another profile: switch, then start over in a fresh task so no open screen keeps the old profile's client. */
     private boolean switchProfileForIntent(){
         Intent in=getIntent();String id=in.getStringExtra(EXTRA_PROFILE);String secret=in.getStringExtra(EXTRA_PROFILE_SECRET);
-        in.removeExtra(EXTRA_PROFILE);in.removeExtra(EXTRA_PROFILE_SECRET);
+        in.removeExtra(EXTRA_PROFILE);
         if(id==null||!store.intentSecret().equals(secret)||id.equals(store.profileId()))return false;
         if(!store.switchProfile(id)){in.removeExtra(EXTRA_SESSION);in.removeExtra(JobsActivity.EXTRA_JOB_ID);android.widget.Toast.makeText(this,"That profile was removed",android.widget.Toast.LENGTH_SHORT).show();return false;}
         startActivity(new Intent(in).setClass(this,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TASK));finish();return true;
@@ -80,6 +80,7 @@ public final class MainActivity extends Activity {
         String prompt=from.getStringExtra(ChatActivity.EXTRA_PROMPT);
         if(prompt!=null)i.putExtra(ChatActivity.EXTRA_PROMPT,prompt);
         i.putExtra(ChatActivity.EXTRA_AUTOSEND,from.getBooleanExtra(ChatActivity.EXTRA_AUTOSEND,true));
+        i.putExtra(EXTRA_PROFILE_SECRET,from.getStringExtra(EXTRA_PROFILE_SECRET));
         i.putExtra(ChatActivity.EXTRA_VOICE,from.getBooleanExtra(EXTRA_START_VOICE,from.getBooleanExtra(ChatActivity.EXTRA_VOICE,false)));
         java.util.ArrayList<android.net.Uri> images=from.getParcelableArrayListExtra(ChatActivity.EXTRA_IMAGES);
         if(images!=null&&!images.isEmpty()){

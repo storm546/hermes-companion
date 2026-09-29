@@ -83,6 +83,7 @@
             android:name=".ProvisionActivity"
             android:excludeFromRecents="true"
             android:exported="true"
+            android:permission="android.permission.DUMP"
             android:noHistory="true" />
 
         <activity

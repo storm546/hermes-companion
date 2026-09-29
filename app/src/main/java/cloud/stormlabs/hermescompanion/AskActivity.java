@@ -208,6 +208,7 @@ public final class AskActivity extends Activity {
                 .putExtra(MainActivity.EXTRA_OPEN_CHAT, true)
                 .putExtra(ChatActivity.EXTRA_PROMPT, prompt)
                 .putExtra(ChatActivity.EXTRA_AUTOSEND, autosend)
+                .putExtra(MainActivity.EXTRA_PROFILE_SECRET, new SettingsStore(this).intentSecret())
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         if (!images.isEmpty()) {
             i.putParcelableArrayListExtra(ChatActivity.EXTRA_IMAGES, images);

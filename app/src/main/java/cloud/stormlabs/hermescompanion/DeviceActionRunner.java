@@ -64,7 +64,7 @@ final class DeviceActionRunner {
         for (DeviceActions.Action a : actions) {
             Outcome result;
             try { result = paused ? refused(a, "Paused in the permission centre")
-                    : DeviceActions.tier(a.type) == DeviceActions.Tier.SENSITIVE && !sensitiveApproved
+                    : DeviceActions.tier(a) == DeviceActions.Tier.SENSITIVE && !sensitiveApproved
                     ? refused(a, "Needs confirmation in chat") : run(c, a); }
             catch (Throwable t) { result = new Outcome(a, false, a.describe() + " failed: " + (t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage())); }
             out.add(result);

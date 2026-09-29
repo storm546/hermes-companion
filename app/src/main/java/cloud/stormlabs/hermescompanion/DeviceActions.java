@@ -3,6 +3,7 @@ package cloud.stormlabs.hermescompanion;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -89,13 +90,22 @@ public final class DeviceActions {
 
     public enum Tier { READ, LOCAL, SENSITIVE }
 
+    public static Tier tier(Action action) {
+        if (!"open_url".equals(action.type)) return tier(action.type);
+        try {
+            String scheme = URI.create(action.str("url")).getScheme();
+            return scheme == null || "http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme)
+                    ? Tier.LOCAL : Tier.SENSITIVE;
+        } catch (IllegalArgumentException e) { return Tier.SENSITIVE; }
+    }
+
     public static Tier tier(String type) {
         if (isQuery(type)) return Tier.READ;
         switch (type) {
-            case "call": case "sms": case "email": case "share": case "capture":
+            case "call": case "sms": case "email": case "share": case "capture": case "open_url":
                 return Tier.SENSITIVE;
             case "set_timer": case "set_alarm": case "show_alarms": case "navigate": case "map_search":
-            case "open_url": case "web_search": case "open_app": case "calendar_event": case "play_music":
+            case "web_search": case "open_app": case "calendar_event": case "play_music":
             case "media": case "flashlight": case "volume": case "open_settings": case "copy": case "camera":
                 return Tier.LOCAL;
             default:

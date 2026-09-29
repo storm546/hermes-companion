@@ -236,7 +236,8 @@ public final class OpsActivity extends Activity {
                 runOnUiThread(() -> startActivity(new Intent(this, MainActivity.class)
                         .putExtra(MainActivity.EXTRA_OPEN_CHAT, true)
                         .putExtra(ChatActivity.EXTRA_PROMPT, prompt)
-                        .putExtra(ChatActivity.EXTRA_AUTOSEND, true)));
+                        .putExtra(ChatActivity.EXTRA_AUTOSEND, true)
+                        .putExtra(MainActivity.EXTRA_PROFILE_SECRET, new SettingsStore(this).intentSecret())));
             } catch (Exception e) { runOnUiThread(() -> toast("Could not load logs: " + HermesApi.friendly(e))); }
         });
     }

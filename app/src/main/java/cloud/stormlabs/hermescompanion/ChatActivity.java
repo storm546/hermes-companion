@@ -146,7 +146,8 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         ArrayList<Uri> images = intent.getParcelableArrayListExtra(EXTRA_IMAGES);
         if (images != null) for (Uri u : images) stageImage(u);
         String prompt = intent.getStringExtra(EXTRA_PROMPT);
-        boolean autosend = intent.getBooleanExtra(EXTRA_AUTOSEND, true);
+        boolean autosend = intent.getBooleanExtra(EXTRA_AUTOSEND, true)
+                && store.intentSecret().equals(intent.getStringExtra(MainActivity.EXTRA_PROFILE_SECRET));
         if (prompt != null && !prompt.trim().isEmpty()) {
             intent.removeExtra(EXTRA_PROMPT);
             if (autosend && (images == null || images.isEmpty())) ui.postDelayed(() -> sendText(prompt, false), 250);
@@ -882,7 +883,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
             results.addAll(DeviceActionRunner.runAll(this, java.util.Collections.singletonList(action), run.sessionId, key));
             runPendingActions(run, index + 1, results);
         };
-        if (DeviceActions.tier(action.type) != DeviceActions.Tier.SENSITIVE || store.agentPaused()) {
+        if (DeviceActions.tier(action) != DeviceActions.Tier.SENSITIVE || store.agentPaused()) {
             refused.run();
         } else {
             Confirm.strong(this, action.describe(), () -> {

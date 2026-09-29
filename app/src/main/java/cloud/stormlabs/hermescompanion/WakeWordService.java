@@ -432,7 +432,8 @@ public final class WakeWordService extends Service {
         // the background, so transcribe here and offer the result as a heads-up the user taps.
         String text = "";
         if (heard) try { text = stripWake(SpeechRecognition.transcribe(this, new SettingsStore(this), pcm)); } catch (Exception ignored) { }
-        Intent open = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        Intent open = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                .putExtra(MainActivity.EXTRA_PROFILE_SECRET, new SettingsStore(this).intentSecret());
         if (text.isEmpty()) open.putExtra(MainActivity.EXTRA_START_VOICE, true); else open.putExtra(ChatActivity.EXTRA_PROMPT, text);
         Notifier.wakeHeard(this, open, text);
         try { startActivity(open); } catch (Throwable ignored) { }

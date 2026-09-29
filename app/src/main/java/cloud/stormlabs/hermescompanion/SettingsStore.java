@@ -112,6 +112,7 @@ public final class SettingsStore {
         catch (Exception e) { throw new IllegalStateException("Could not protect API key", e); }
         SharedPreferences.Editor e = prefs.edit();
         clearSlots(e);
+        e.remove("hub_url");
         e.putString("profiles", saved.toString())
                 .putString("profile_id", UUID.randomUUID().toString()).putString("profile_name", name == null ? "" : name.trim())
                 .putString("server_type", type).putString(keyFor("endpoint", type), UrlUtils.normalize(endpoint))
@@ -163,6 +164,7 @@ public final class SettingsStore {
         String type = target.optString("type", "Hermes");
         SharedPreferences.Editor e = prefs.edit();
         clearSlots(e);
+        e.putString("hub_url", target.optString("hub_url", ""));
         JSONObject slots = target.optJSONObject("slots");
         for (String t : SERVER_TYPES) {
             JSONObject slot = slots != null ? slots.optJSONObject(t) : t.equals(type) ? target : null;
@@ -209,7 +211,7 @@ public final class SettingsStore {
             }
             o.put("id", profileId()).put("name", prefs.getString("profile_name", "")).put("type", type).put("endpoint", endpoint())
                     .put("key", prefs.getString(keyFor("api_key", type), "")).put("session", prefs.getString(keyFor("session", type), ""))
-                    .put("assistant_session", prefs.getString("assistant_session", "")).put("slots", slots);
+                    .put("assistant_session", prefs.getString("assistant_session", "")).put("hub_url", prefs.getString("hub_url", "")).put("slots", slots);
         } catch (Exception ignored) { }
         return o;
     }

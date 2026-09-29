@@ -768,16 +768,33 @@ public class HermesApi implements AgentBackend {
 
     /** Fetch raw bytes (images referenced by http URL in a reply), with auth when it is our server. */
     public byte[] fetchBytes(String url, int maxBytes) throws Exception {
-        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        URL target = new URL(url);
+        HttpURLConnection c = (HttpURLConnection) target.openConnection();
         c.setConnectTimeout(15_000); c.setReadTimeout(30_000);
-        if (!base.isEmpty() && url.startsWith(base)) c.setRequestProperty("Authorization", "Bearer " + key);
-        int code = c.getResponseCode();
-        if (code < 200 || code >= 300) throw new IllegalStateException("HTTP " + code);
-        try (InputStream in = c.getInputStream()) {
-            ByteArrayOutputStream out = new ByteArrayOutputStream(); byte[] buf = new byte[16384]; int n;
-            while ((n = in.read(buf)) > 0) { out.write(buf, 0, n); if (out.size() > maxBytes) throw new IllegalStateException("Too large"); }
-            return out.toByteArray();
+        if (sameServer(base, target)) {
+            c.setRequestProperty("Authorization", "Bearer " + key);
+            c.setInstanceFollowRedirects(false);
+        }
+        try {
+            int code = c.getResponseCode();
+            if (code < 200 || code >= 300) throw new IllegalStateException("HTTP " + code);
+            try (InputStream in = c.getInputStream()) {
+                ByteArrayOutputStream out = new ByteArrayOutputStream(); byte[] buf = new byte[16384]; int n;
+                while ((n = in.read(buf)) > 0) { out.write(buf, 0, n); if (out.size() > maxBytes) throw new IllegalStateException("Too large"); }
+                return out.toByteArray();
+            }
         } finally { c.disconnect(); }
+    }
+
+    static boolean sameServer(String base, URL target) throws Exception {
+        if (base == null || base.isEmpty()) return false;
+        URL server = new URL(base);
+        if (target.toURI().getRawUserInfo() != null || server.toURI().getRawUserInfo() != null) return false;
+        String scheme = target.getProtocol();
+        return ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme))
+                && scheme.equalsIgnoreCase(server.getProtocol()) && target.getHost().equalsIgnoreCase(server.getHost())
+                && (target.getPort() < 0 ? target.getDefaultPort() : target.getPort())
+                == (server.getPort() < 0 ? server.getDefaultPort() : server.getPort());
     }
 
     private HttpURLConnection open(String method, String endpoint) throws Exception {
