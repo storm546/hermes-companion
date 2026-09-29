@@ -267,7 +267,13 @@ public final class DeviceActions {
                 + "- tap {target} (visible text, description or id; requires confirmation)\n"
                 + "- type {target, text} (requires confirmation; password text is masked in confirmations and logs)\n"
                 + "- scroll {direction up|down} (requires confirmation)\n"
-                + "- back {}\n- home {}\n- recents {}\n- notifications {}\n" : "")
+                + "- back {}\n- home {}\n- recents {}\n- notifications {}\n"
+                + "\nAGENT TASKS: for a task needing several screen steps, do one step or a few safe consecutive ones per reply, "
+                + "then stop there (no more device blocks). You'll get a message starting with \"[PHONE RESULTS]\" with each "
+                + "step's outcome and the new screen — use its targets/ids/text, not guesses, for the next step. Open the app "
+                + "first if it isn't already in front. When the task is fully done, reply with a short summary and no device "
+                + "block; if you need a choice or information from the user, ask in plain text with no device block instead "
+                + "of guessing. Never guess passwords or payment details.\n" : "")
                 + "A query may be refused if the user hasn't allowed that data; then work with what you have or ask them. "
                 + "When you only need information, emit just the query blocks and a short line like \"Checking your calendar…\"; "
                 + "do the actions in your next reply once you have the results. Keep chains short (a few steps).\n"

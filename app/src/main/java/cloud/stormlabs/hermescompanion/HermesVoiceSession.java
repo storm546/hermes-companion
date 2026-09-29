@@ -582,9 +582,18 @@ public final class HermesVoiceSession extends VoiceInteractionSession implements
 
     private void finishRun(RunManager.LiveRun run) {
         render(run);
+        if (PhoneAgent.isRunning(run.sessionId)) { if (currentRun == run) currentRun = null; runs.forget(run.sessionId); return; }
         boolean screenConfirmation = false;
         String followUp = null;
         if (!run.actionsHandled) {
+            if (PhoneAgent.shouldStart(run)) {
+                run.actionsHandled = true;
+                PhoneAgent.start(getContext(), api, run);
+                if (currentRun == run) currentRun = null;
+                runs.forget(run.sessionId);
+                hide(); // don't cover the app while the agent works
+                return;
+            }
             run.actionsHandled = true;
             if (!run.pendingActions.isEmpty()) {
                 List<DeviceActions.Action> screenSteps = new ArrayList<>();

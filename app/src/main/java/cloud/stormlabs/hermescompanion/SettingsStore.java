@@ -312,6 +312,9 @@ public final class SettingsStore {
     /** How many query → result rounds Hermes may chain on its own before waiting for the user. */
     public int agentRounds() { return prefs.getInt("agent_rounds", 3); }
     public void agentRounds(int v) { prefs.edit().putInt("agent_rounds", v).apply(); }
+    /** How many on-screen steps a background PhoneAgent task may take before it stops itself. */
+    public int agentSteps() { return prefs.getInt("agent_steps", 25); }
+    public void agentSteps(int v) { prefs.edit().putInt("agent_steps", Math.max(1, v)).apply(); }
 
     public String history() { return prefs.getString("history", "[]"); }
     public void history(String value) { prefs.edit().putString("history", value).apply(); }

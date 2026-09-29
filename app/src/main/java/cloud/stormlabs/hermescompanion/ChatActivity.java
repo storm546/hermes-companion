@@ -165,6 +165,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         resumed = true;
         runs.addObserver(this);
         runs.setVisibleSession(sessionId);
+        PhoneAgent.attachFallback(this, sessionId);
         attachLiveRun();
         PushPoller.schedule(this);
         PushPoller.pollOnce(this);
@@ -175,6 +176,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         resumed = false;
         runs.setVisibleSession(null);
         runs.removeObserver(this);
+        PhoneAgent.detachFallback(this);
         saveDraft();
     }
 
@@ -855,10 +857,14 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
             systemBubble(why, "cancelled".equals(o.status) ? Ui.SUB : Ui.AMBER);
         }
         if (!run.actionsHandled) {
-            run.actionsHandled = true;
-            if (!run.pendingActions.isEmpty()) {
-                runPendingActions(run, 0, new ArrayList<>());
-            } else loadMessages(false);
+            if (PhoneAgent.isRunning(run.sessionId)) {
+                loadMessages(false);
+            } else {
+                run.actionsHandled = true;
+                if (PhoneAgent.shouldStart(run)) { PhoneAgent.start(this, api, run); loadMessages(false); }
+                else if (!run.pendingActions.isEmpty()) runPendingActions(run, 0, new ArrayList<>());
+                else loadMessages(false);
+            }
         } else loadMessages(false);
         if (run.voice && !run.spoken && store.speakReplies()) { run.spoken = true; speak(Markdown.speakable(run.finalText()), store.conversationMode()); }
         runs.forget(sessionId);

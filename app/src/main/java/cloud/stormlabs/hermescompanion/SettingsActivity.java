@@ -160,6 +160,8 @@ public final class SettingsActivity extends Activity {
                 store.assistantOwnSession(), checked -> store.assistantOwnSession(checked));
         addRow(assistant, R.drawable.ic_bolt, 0xff3f82d0, "Agent steps",
                 store.agentRounds() + " automatic phone lookups in a row before Hermes waits for you", false, v -> pickAgentRounds());
+        addRow(assistant, R.drawable.ic_bolt, 0xff3f82d0, "Max agent task steps",
+                store.agentSteps() + " on-screen steps before a phone-agent task stops itself", false, v -> pickAgentSteps());
 
         LinearLayout data = section("WHAT HERMES MAY READ ON THIS PHONE");
         addToggle(data, R.drawable.ic_clock, 0xff916239, "Calendar",
@@ -403,6 +405,14 @@ public final class SettingsActivity extends Activity {
 
     private Sheets.Item roundsItem(int n, int current) {
         return Sheets.Item.of(R.drawable.ic_bolt, 0xff3f82d0, n + (n == 1 ? " step" : " steps"), n == current ? "Current" : null, () -> { store.agentRounds(n); render(); });
+    }
+
+    private void pickAgentSteps() {
+        Sheets.input(this, "Max agent task steps", "How many on-screen steps a phone-agent task may take before it stops and waits for you",
+                String.valueOf(store.agentSteps()), "Steps", value -> {
+                    try { store.agentSteps(Integer.parseInt(value)); render(); }
+                    catch (NumberFormatException e) { Toast.makeText(this, "Enter a whole number", Toast.LENGTH_SHORT).show(); }
+                });
     }
 
     private void onContactsRowClicked() {
