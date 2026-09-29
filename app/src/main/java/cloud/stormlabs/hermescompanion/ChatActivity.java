@@ -1875,7 +1875,12 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         }
         return null;
     }
-    void answerProposal(String id, boolean approved) { sendText((approved ? "Approved #" : "Rejected #") + id, false); }
+    void answerProposal(String id, boolean approved) {
+        if (busy()) { toast("Wait for Hermes to finish, then answer"); renderMessages(false); return; }
+        // Bare text via the retry path: no reply quote or attachments, so proposalAnswer() matches it later.
+        String text = (approved ? "Approved #" : "Rejected #") + id;
+        sendText(text, false, false, payload(text, new ArrayList<>()), DeviceContext.systemMessage(this, store, false));
+    }
 
     private void systemNote(String content) {
         String text = content.contains("network error") ? "Reply was interrupted · Hermes continued"

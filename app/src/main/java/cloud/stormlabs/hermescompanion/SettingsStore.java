@@ -271,6 +271,16 @@ public final class SettingsStore {
     static boolean showScreenControlReminder(boolean wasConnected, boolean connected, boolean dismissed) {
         return wasConnected && !connected && !dismissed;
     }
+    /** False if event id was already notified; otherwise records it (last 200 ids). */
+    public synchronized boolean markEventNotified(long id) {
+        String seen = prefs.getString("notified_events", ""), key = "," + id + ",";
+        if (("," + seen + ",").contains(key)) return false;
+        String next = seen.isEmpty() ? String.valueOf(id) : seen + "," + id;
+        String[] parts = next.split(",");
+        if (parts.length > 200) next = String.join(",", java.util.Arrays.copyOfRange(parts, parts.length - 200, parts.length));
+        prefs.edit().putString("notified_events", next).apply();
+        return true;
+    }
     /** Conversations with an approval request (```proposal) still waiting for the user: feeds the "Needs you" filter. */
     public java.util.Set<String> pendingProposals() { return new java.util.HashSet<>(prefs.getStringSet("pending_proposals", java.util.Collections.emptySet())); }
     public void pendingProposal(String sessionId, boolean pending) {

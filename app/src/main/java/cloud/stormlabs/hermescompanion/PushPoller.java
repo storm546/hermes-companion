@@ -49,10 +49,7 @@ public final class PushPoller extends JobService {
             if (store.apiKey().isEmpty()) return;
             String hub = store.hubUrl();
             long since = store.lastEventId(hub);
-            if (!Notifier.canPost(c)) {
-                store.markEventCursorInitialized(hub);
-                return;
-            }
+            if (!Notifier.canPost(c)) return; // stay uninitialised: once allowed, start at the newest event, not history
             HubApi api = new HubApi(hub, store.hubKey());
             if (!store.eventCursorInitialized(hub) && since <= 0) {
                 long newest = since;
@@ -75,7 +72,7 @@ public final class PushPoller extends JobService {
             }
             List<HubApi.Event> fresh = newEvents(events, since);
             int hidden = fresh.size() > 3 ? fresh.size() - 2 : 0;
-            for (int i = hidden; i < fresh.size(); i++) if (!Notifier.event(c, fresh.get(i))) return;
+            for (int i = hidden; i < fresh.size(); i++) Notifier.event(c, fresh.get(i)); // one failed post must not stall the cursor
             if (!fresh.isEmpty()) Notifier.eventSummary(c, hidden);
             if (newest > since) store.lastEventId(hub, newest);
         } catch (Exception ignored) { /* try again next interval */ }

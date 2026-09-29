@@ -221,6 +221,8 @@ final class Notifier {
 
     static boolean event(Context c, HubApi.Event e) {
         if (e.body.trim().isEmpty()) return true;
+        // Push and the 15-minute poll can both deliver an event; show it once even after it was dismissed.
+        if (!new SettingsStore(c).markEventNotified(e.id)) return true;
         String profileId = new SettingsStore(c).mainProfileId();
         boolean urgent = urgent(e.type, e.priority);
         String title = e.title.isEmpty() ? "Hermes" : e.title;

@@ -31,6 +31,7 @@ import java.util.concurrent.Executors;
 /** Personal Home Assistant commands and opt-in place automations. */
 public final class HomeActivity extends Activity implements RunManager.Observer {
     private TextView addPlaceButton;
+    private int locationRequest; // ties the 20 s timeout to the request that started it
     private static final int FINE = 301, BACKGROUND = 302;
     private final ExecutorService network = Executors.newSingleThreadExecutor();
     private SettingsStore store;
@@ -210,8 +211,9 @@ public final class HomeActivity extends Activity implements RunManager.Observer 
         Location recent = recentFix(lm);
         if (recent != null) { newPlaceAt(recent); return; }
         if (addPlaceButton != null) { addPlaceButton.setText("Finding your location…"); addPlaceButton.setEnabled(false); }
+        final int request = ++locationRequest;
         getWindow().getDecorView().postDelayed(() -> {
-            if (locationRequestClosed || isFinishing() || isDestroyed()) return;
+            if (request != locationRequest || locationRequestClosed || isFinishing() || isDestroyed()) return;
             if (locationCancellation != null) locationCancellation.cancel();
             if (locationListener != null) lm.removeUpdates(locationListener);
             newPlaceAt(null);

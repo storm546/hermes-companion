@@ -71,7 +71,10 @@ public final class ReplyDraftReceiver extends BroadcastReceiver {
                         }
                     };
                     runs.addObserver(observer);
-                    if (runs.start(api, session, "Reply drafts", prompt, DRAFT_SYSTEM, prompt) == null) {
+                    RunManager.LiveRun started = runs.start(api, session, "Reply drafts", prompt, DRAFT_SYSTEM, prompt);
+                    // Before any observer (an open "Reply drafts" chat included) can run its device actions.
+                    if (started != null) started.actionsHandled = true;
+                    if (started == null) {
                         runs.removeObserver(observer);
                         Notifier.replyError(c, key, "Hermes is already drafting a reply");
                     }
