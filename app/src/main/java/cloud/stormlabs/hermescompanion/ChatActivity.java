@@ -294,6 +294,12 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         titleView = Ui.text(this, title, 16, Ui.TEXT, true); titleView.setSingleLine(true); titleView.setEllipsize(TextUtils.TruncateAt.END);
         subView = Ui.text(this, modelLine(), 12, Ui.BLUE, false); subView.setSingleLine(true); subView.setEllipsize(TextUtils.TruncateAt.END);
         if (features().models) subView.setOnClickListener(v -> showModelPicker());
+        // Renames and auto-titles only touch titleView; keep the avatar's initial in step.
+        titleView.addTextChangedListener(new TextWatcher() {
+            public void beforeTextChanged(CharSequence x, int a, int b, int c) {}
+            public void onTextChanged(CharSequence x, int a, int b, int c) {}
+            public void afterTextChanged(Editable e) { String t = e.toString().trim(); avatar.setText(t.isEmpty() ? "H" : t.substring(0, 1).toUpperCase(Locale.ROOT)); }
+        });
         names.addView(titleView); names.addView(subView);
         names.setContentDescription("Conversation info"); names.setOnClickListener(v -> showSessionInfo());
         bar.addView(names, new LinearLayout.LayoutParams(0, -2, 1));
