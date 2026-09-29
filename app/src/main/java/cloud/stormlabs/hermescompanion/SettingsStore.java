@@ -28,8 +28,13 @@ public final class SettingsStore {
     /** Appended to the legacy pref name for any server type other than Hermes. */
     private static final String CLAUDE_CODE_SUFFIX = ".claude_code";
     private final SharedPreferences prefs;
+    /** Debug builds (what the test and user phones run for now) default to Full access. */
+    private final boolean debuggable;
 
-    public SettingsStore(Context context) { prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE); }
+    public SettingsStore(Context context) {
+        prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        debuggable = (context.getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0;
+    }
 
     /**
      * Per-server-type storage key. Hermes keeps the original, unsuffixed name so upgrades from
@@ -240,7 +245,7 @@ public final class SettingsStore {
     public void deviceActions(boolean v) { prefs.edit().putBoolean("device_actions", v).apply(); }
     public boolean agentPaused() { return prefs.getBoolean("agent_paused", false); }
     public void agentPaused(boolean v) { prefs.edit().putBoolean("agent_paused", v).apply(); }
-    public String actionMode() { return prefs.getString("action_mode", "Ask"); }
+    public String actionMode() { return prefs.getString("action_mode", debuggable ? "Full access" : "Ask"); }
     public void actionMode(String v) { prefs.edit().putString("action_mode", v).apply(); }
     public boolean shareDeviceContext() { return prefs.getBoolean("device_context", true); }
     public void shareDeviceContext(boolean v) { prefs.edit().putBoolean("device_context", v).apply(); }
