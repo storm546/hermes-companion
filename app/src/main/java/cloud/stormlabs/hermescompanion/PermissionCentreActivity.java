@@ -88,6 +88,7 @@ public final class PermissionCentreActivity extends Activity {
         toggle(access, "Phone context", "Time, battery and network sent with a turn", store.shareDeviceContext(), store::shareDeviceContext);
         toggle(access, "Location", "Approximate location when available", store.shareLocation(), store::shareLocation);
         toggle(access, "Screen context", "Visible text when you invoke the assistant", store.useScreenContext(), store::useScreenContext);
+        toggle(access, "Screen content", "Read current screen when asked; requires screen control", store.allowScreenContent(), store::allowScreenContent);
         toggle(access, "Calendar", "Read upcoming events", store.allowCalendar(), store::allowCalendar);
         toggle(access, "Contacts", "Find people to call or message", store.allowContacts(), store::allowContacts);
         toggle(access, "Clipboard", "Read copied text when asked", store.allowClipboard(), store::allowClipboard);

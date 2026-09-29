@@ -890,6 +890,34 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         }
         DeviceActions.Action action = run.pendingActions.get(index);
         String key = replyKey(run.sessionId, run.finalText());
+        if (DeviceActions.isScreenStep(action.type) && !store.agentPaused()) {
+            if (!HermesAccessibilityService.enabled()) {
+                results.addAll(DeviceActionRunner.runAll(this, java.util.Collections.singletonList(action), run.sessionId, key));
+                runPendingActions(run, index + 1, results);
+                return;
+            }
+            int end = index + 1;
+            while (end < run.pendingActions.size() && DeviceActions.isScreenStep(run.pendingActions.get(end).type)) end++;
+            final int next = end;
+            List<DeviceActions.Action> steps = run.pendingActions.subList(index, end);
+            String app = HermesAccessibilityService.currentApp();
+            if ("Unknown app".equals(app)) {
+                results.addAll(DeviceActionRunner.runAll(this, steps, run.sessionId, key));
+                runPendingActions(run, next, results);
+                return;
+            }
+            StringBuilder detail = new StringBuilder("App: ").append(app);
+            for (DeviceActions.Action step : steps) detail.append("\n").append(step.describe());
+            Runnable refusedSteps = () -> {
+                results.addAll(DeviceActionRunner.runAll(this, steps, run.sessionId, key));
+                runPendingActions(run, next, results);
+            };
+            Confirm.strong(this, "Screen steps in " + app, detail.toString(), () -> {
+                results.addAll(DeviceActionRunner.runAll(this, steps, run.sessionId, key, true, app));
+                runPendingActions(run, next, results);
+            }, refusedSteps);
+            return;
+        }
         if (DeviceActions.isQuery(action.type)) {
             network.submit(() -> {
                 List<DeviceActionRunner.Outcome> done = DeviceActionRunner.runAll(this,
@@ -950,7 +978,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         if (!pendingFiles.isEmpty()) shown += (shown.isEmpty() ? "" : "\n") + "📎 " + pendingFiles.size() + " file" + (pendingFiles.size() == 1 ? "" : "s");
         lastDraft = text;
         clearAttachments();
-        RunManager.LiveRun run = runs.start(api, sessionId, title, payload, DeviceContext.systemMessage(this, store, voice, null), shown);
+        RunManager.LiveRun run = runs.start(api, sessionId, title, payload, DeviceContext.systemMessage(this, store, voice), shown);
         if (run == null) { toast("Hermes is already working here"); return; }
         if (newTitle != null) {
             final String sid = sessionId;

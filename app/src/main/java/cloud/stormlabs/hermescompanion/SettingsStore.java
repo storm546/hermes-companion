@@ -254,6 +254,8 @@ public final class SettingsStore {
     public void assistantOwnSession(boolean v) { prefs.edit().putBoolean("assistant_own_session", v).apply(); }
     public boolean useScreenContext() { return prefs.getBoolean("screen_context", true); }
     public void useScreenContext(boolean v) { prefs.edit().putBoolean("screen_context", v).apply(); }
+    public boolean allowScreenContent() { return prefs.getBoolean("screen_content", false); }
+    public void allowScreenContent(boolean v) { prefs.edit().putBoolean("screen_content", v).apply(); }
     public float speechRate() { return prefs.getFloat("speech_rate", 1.0f); }
     public void speechRate(float v) { prefs.edit().putFloat("speech_rate", v).apply(); }
     /** Default landing lane: false opens the chat even when Essentials capture is configured. */

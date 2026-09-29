@@ -150,6 +150,9 @@ public final class SettingsActivity extends Activity {
         addToggle(assistant, R.drawable.ic_screen, 0xff318f88, "Use screen context",
                 "Assistant overlay can read what's on screen", store.useScreenContext(),
                 checked -> store.useScreenContext(checked));
+        addRow(assistant, R.drawable.ic_screen, 0xff318f88, "Screen control",
+                (HermesAccessibilityService.enabled() ? "Enabled" : "Off") + " · Reads and taps on request. Sideloaded? Allow restricted settings in App info.", false,
+                v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
         addToggle(assistant, R.drawable.ic_session, 0xff7658b6, "Separate assistant conversation",
                 "Assistant gesture uses its own \"Assistant\" chat instead of the last one",
                 store.assistantOwnSession(), checked -> store.assistantOwnSession(checked));
@@ -166,6 +169,8 @@ public final class SettingsActivity extends Activity {
         addToggle(data, R.drawable.ic_copy, 0xff5d56a0, "Clipboard",
                 "Read what you copied when you ask about it", store.allowClipboard(),
                 checked -> store.allowClipboard(checked));
+        addToggle(data, R.drawable.ic_screen, 0xff318f88, "Screen content",
+                "Read current screen only when asked and screen control is enabled", store.allowScreenContent(), store::allowScreenContent);
         TextView note = Ui.text(this, "Apps list, battery and next alarm are always available. Everything read is shown in the chat as it happens.", 12, Ui.FAINT, false);
         note.setPadding(dp(10), dp(8), dp(10), 0);
         body.addView(note);

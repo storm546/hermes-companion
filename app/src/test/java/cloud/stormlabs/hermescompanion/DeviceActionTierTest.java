@@ -11,7 +11,8 @@ public class DeviceActionTierTest {
             DeviceActions.Tier expected;
             if (DeviceActions.isQuery(type)) expected = DeviceActions.Tier.READ;
             else if ("call".equals(type) || "sms".equals(type) || "email".equals(type)
-                    || "share".equals(type) || "capture".equals(type) || "open_url".equals(type)) expected = DeviceActions.Tier.SENSITIVE;
+                    || "share".equals(type) || "capture".equals(type) || "open_url".equals(type)
+                    || DeviceActions.isScreenStep(type)) expected = DeviceActions.Tier.SENSITIVE;
             else expected = DeviceActions.Tier.LOCAL;
             assertEquals(type, expected, DeviceActions.tier(type));
         }
@@ -23,5 +24,13 @@ public class DeviceActionTierTest {
             assertEquals(url, DeviceActions.Tier.LOCAL, DeviceActions.tier(new DeviceActions.Action("open_url", new JSONObject().put("url", url))));
         for (String url : new String[]{"tel:123", "mailto:a@example.com", "sms:123", "geo:0,0", "market://details", "intent://scan", "javascript:alert(1)"})
             assertEquals(url, DeviceActions.Tier.SENSITIVE, DeviceActions.tier(new DeviceActions.Action("open_url", new JSONObject().put("url", url))));
+    }
+
+    @Test public void wirelessOffRequiresConfirmation() throws Exception {
+        for (String type : new String[]{"wifi", "bluetooth"}) {
+            assertEquals(DeviceActions.Tier.LOCAL, DeviceActions.tier(new DeviceActions.Action(type, new JSONObject().put("on", true))));
+            assertEquals(DeviceActions.Tier.SENSITIVE, DeviceActions.tier(new DeviceActions.Action(type, new JSONObject().put("on", false))));
+        }
+        assertEquals(DeviceActions.Tier.READ, DeviceActions.tier("read_screen"));
     }
 }

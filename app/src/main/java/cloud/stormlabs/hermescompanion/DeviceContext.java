@@ -18,19 +18,18 @@ import java.util.TimeZone;
 
 /**
  * The ephemeral system message sent with each turn: what the phone knows that the server does not
- * (local time and zone, battery, network, optionally location and what is on screen) plus the
+ * (local time and zone, battery, network and optionally location) plus the
  * device-action protocol. It is never stored in the transcript.
  */
 final class DeviceContext {
     private DeviceContext() {}
 
-    static String systemMessage(Context c, SettingsStore store) { return systemMessage(c, store, false, null); }
+    static String systemMessage(Context c, SettingsStore store) { return systemMessage(c, store, false); }
 
     /**
      * @param voice  the user is talking hands-free and will hear the reply
-     * @param screen text visible on the user's screen when they invoked the assistant, if shared
      */
-    static String systemMessage(Context c, SettingsStore store, boolean voice, String screen) {
+    static String systemMessage(Context c, SettingsStore store, boolean voice) {
         StringBuilder b = new StringBuilder();
         if (store.shareDeviceContext()) {
             b.append("PHONE CONTEXT (sent by the Hermes Companion Android app for this turn only):\n");
@@ -45,12 +44,7 @@ final class DeviceContext {
         }
         if (voice) b.append("\nVOICE MODE: the user is speaking hands-free and your reply will be read aloud. Answer in one to three short, "
                 + "natural sentences unless they ask for detail. Avoid tables, code blocks and long lists.\n");
-        if (screen != null && !screen.trim().isEmpty()) {
-            String s = screen.trim(); if (s.length() > 6000) s = s.substring(0, 6000) + "…";
-            b.append("\nSCREEN CONTEXT: the user invoked you from another app. Visible text on their screen:\n\"\"\"\n").append(s).append("\n\"\"\"\n"
-                    + "If they say \"this\", \"that\" or \"here\" they probably mean what is on screen.\n");
-        }
-        if (store.deviceActions() && !store.agentPaused()) b.append('\n').append(DeviceActions.instructions());
+        if (store.deviceActions() && !store.agentPaused()) b.append('\n').append(DeviceActions.instructions(HermesAccessibilityService.enabled()));
         String out = b.toString().trim();
         return out.isEmpty() ? null : out;
     }

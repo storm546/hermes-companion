@@ -1,0 +1,178 @@
+package cloud.stormlabs.hermescompanion;
+
+import android.accessibilityservice.AccessibilityService;
+import android.accessibilityservice.GestureDescription;
+import android.content.Context;
+import android.content.Intent;
+import android.graphics.Path;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.graphics.Rect;
+import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityWindowInfo;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+
+public final class HermesAccessibilityService extends AccessibilityService {
+    private static volatile HermesAccessibilityService active;
+    private final Handler main = new Handler(Looper.getMainLooper());
+
+    static boolean enabled() { return active != null; }
+    static String currentApp() { return call(service -> service.app(), "Screen control is off"); }
+    static String describeScreen() { return call(HermesAccessibilityService::describe, "Screen control is off"); }
+    static String act(String action, String target, String text) {
+        return call(service -> service.perform(action, target, text), "Screen control is off");
+    }
+    static void switchAfterPanel(Context context, String target, boolean on, String title) {
+        HermesAccessibilityService service = active;
+        if (service == null) return;
+        service.main.postDelayed(() -> service.switchInPanel(context.getApplicationContext(), target, on, title, 2), 700);
+    }
+
+    private void switchInPanel(Context context, String target, boolean on, String title, int retries) {
+        if (active != this) return;
+        if (new SettingsStore(context).agentPaused()) return;
+        AccessibilityNodeInfo root = screenRoot();
+        String pkg = root == null ? "" : string(root.getPackageName());
+        if (!pkg.contains("settings")) {
+            if (retries > 0) { main.postDelayed(() -> switchInPanel(context, target, on, title, retries - 1), 600); return; }
+            ActivityLog.log(context, "action", title + " switch", "Android settings panel is no longer open", false, null, null);
+            return;
+        }
+        AccessibilityNodeInfo label = root == null ? null : find(root, target);
+        if (label == null && root != null) label = find(root, "Use " + target);
+        AccessibilityNodeInfo control = label == null ? null : checkable(label);
+        if (control == null && label != null) control = checkable(label.getParent());
+        if (control == null && retries > 0) {
+            main.postDelayed(() -> switchInPanel(context, target, on, title, retries - 1), 600);
+            return;
+        }
+        String result = control == null ? "Switch not found; use Android controls" : control.isChecked() == on ? "Already " + (on ? "on" : "off")
+                : control.performAction(AccessibilityNodeInfo.ACTION_CLICK) ? "Switched " + (on ? "on" : "off") : "Could not tap switch";
+        ActivityLog.log(context, "action", title + " switch", result, result.startsWith("Already") || result.startsWith("Switched"), null, null);
+    }
+
+    private AccessibilityNodeInfo checkable(AccessibilityNodeInfo node) {
+        if (node == null) return null;
+        if (node.isCheckable()) return node;
+        for (int i = 0; i < node.getChildCount(); i++) {
+            AccessibilityNodeInfo found = checkable(node.getChild(i));
+            if (found != null) return found;
+        }
+        return null;
+    }
+
+    private interface Work { String run(HermesAccessibilityService service); }
+    private static String call(Work work, String unavailable) {
+        HermesAccessibilityService service = active;
+        if (service == null) return unavailable;
+        if (Looper.myLooper() == Looper.getMainLooper()) return work.run(service);
+        String[] result = {unavailable};
+        CountDownLatch done = new CountDownLatch(1);
+        service.main.post(() -> { try { if (active == service) result[0] = work.run(service); } finally { done.countDown(); } });
+        try { if (!done.await(2, TimeUnit.SECONDS)) return "Screen control timed out"; }
+        catch (InterruptedException e) { Thread.currentThread().interrupt(); return "Screen control interrupted"; }
+        return result[0];
+    }
+
+    @Override protected void onServiceConnected() { active = this; }
+    @Override public void onAccessibilityEvent(AccessibilityEvent event) { /* Work starts only on request. */ }
+    @Override public void onInterrupt() {}
+    @Override public boolean onUnbind(Intent intent) { if (active == this) active = null; return super.onUnbind(intent); }
+    @Override public void onDestroy() { if (active == this) active = null; super.onDestroy(); }
+
+    private String app() {
+        AccessibilityNodeInfo root = screenRoot();
+        return root == null || root.getPackageName() == null ? "Unknown app" : root.getPackageName().toString();
+    }
+
+    private String describe() {
+        AccessibilityNodeInfo root = screenRoot();
+        if (root == null) return "No active screen available";
+        List<ScreenNodes.Node> nodes = new ArrayList<>();
+        collect(root, nodes);
+        return ScreenNodes.format(app(), nodes);
+    }
+
+    private void collect(AccessibilityNodeInfo node, List<ScreenNodes.Node> out) {
+        if (node == null || out.size() >= 150 || !node.isVisibleToUser()) return;
+        out.add(data(node));
+        for (int i = 0; i < node.getChildCount(); i++) collect(node.getChild(i), out);
+    }
+
+    private static ScreenNodes.Node data(AccessibilityNodeInfo node) {
+        return new ScreenNodes.Node(string(node.getText()), string(node.getContentDescription()), node.getViewIdResourceName(),
+                node.isClickable(), node.isEditable(), node.isPassword());
+    }
+
+    private static String string(CharSequence value) { return value == null ? "" : value.toString(); }
+
+    private AccessibilityNodeInfo find(AccessibilityNodeInfo node, String target) {
+        if (node == null || !node.isVisibleToUser()) return null;
+        if (ScreenNodes.matches(data(node), target)) return node;
+        for (int i = 0; i < node.getChildCount(); i++) {
+            AccessibilityNodeInfo found = find(node.getChild(i), target);
+            if (found != null) return found;
+        }
+        return null;
+    }
+
+    private String perform(String action, String target, String text) {
+        if ("back".equals(action) || "home".equals(action) || "recents".equals(action) || "notifications".equals(action)) {
+            int kind = "back".equals(action) ? GLOBAL_ACTION_BACK : "home".equals(action) ? GLOBAL_ACTION_HOME
+                    : "recents".equals(action) ? GLOBAL_ACTION_RECENTS : GLOBAL_ACTION_NOTIFICATIONS;
+            return performGlobalAction(kind) ? "Done" : "Android refused the action";
+        }
+        AccessibilityNodeInfo root = screenRoot();
+        if (root == null) return "No active screen available";
+        if ("scroll".equals(action)) {
+            AccessibilityNodeInfo scroll = scrollable(root);
+            int direction = "up".equals(target) ? AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD : AccessibilityNodeInfo.ACTION_SCROLL_FORWARD;
+            return scroll != null && scroll.performAction(direction) ? "Scrolled " + target : "No scrollable area found";
+        }
+        AccessibilityNodeInfo node = find(root, target);
+        if (node == null) return "Target not found: " + target;
+        if ("type".equals(action)) {
+            if (node.isPassword()) return "Refused: password field";
+            if (!ScreenNodes.canType(data(node))) return "Target is not editable";
+            Bundle args = new Bundle(); args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text);
+            return node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args) ? "Typed into " + target : "Could not type into " + target;
+        }
+        AccessibilityNodeInfo clickable = node;
+        while (clickable != null && !clickable.isClickable()) clickable = clickable.getParent();
+        if (clickable != null && clickable.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return "Tapped " + target;
+        Rect bounds = new Rect(); node.getBoundsInScreen(bounds);
+        if (bounds.isEmpty()) return "Could not tap " + target;
+        Path path = new Path(); path.moveTo(bounds.centerX(), bounds.centerY());
+        GestureDescription gesture = new GestureDescription.Builder()
+                .addStroke(new GestureDescription.StrokeDescription(path, 0, 80)).build();
+        return dispatchGesture(gesture, null, null) ? "Tapped " + target : "Could not tap " + target;
+    }
+
+    private AccessibilityNodeInfo scrollable(AccessibilityNodeInfo node) {
+        if (node == null) return null;
+        if (node.isScrollable()) return node;
+        for (int i = 0; i < node.getChildCount(); i++) {
+            AccessibilityNodeInfo found = scrollable(node.getChild(i));
+            if (found != null) return found;
+        }
+        return null;
+    }
+
+    private AccessibilityNodeInfo screenRoot() {
+        AccessibilityNodeInfo activeRoot = getRootInActiveWindow();
+        if (activeRoot == null || activeRoot.getPackageName() == null || !getPackageName().contentEquals(activeRoot.getPackageName())) return activeRoot;
+        // A voice interaction window can sit above the app the user is asking about.
+        for (AccessibilityWindowInfo window : getWindows()) {
+            if (window.getType() != AccessibilityWindowInfo.TYPE_APPLICATION) continue;
+            AccessibilityNodeInfo root = window.getRoot();
+            if (root != null && root.getPackageName() != null && !getPackageName().contentEquals(root.getPackageName())) return root;
+        }
+        return activeRoot;
+    }
+}

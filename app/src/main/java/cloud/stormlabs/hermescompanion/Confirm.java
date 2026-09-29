@@ -21,10 +21,14 @@ final class Confirm {
     }
 
     static void strong(Activity activity, String title, Runnable onOk, Runnable onCancel) {
+        strong(activity, title, "Allow this action?", onOk, onCancel);
+    }
+
+    static void strong(Activity activity, String title, String detail, Runnable onOk, Runnable onCancel) {
         AtomicBoolean finished = new AtomicBoolean();
         Runnable accept = () -> { if (finished.compareAndSet(false, true)) onOk.run(); };
         Runnable decline = () -> { if (finished.compareAndSet(false, true)) onCancel.run(); };
-        if (Build.VERSION.SDK_INT < 28) { dialog(activity, title, accept, decline); return; }
+        if (Build.VERSION.SDK_INT < 28) { dialog(activity, title, detail, accept, decline); return; }
         KeyguardManager keyguard = (KeyguardManager) activity.getSystemService(Activity.KEYGUARD_SERVICE);
         boolean credential = keyguard != null && keyguard.isDeviceSecure();
         boolean biometric;
@@ -36,7 +40,7 @@ final class Confirm {
             biometric = manager != null && manager.isHardwareDetected() && manager.hasEnrolledFingerprints();
         }
         if (!biometric && Build.VERSION.SDK_INT == 28 && credential) {
-            Intent intent = keyguard.createConfirmDeviceCredentialIntent(title, null);
+            Intent intent = keyguard.createConfirmDeviceCredentialIntent(title, detail);
             if (intent != null) {
                 try {
                     CredentialGate gate = new CredentialGate();
@@ -49,11 +53,11 @@ final class Confirm {
             }
         }
         if (!biometric && !credential) {
-            dialog(activity, title, accept, decline);
+            dialog(activity, title, detail, accept, decline);
             return;
         }
-        if (!biometric && Build.VERSION.SDK_INT == 28) { dialog(activity, title, accept, decline); return; }
-        BiometricPrompt.Builder builder = new BiometricPrompt.Builder(activity).setTitle(title);
+        if (!biometric && Build.VERSION.SDK_INT == 28) { dialog(activity, title, detail, accept, decline); return; }
+        BiometricPrompt.Builder builder = new BiometricPrompt.Builder(activity).setTitle(title).setDescription(detail);
         if (Build.VERSION.SDK_INT >= 29 && credential) builder.setDeviceCredentialAllowed(true);
         else builder.setNegativeButton("Cancel", activity.getMainExecutor(), (d, which) -> decline.run());
         try {
@@ -63,12 +67,12 @@ final class Confirm {
                         @Override public void onAuthenticationError(int code, CharSequence message) { decline.run(); }
                     });
         } catch (RuntimeException unavailable) {
-            dialog(activity, title, accept, decline);
+            dialog(activity, title, detail, accept, decline);
         }
     }
 
-    private static void dialog(Activity activity, String title, Runnable onOk, Runnable onCancel) {
-        new AlertDialog.Builder(activity).setTitle(title).setMessage("Allow this action?")
+    private static void dialog(Activity activity, String title, String detail, Runnable onOk, Runnable onCancel) {
+        new AlertDialog.Builder(activity).setTitle(title).setMessage(detail)
                 .setPositiveButton("Allow", (d, which) -> onOk.run())
                 .setNegativeButton("Cancel", (d, which) -> onCancel.run())
                 .setOnCancelListener(d -> onCancel.run()).show();
