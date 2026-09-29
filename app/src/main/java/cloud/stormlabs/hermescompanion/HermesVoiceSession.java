@@ -258,7 +258,7 @@ public final class HermesVoiceSession extends VoiceInteractionSession implements
         super.onShow(args, flags);
         accessView.setVisibility("Full access".equals(store.actionMode()) ? View.VISIBLE : View.GONE);
         final int token = ++invocationToken;
-        if (!shown) { shown = true; WakeWordService.suspend(); }
+        if (!shown) { shown = true; WakeWordService.suspendForOverlay(); }
         if (!store.profileId().equals(apiProfile)) { api = Backends.create(store); apiProfile = store.profileId(); sessionId = null; }
         boolean fromWake = args != null && args.getBoolean(ARG_FROM_WAKE);
         try {
@@ -294,7 +294,7 @@ public final class HermesVoiceSession extends VoiceInteractionSession implements
         super.onHide();
         ++invocationToken;
         WakeWordService.detachCapture(wakeCapture);
-        if (shown) { shown = false; WakeWordService.resume(); }
+        if (shown) { shown = false; WakeWordService.resumeForOverlay(); }
         stopListening();
         if (recorder != null) { recorder.cancel(); recorder = null; }
         if (speaker != null) { speaker.shutdown(); speaker = null; }
