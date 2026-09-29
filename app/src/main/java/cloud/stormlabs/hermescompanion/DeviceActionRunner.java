@@ -127,14 +127,25 @@ final class DeviceActionRunner {
                 if (!HermesAccessibilityService.enabled()) return refused(a, "Enable Hermes screen control in Accessibility settings");
                 return okResult(a, HermesAccessibilityService.describeScreen());
             }
-            case "tap": case "type": case "scroll": case "back": case "home": case "recents": case "notifications": {
+            case "wait": {
+                long ms = Math.max(0, Math.min(3000, a.args.optLong("ms", 0)));
+                try { Thread.sleep(ms); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); }
+                return ok(a);
+            }
+            case "tap": case "type": case "long_press": case "scroll": case "swipe": case "enter":
+            case "back": case "home": case "recents": case "notifications": {
                 if (!HermesAccessibilityService.enabled()) return fail(a, "Enable Hermes screen control in Accessibility settings");
-                String target = "scroll".equals(a.type) ? a.str("direction") : a.str("target");
-                if (("tap".equals(a.type) || "type".equals(a.type)) && target.isEmpty()) return fail(a, "No target given");
+                String target = "scroll".equals(a.type) || "swipe".equals(a.type) ? a.str("direction") : a.str("target");
+                if (("tap".equals(a.type) || "type".equals(a.type) || "long_press".equals(a.type)) && target.isEmpty() && a.id().isEmpty())
+                    return fail(a, "No target given");
                 if ("scroll".equals(a.type) && !"up".equals(target) && !"down".equals(target)) return fail(a, "Direction must be up or down");
+                if ("swipe".equals(a.type) && !"up".equals(target) && !"down".equals(target) && !"left".equals(target) && !"right".equals(target))
+                    return fail(a, "Direction must be up, down, left or right");
                 Rect explicit = a.hasBounds() ? new Rect(a.bounds()[0], a.bounds()[1], a.bounds()[2], a.bounds()[3]) : null;
-                String result = HermesAccessibilityService.act(a.type, target, a.raw("text"), explicit);
-                return result.startsWith("Tapped") || result.startsWith("Typed") || result.startsWith("Scrolled") || "Done".equals(result)
+                String result = HermesAccessibilityService.act(a.type, target, a.raw("text"), explicit, a.args.optBoolean("submit", false), a.id());
+                return result.startsWith("Tapped") || result.startsWith("Typed") || result.startsWith("Scrolled")
+                        || result.startsWith("Swiped") || result.startsWith("Long-pressed") || result.startsWith("Pressed enter")
+                        || "Done".equals(result)
                         ? new Outcome(a, true, a.describe() + " · " + result) : fail(a, result);
             }
             case "dnd": {
@@ -188,11 +199,13 @@ final class DeviceActionRunner {
             }
             case "show_alarms": return launch(c, a, new Intent(AlarmClock.ACTION_SHOW_ALARMS));
             case "call": {
+                if (!a.str("contact").isEmpty() && a.str("number").isEmpty() && !hasContactsPermission(c)) return contactsAccessOff(a);
                 String number = number(c, a);
                 if (number.isEmpty()) return contactsFallback(c, a);
                 return launch(c, a, new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(number))));
             }
             case "sms": {
+                if (!a.str("contact").isEmpty() && a.str("number").isEmpty() && !hasContactsPermission(c)) return contactsAccessOff(a);
                 String number = number(c, a);
                 if (number.isEmpty() && !a.str("contact").isEmpty()) return contactsFallback(c, a);
                 Intent i = new Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + Uri.encode(number))).putExtra("sms_body", a.str("body"));
@@ -352,6 +365,15 @@ final class DeviceActionRunner {
             if (cur != null && cur.moveToFirst()) return cur.getString(0);
         } catch (Throwable ignored) {}
         return "";
+    }
+
+    private static boolean hasContactsPermission(Context c) {
+        return c.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    /** Contacts access is off and only a name was given: fail clearly rather than opening the Contacts app. */
+    private static Outcome contactsAccessOff(DeviceActions.Action a) {
+        return fail(a, "contacts access is off — use the Messages app UI, or give a number");
     }
 
     private static Outcome contactsFallback(Context c, DeviceActions.Action a) {

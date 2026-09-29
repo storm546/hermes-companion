@@ -42,6 +42,9 @@ final class PhoneAgent implements RunManager.Observer {
     private static volatile PhoneAgent active;
     static boolean isRunning(String sessionId) { PhoneAgent a = active; return a != null && sessionId != null && sessionId.equals(a.sessionId); }
     static PhoneAgent current() { return active; }
+    /** True while a PhoneAgent task is driving the screen: HermesAccessibilityService excludes its
+     *  own app's windows from describeScreen/elements/target matching for exactly this long. */
+    static boolean isTaskActive() { return active != null; }
 
     /** A fallback for the Ask-mode confirmation UI (see {@link #confirm}) before the overlay exists. */
     private static volatile Activity fallbackActivity;
@@ -63,8 +66,32 @@ final class PhoneAgent implements RunManager.Observer {
         active = agent;
         agent.runs.addObserver(agent);
         HermesAccessibilityService.attachAgentOverlay(agent);
-        agent.runStep(run, new ArrayList<>(run.pendingActions));
+        agent.pinAgentModel();
+        List<DeviceActions.Action> actions = new ArrayList<>(run.pendingActions);
+        if (shouldGoHomeFirst(HermesAccessibilityService.currentApp(), context.getPackageName(), actions))
+            actions.add(0, new DeviceActions.Action("home", new JSONObject()));
+        agent.runStep(run, actions);
         return agent;
+    }
+
+    /** google/gemini-3-flash-preview if the gateway offers it (fast, cheap, and vision-capable enough
+     *  for on-screen tasks); otherwise a task keeps whatever model the conversation is already on. */
+    static final String DEFAULT_AGENT_MODEL = "google/gemini-3-flash-preview";
+
+    /** Best-effort, fire-and-forget: pin this task's conversation to the configured (or default)
+     *  agent model. Runs on its own thread (not the step-execution {@link #worker}) so it never
+     *  delays the first action; a failed/skipped pin just keeps the current model. */
+    private void pinAgentModel() {
+        String configured = store.agentModel();
+        Executors.newSingleThreadExecutor().execute(() -> {
+            try {
+                List<HermesApi.ModelOption> options = api.modelOptions();
+                HermesApi.SessionInfo info = api.getSession(sessionId);
+                String current = info == null ? "" : info.model;
+                String want = desiredAgentModel(configured, options, current);
+                if (want != null) api.setSessionModel(sessionId, providerFor(want, options), want);
+            } catch (Exception ignored) { /* keep the current model */ }
+        });
     }
 
     final String sessionId;
@@ -168,7 +195,9 @@ final class PhoneAgent implements RunManager.Observer {
         DeviceActions.Action action = actions.get(i);
         Listener l = listener;
         Rect bounds = l == null || !"tap".equals(action.type) ? null
-                : action.hasBounds() ? boundsFrom(action) : HermesAccessibilityService.boundsOf(action.str("target"));
+                : action.hasBounds() ? boundsFrom(action)
+                : !action.id().isEmpty() ? HermesAccessibilityService.boundsForId(action.id())
+                : HermesAccessibilityService.boundsOf(action.str("target"));
         if (bounds != null) l.onBeforeTap(bounds, () -> executeAction(run, actions, i, results, approved, replyKey));
         else executeAction(run, actions, i, results, approved, replyKey);
     }
@@ -332,6 +361,34 @@ final class PhoneAgent implements RunManager.Observer {
     }
 
     // ── pure parts: unit-tested directly ───────────────────────────────────────────────────────────
+
+    /** True when a task's first action would land on Hermes' own app: it should press Home first,
+     *  so the user's previous app (or the launcher) is what the agent actually sees. */
+    static boolean shouldGoHomeFirst(String currentAppPackage, String ownPackage, List<DeviceActions.Action> actions) {
+        if (currentAppPackage == null || !currentAppPackage.equals(ownPackage)) return false;
+        if (actions == null || actions.isEmpty()) return false;
+        String first = actions.get(0).type;
+        return !"open_app".equals(first) && !"home".equals(first);
+    }
+
+    /** Which model id to pin the task's conversation to before it starts, or null to leave it
+     *  alone: the configured Agent model setting, else {@link #DEFAULT_AGENT_MODEL} when the
+     *  gateway offers it, else null (keep the conversation's current model). Never repeats the
+     *  model the conversation is already on. */
+    static String desiredAgentModel(String configured, List<HermesApi.ModelOption> options, String currentModel) {
+        String want = configured != null && !configured.trim().isEmpty() ? configured.trim() : null;
+        if (want == null) {
+            for (HermesApi.ModelOption o : options == null ? Collections.<HermesApi.ModelOption>emptyList() : options)
+                if (DEFAULT_AGENT_MODEL.equalsIgnoreCase(o.id)) { want = DEFAULT_AGENT_MODEL; break; }
+        }
+        return want == null || want.equalsIgnoreCase(currentModel) ? null : want;
+    }
+
+    /** The provider slug {@code modelId} was offered under, or "" when it isn't in {@code options}. */
+    static String providerFor(String modelId, List<HermesApi.ModelOption> options) {
+        if (options != null) for (HermesApi.ModelOption o : options) if (o.id.equalsIgnoreCase(modelId)) return o.provider;
+        return "";
+    }
 
     enum StopReason { NONE, STOPPED, PAUSED, DONE, CAP, STUCK }
 

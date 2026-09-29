@@ -329,6 +329,10 @@ public final class SettingsStore {
     /** Ask mode only: skip the confirmation prompt for agent screen steps Jev judges low-risk. */
     public boolean smartAsk() { return prefs.getBoolean("smart_ask", false); }
     public void smartAsk(boolean v) { prefs.edit().putBoolean("smart_ask", v).apply(); }
+    /** Model pinned for PhoneAgent tasks; empty picks PhoneAgent.DEFAULT_AGENT_MODEL when the
+     *  gateway offers it, else keeps the conversation's current model. */
+    public String agentModel() { return prefs.getString("agent_model", ""); }
+    public void agentModel(String v) { prefs.edit().putString("agent_model", v == null ? "" : v.trim()).apply(); }
 
     public String history() { return prefs.getString("history", "[]"); }
     public void history(String value) { prefs.edit().putString("history", value).apply(); }

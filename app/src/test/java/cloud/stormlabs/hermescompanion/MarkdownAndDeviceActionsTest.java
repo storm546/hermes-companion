@@ -116,6 +116,33 @@ public class MarkdownAndDeviceActionsTest {
         for (String a : DeviceActions.SUPPORTED) assertTrue(a, text.contains("- " + a + " "));
     }
 
+    @Test public void newScreenActionsFollowTapsTierExceptWait() throws Exception {
+        for (String type : new String[]{"long_press", "swipe", "enter"}) {
+            assertEquals(type, DeviceActions.Tier.SENSITIVE, DeviceActions.tier(type));
+            assertTrue(type, DeviceActions.isScreenStep(type));
+            assertTrue(type, DeviceActions.needsConfirmation(new DeviceActions.Action(type, new JSONObject()), "Ask"));
+            assertFalse(type, DeviceActions.needsConfirmation(new DeviceActions.Action(type, new JSONObject()), "Full access"));
+        }
+        assertEquals(DeviceActions.Tier.LOCAL, DeviceActions.tier("wait"));
+        assertFalse(DeviceActions.isScreenStep("wait"));
+        assertFalse(DeviceActions.needsConfirmation(new DeviceActions.Action("wait", new JSONObject()), "Ask"));
+    }
+
+    @Test public void newScreenActionsDescribeThemselves() throws Exception {
+        assertEquals("Long-press Send", new DeviceActions.Action("long_press", new JSONObject().put("target", "Send")).describe());
+        assertEquals("Long-press e7", new DeviceActions.Action("long_press", new JSONObject().put("id", "e7")).describe());
+        assertEquals("Swipe up", new DeviceActions.Action("swipe", new JSONObject().put("direction", "up")).describe());
+        assertEquals("Press enter", new DeviceActions.Action("enter", new JSONObject()).describe());
+        assertEquals("Wait 500ms", new DeviceActions.Action("wait", new JSONObject().put("ms", 500)).describe());
+        assertEquals("Wait 3000ms", new DeviceActions.Action("wait", new JSONObject().put("ms", 999999)).describe()); // capped
+    }
+
+    @Test public void tapAndTypeFallBackToIdWhenNoTextTarget() throws Exception {
+        DeviceActions.Action tap = new DeviceActions.Action("tap", new JSONObject().put("id", "e4"));
+        assertEquals("e4", tap.id());
+        assertEquals("Tap e4", tap.describe());
+    }
+
     @Test public void launcherLabelMatchingPrefersExactThenPrefixThenContains() {
         List<String> labels = Arrays.asList("World Clock", "Clock Timer", "cLoCk", "Timer");
         assertEquals(2, DeviceActions.bestAppLabelIndex(labels, "Clock"));

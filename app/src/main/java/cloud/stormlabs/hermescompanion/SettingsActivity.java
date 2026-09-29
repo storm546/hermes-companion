@@ -168,6 +168,9 @@ public final class SettingsActivity extends Activity {
         addToggle(assistant, R.drawable.ic_bolt, 0xff3f82d0, "Fast steps (Jev)",
                 "Let a fast decision model take some on-screen steps between Hermes turns", store.fastSteps(),
                 checked -> store.fastSteps(checked));
+        addRow(assistant, R.drawable.ic_bolt, 0xff3f82d0, "Agent model",
+                store.agentModel().isEmpty() ? "Default (" + PhoneAgent.DEFAULT_AGENT_MODEL + " if available)" : store.agentModel(),
+                true, v -> pickAgentModel());
 
         LinearLayout data = section("WHAT HERMES MAY READ ON THIS PHONE");
         addToggle(data, R.drawable.ic_clock, 0xff916239, "Calendar",
@@ -422,6 +425,28 @@ public final class SettingsActivity extends Activity {
                     try { store.agentSteps(Integer.parseInt(value)); render(); }
                     catch (NumberFormatException e) { Toast.makeText(this, "Enter a whole number", Toast.LENGTH_SHORT).show(); }
                 });
+    }
+
+    private void pickAgentModel() {
+        AgentBackend api = Backends.create(store);
+        Toast.makeText(this, "Loading models…", Toast.LENGTH_SHORT).show();
+        network.submit(() -> {
+            try {
+                final List<HermesApi.ModelOption> options = api.modelOptions();
+                final List<Sheets.Choice> choices = new ArrayList<>();
+                choices.add(new Sheets.Choice("", "Keep the conversation's model", store.agentModel().isEmpty()));
+                for (HermesApi.ModelOption o : options) choices.add(new Sheets.Choice(o.id, o.provider, o.id.equals(store.agentModel())));
+                runOnUiThread(() -> {
+                    if (options.isEmpty()) { Toast.makeText(this, "The gateway reported no usable models", Toast.LENGTH_SHORT).show(); return; }
+                    Sheets.picker(this, "Agent model", "Pinned when a phone-agent task starts", choices, choice -> {
+                        store.agentModel(choice.title);
+                        render();
+                    });
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> Toast.makeText(this, "Could not load models: " + HermesApi.friendly(e), Toast.LENGTH_SHORT).show());
+            }
+        });
     }
 
     private void onContactsRowClicked() {

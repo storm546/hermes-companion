@@ -5,33 +5,66 @@ import static org.junit.Assert.*;
 import org.junit.Test;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.List;
 import org.json.JSONObject;
 
 public class ScreenNodesTest {
-    @Test public void formatsVisibleDataWithoutPasswordTextAndCapsOutput() {
-        ScreenNodes.Node button = new ScreenNodes.Node("  Save\n now ", "Submit", "com.test:id/save", true, false, false);
-        ScreenNodes.Node password = new ScreenNodes.Node("secret", "Password", "com.test:id/pass", false, true, true);
+    private static ScreenNodes.Element el(String id, String text, String description, String hint, String viewId,
+            boolean clickable, boolean editable, boolean password) {
+        return new ScreenNodes.Element(id, text, description, hint, viewId, "android.widget.EditText",
+                clickable, false, editable, false, false, false, false, password, 0, 0, 0, 0);
+    }
+
+    @Test public void formatsVisibleDataWithIdsAndFlagsWithoutPasswordText() {
+        ScreenNodes.Element button = el("e0", "  Save\n now ", "Submit", "", "com.test:id/save", true, false, false);
+        ScreenNodes.Element password = el("e1", "secret", "Password", "", "com.test:id/pass", false, true, true);
         String text = ScreenNodes.format("com.test", Arrays.asList(button, password));
         assertTrue(text.contains("App: com.test"));
-        assertTrue(text.contains("text=Save now desc=Submit id=save clickable"));
-        assertTrue(text.contains("id=pass editable password"));
+        assertTrue(text, text.contains("id=e0 text=Save now desc=Submit view=save clickable"));
+        assertTrue(text, text.contains("id=e1 view=pass editable password"));
         assertFalse(text.contains("secret"));
         assertFalse(text.contains("desc=Password"));
-        ScreenNodes.Node longNode = new ScreenNodes.Node(String.join("", Collections.nCopies(1000, "x")), "", "", false, false, false);
+        ScreenNodes.Element longNode = el("e2", String.join("", Collections.nCopies(1000, "x")), "", "", "", false, false, false);
         assertTrue(ScreenNodes.format("pkg", Collections.nCopies(100, longNode)).length() <= ScreenNodes.LIMIT);
     }
 
-    @Test public void matchesTextDescriptionAndShortIdExactly() {
-        ScreenNodes.Node node = new ScreenNodes.Node("Save", "Submit", "com.test:id/save_button", true, false, false);
-        assertTrue(ScreenNodes.matches(node, "save"));
-        assertTrue(ScreenNodes.matches(node, "Submit"));
-        assertTrue(ScreenNodes.matches(node, "save_button"));
-        assertFalse(ScreenNodes.matches(node, "sav"));
+    @Test public void matchesTextDescriptionHintViewIdAndOwnIdExactly() {
+        ScreenNodes.Element e = el("e3", "Save", "Submit", "Tap to save", "com.test:id/save_button", true, false, false);
+        assertTrue(ScreenNodes.matches(e, "save"));
+        assertTrue(ScreenNodes.matches(e, "Submit"));
+        assertTrue(ScreenNodes.matches(e, "save_button"));
+        assertTrue(ScreenNodes.matches(e, "Tap to save"));
+        assertTrue(ScreenNodes.matches(e, "e3"));
+        assertFalse(ScreenNodes.matches(e, "sav"));
+        assertFalse(ScreenNodes.matches(e, ""));
     }
 
     @Test public void allowsPasswordFields() {
-        assertTrue(ScreenNodes.canType(new ScreenNodes.Node("", "", "pass", false, true, true)));
-        assertTrue(ScreenNodes.canType(new ScreenNodes.Node("", "", "message", false, true, false)));
+        assertTrue(ScreenNodes.canType(el("e0", "", "", "", "pass", false, true, true)));
+        assertTrue(ScreenNodes.canType(el("e0", "", "", "", "message", false, true, false)));
+        assertFalse(ScreenNodes.canType(el("e0", "Send", "", "", "send", true, false, false)));
+    }
+
+    @Test public void findByIdReturnsMatchOrNull() {
+        List<ScreenNodes.Element> elements = Arrays.asList(el("e0", "Timer", "", "", "", true, false, false), el("e1", "Alarm", "", "", "", true, false, false));
+        assertEquals("Timer", ScreenNodes.findById(elements, "e0").text);
+        assertNull(ScreenNodes.findById(elements, "e9"));
+        assertNull(ScreenNodes.findById(elements, ""));
+        assertNull(ScreenNodes.findById(elements, null));
+    }
+
+    @Test public void typeFallbackPrefersFocusedThenSoleEditable() {
+        ScreenNodes.Element focused = new ScreenNodes.Element("e0", "", "", "hint", "", "", false, false, true, false, false, false, true, false, 0, 0, 0, 0);
+        ScreenNodes.Element other = new ScreenNodes.Element("e1", "", "", "", "", "", false, false, true, false, false, false, false, false, 0, 0, 0, 0);
+        assertEquals("e0", ScreenNodes.typeFallback(Arrays.asList(other, focused)).id); // focused wins even if listed second
+
+        ScreenNodes.Element soleEditable = new ScreenNodes.Element("e2", "", "", "", "", "", false, false, true, false, false, false, false, false, 0, 0, 0, 0);
+        ScreenNodes.Element button = new ScreenNodes.Element("e3", "Send", "", "", "", "", true, false, false, false, false, false, false, false, 0, 0, 0, 0);
+        assertEquals("e2", ScreenNodes.typeFallback(Arrays.asList(soleEditable, button)).id);
+
+        ScreenNodes.Element another = new ScreenNodes.Element("e4", "", "", "", "", "", false, false, true, false, false, false, false, false, 0, 0, 0, 0);
+        assertNull(ScreenNodes.typeFallback(Arrays.asList(soleEditable, another))); // ambiguous: two, none focused
+        assertNull(ScreenNodes.typeFallback(Collections.singletonList(button))); // none editable
     }
 
     @Test public void passwordTypeDescriptionAndOutcomeAreMasked() throws Exception {
@@ -44,5 +77,11 @@ public class ScreenNodesTest {
         DeviceActions.Action plain = new DeviceActions.Action("type", new JSONObject()
                 .put("target", "message").put("text", "hello"));
         assertEquals("Type \"hello\" into message", plain.describe());
+    }
+
+    @Test public void typeTargetFallsBackToIdWhenNoTextTargetGiven() throws Exception {
+        DeviceActions.Action action = new DeviceActions.Action("type", new JSONObject().put("id", "e12").put("text", "hi"));
+        assertEquals("e12", action.id());
+        assertEquals("Type \"hi\" into e12", action.describe());
     }
 }

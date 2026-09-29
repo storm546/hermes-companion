@@ -94,7 +94,8 @@ public class PhoneAgentTest {
     // ── Jev fast steps / Smart Ask (experiment) ─────────────────────────────────────────────────
 
     private static ScreenNodes.Element el(String id, String text, boolean clickable) {
-        return new ScreenNodes.Element(id, text, "", "com.test:id/" + id, "android.widget.Button", clickable, false, false, 10, 20, 110, 60);
+        return new ScreenNodes.Element(id, text, "", "", "com.test:id/" + id, "android.widget.Button",
+                clickable, false, false, false, false, false, false, false, 10, 20, 110, 60);
     }
 
     @Test public void elementsTableTextListsIdsAndDescriptions() {
@@ -175,5 +176,36 @@ public class PhoneAgentTest {
         assertTrue(PhoneAgent.smartAskShouldConfirm(0.9));
         assertFalse(PhoneAgent.smartAskShouldConfirm(0.29));
         assertFalse(PhoneAgent.smartAskShouldConfirm(0.0));
+    }
+
+    // ── own-app exclusion / agent model (claude-agent2) ─────────────────────────────────────────
+
+    @Test public void goesHomeFirstOnlyWhenHermesIsFrontAndFirstStepIsntOpenOrHome() throws Exception {
+        String own = "cloud.stormlabs.hermescompanion";
+        List<DeviceActions.Action> tap = Collections.singletonList(new DeviceActions.Action("tap", new JSONObject().put("target", "Send")));
+        assertTrue(PhoneAgent.shouldGoHomeFirst(own, own, tap));
+        assertFalse(PhoneAgent.shouldGoHomeFirst("com.android.mms", own, tap));
+        assertFalse(PhoneAgent.shouldGoHomeFirst(own, own, Collections.<DeviceActions.Action>emptyList()));
+        List<DeviceActions.Action> openApp = Collections.singletonList(new DeviceActions.Action("open_app", new JSONObject().put("name", "Messages")));
+        assertFalse(PhoneAgent.shouldGoHomeFirst(own, own, openApp));
+        List<DeviceActions.Action> home = Collections.singletonList(new DeviceActions.Action("home", new JSONObject()));
+        assertFalse(PhoneAgent.shouldGoHomeFirst(own, own, home));
+    }
+
+    private static HermesApi.ModelOption opt(String provider, String id) { return new HermesApi.ModelOption(provider, id, false); }
+
+    @Test public void desiredAgentModelPrefersConfiguredThenDefaultThenNothing() {
+        List<HermesApi.ModelOption> options = Arrays.asList(opt("google", "google/gemini-3-flash-preview"), opt("openai", "openai/gpt-5"));
+        assertEquals("openai/gpt-5", PhoneAgent.desiredAgentModel("openai/gpt-5", options, "google/gemini-3-flash-preview"));
+        assertEquals(PhoneAgent.DEFAULT_AGENT_MODEL, PhoneAgent.desiredAgentModel("", options, "openai/gpt-5"));
+        assertNull(PhoneAgent.desiredAgentModel("", options, PhoneAgent.DEFAULT_AGENT_MODEL)); // already on it
+        assertNull(PhoneAgent.desiredAgentModel(null, Collections.<HermesApi.ModelOption>emptyList(), "openai/gpt-5")); // default not offered
+        assertNull(PhoneAgent.desiredAgentModel("openai/gpt-5", options, "openai/gpt-5")); // configured == current
+    }
+
+    @Test public void providerForLooksUpTheMatchingOption() {
+        List<HermesApi.ModelOption> options = Arrays.asList(opt("google", "google/gemini-3-flash-preview"), opt("openai", "openai/gpt-5"));
+        assertEquals("google", PhoneAgent.providerFor("google/gemini-3-flash-preview", options));
+        assertEquals("", PhoneAgent.providerFor("unknown/model", options));
     }
 }
