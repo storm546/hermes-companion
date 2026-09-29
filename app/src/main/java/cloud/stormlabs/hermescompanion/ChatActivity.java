@@ -169,7 +169,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         WakeWordService.ensure(this);
         askNotificationPermission();
         // Agent follow-ups and other devices add turns while we're away; onCreate already loaded once.
-        if (resumedBefore && !busy() && loadedCount <= PAGE && nearBottom()) loadMessages(false);
+        if (resumedBefore && !busy() && loadedCount <= PAGE && isNearBottom()) loadMessages(false);
         if (resumedBefore) refreshSessionMeta(); // an agent task may have pinned another model
         resumedBefore = true;
         resumed = true;
@@ -342,7 +342,6 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         return outer;
     }
 
-    private boolean nearBottom() { View c = scroller.getChildAt(0); return c == null || c.getBottom() - (scroller.getScrollY() + scroller.getHeight()) < dp(160); }
     private boolean busy() { return runs.active(sessionId) != null; }
     private boolean hasAttachments() { return !pendingImages.isEmpty() || !pendingFiles.isEmpty(); }
 
@@ -461,6 +460,9 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
             if ("tool".equals(m.role)) { for (HermesApi.ToolCall t : m.toolCalls) messages.addView(toolCard(t), toolParams()); continue; }
             if ("system".equals(m.role)) continue;
             if (!m.reasoning.isEmpty() && store.showReasoning() && features().reasoning && !"user".equals(m.role)) messages.addView(reasoningBlock(m.reasoning, false), toolParams());
+            // Hermes' own continuation nudges ("[System: The previous response was cut off…]") are stored
+            // as user turns; show a quiet note instead of a bubble the user never wrote.
+            if ("user".equals(m.role) && m.content.startsWith("[System:")) { systemNote(m.content); continue; }
             if ("user".equals(m.role) && m.content.startsWith(DeviceActionRunner.RESULTS_PREFIX)) {
                 messages.addView(resultsCard(m.content), toolParams());
                 lastRole = "tool";
@@ -1843,6 +1845,14 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2); p.gravity = Gravity.CENTER_HORIZONTAL; p.setMargins(0, dp(4), 0, dp(8));
         messages.addView(v, p);
         return v;
+    }
+    private void systemNote(String content) {
+        String text = content.contains("network error") ? "Reply was interrupted · Hermes continued"
+                : content.contains("length limit") ? "Reply hit the length limit · Hermes continued" : "Hermes continued";
+        TextView v = Ui.text(this, text, 11, Ui.FAINT, false);
+        v.setGravity(Gravity.CENTER); v.setPadding(dp(12), dp(4), dp(12), dp(4));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2); p.setMargins(0, dp(4), 0, dp(4));
+        messages.addView(v, p);
     }
     private void datePill(String day) {
         TextView v = Ui.text(this, day.toUpperCase(Locale.ROOT), 10, Ui.SUB, true);
