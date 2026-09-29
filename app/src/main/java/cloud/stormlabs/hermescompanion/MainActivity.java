@@ -111,6 +111,12 @@ public final class MainActivity extends Activity {
                 switchLink.setOnClickListener(v->Profiles.show(this));
                 ((android.view.ViewGroup)status.getParent()).addView(switchLink);
             }
+            if(!"Hermes".equals(store.serverType())){
+                TextView hermesLink=Ui.text(this,"USE HERMES INSTEAD",13,Ui.BLUE,true);
+                hermesLink.setPadding(Ui.dp(this,16),Ui.dp(this,12),Ui.dp(this,16),Ui.dp(this,12));
+                hermesLink.setOnClickListener(v->{store.serverType("Hermes");recreate();});
+                ((android.view.ViewGroup)status.getParent()).addView(hermesLink);
+            }
         }
     }
     private TextView settingsLink;
