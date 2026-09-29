@@ -30,6 +30,7 @@ import java.util.concurrent.Executors;
 
 /** Personal Home Assistant commands and opt-in place automations. */
 public final class HomeActivity extends Activity implements RunManager.Observer {
+    private TextView addPlaceButton;
     private static final int FINE = 301, BACKGROUND = 302;
     private final ExecutorService network = Executors.newSingleThreadExecutor();
     private SettingsStore store;
@@ -136,7 +137,7 @@ public final class HomeActivity extends Activity implements RunManager.Observer 
             row.setOnClickListener(v -> placeActions(p));
             LinearLayout.LayoutParams rp = match(-2); rp.bottomMargin = dp(8); body.addView(row, rp);
         }
-        TextView addPlace = Ui.text(this, "+  Add Home or Work place", 15, Ui.BLUE, true);
+        TextView addPlace = Ui.text(this, "+  Add Home or Work place", 15, Ui.BLUE, true); addPlaceButton = addPlace;
         addPlace.setGravity(Gravity.CENTER_VERTICAL); addPlace.setPadding(dp(16), 0, 0, 0);
         addPlace.setBackground(Ui.ripple(this, Ui.RAISED, 14)); addPlace.setOnClickListener(v -> addPlace());
         body.addView(addPlace, match(54));
@@ -204,10 +205,19 @@ public final class HomeActivity extends Activity implements RunManager.Observer 
         LocationManager lm = (LocationManager) getSystemService(LOCATION_SERVICE);
         if (lm == null) { toast("Location unavailable"); return; }
         locationManager = lm;
-        String provider = lm.isProviderEnabled(LocationManager.GPS_PROVIDER) ? LocationManager.GPS_PROVIDER : LocationManager.NETWORK_PROVIDER;
+        // Wi-Fi/cell location is quick and well within a 100 m place radius; GPS can take minutes indoors.
+        String provider = lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER) ? LocationManager.NETWORK_PROVIDER : LocationManager.GPS_PROVIDER;
         if (!lm.isProviderEnabled(provider)) { toast("Turn on location first"); return; }
-        toast("Finding your location…");
         locationRequestClosed = false;
+        Location recent = recentFix(lm);
+        if (recent != null) { newPlaceAt(recent); return; }
+        if (addPlaceButton != null) { addPlaceButton.setText("Finding your location…"); addPlaceButton.setEnabled(false); }
+        getWindow().getDecorView().postDelayed(() -> {
+            if (locationRequestClosed || isFinishing() || isDestroyed()) return;
+            if (locationCancellation != null) locationCancellation.cancel();
+            if (locationListener != null) lm.removeUpdates(locationListener);
+            newPlaceAt(null);
+        }, 20_000);
         try {
             if (Build.VERSION.SDK_INT >= 30) {
                 locationCancellation = new CancellationSignal();
@@ -231,12 +241,26 @@ public final class HomeActivity extends Activity implements RunManager.Observer 
         }
     }
 
+    /** A last-known fix from the past 2 minutes that is good enough for a 100 m place, if any. */
+    private Location recentFix(LocationManager lm) {
+        Location best = null;
+        for (String p : new String[]{LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, "fused"}) {
+            try {
+                Location l = lm.getLastKnownLocation(p);
+                if (l == null || System.currentTimeMillis() - l.getTime() > 120_000 || (l.hasAccuracy() && l.getAccuracy() > 100)) continue;
+                if (best == null || l.getAccuracy() < best.getAccuracy()) best = l;
+            } catch (SecurityException | IllegalArgumentException ignored) { }
+        }
+        return best;
+    }
+
     private void newPlaceAt(Location location) {
         if (locationRequestClosed || isFinishing() || isDestroyed()) return;
         locationRequestClosed = true;
         locationCancellation = null;
         locationListener = null;
-        if (location == null) { toast("Could not find your current location"); return; }
+        if (addPlaceButton != null) { addPlaceButton.setText("+  Add Home or Work place"); addPlaceButton.setEnabled(true); }
+        if (location == null) { toast("Couldn't get a location fix. Try again near a window."); return; }
         editPlace(null, location);
     }
 
@@ -303,7 +327,11 @@ public final class HomeActivity extends Activity implements RunManager.Observer 
         ScrollView scroll = new ScrollView(this); scroll.addView(form); return scroll;
     }
     private EditText field(LinearLayout form, String hint, String value) {
-        EditText e = new EditText(this); e.setHint(hint); e.setSingleLine(true); e.setTextSize(16); e.setText(value);
+        // Caption stays visible once the field has text (a bare "150" said nothing about metres).
+        TextView caption = Ui.text(this, hint, 12, Ui.BLUE, true); caption.setPadding(dp(4), dp(10), 0, 0);
+        form.addView(caption);
+        EditText e = new EditText(this); e.setSingleLine(true); e.setTextSize(16); e.setText(value);
+        e.setContentDescription(hint);
         form.addView(e, match(56)); return e;
     }
     private void toast(String text) { Toast.makeText(this, text, Toast.LENGTH_SHORT).show(); }
