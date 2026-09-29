@@ -217,6 +217,7 @@ public final class PermissionCentreActivity extends Activity {
         row.setPadding(dp(16), dp(5), dp(16), dp(5));
         LinearLayout copy = new LinearLayout(this);
         copy.setOrientation(LinearLayout.VERTICAL);
+        copy.setPadding(0, 0, dp(12), 0); // keep text clear of the trailing switch/arrow
         copy.addView(Ui.text(this, title, 15, Ui.TEXT, false));
         TextView sub = Ui.text(this, subtitle, 12, Ui.SUB, false);
         sub.setMaxLines(2);
