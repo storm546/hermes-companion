@@ -548,6 +548,8 @@ final class PhoneAgent implements RunManager.Observer {
         return followUpMessage(step, outcomes, screen, false);
     }
 
+    static final String DONE_HINT = "If the task is done, answer now with no device actions; don't press back or home to tidy up.";
+
     static String followUpMessage(int step, List<DeviceActionRunner.Outcome> outcomes, String screen, boolean unchanged) {
         StringBuilder b = new StringBuilder(DeviceActionRunner.RESULTS_PREFIX).append(" step ").append(step).append('\n');
         for (DeviceActionRunner.Outcome o : outcomes) {
@@ -563,6 +565,8 @@ final class PhoneAgent implements RunManager.Observer {
             if (lower.contains("cookie") || lower.contains("consent") || lower.contains("accept all"))
                 b.append("A cookie/consent dialog may be blocking; accept or close it first.\n");
         }
+        // Seen live: goal reached, then a tidy-up Back exposed another app and the summary described that instead.
+        b.append(DONE_HINT).append('\n');
         b.append('\n').append(DeviceContext.screenBlock(screen));
         return b.toString();
     }
