@@ -92,7 +92,8 @@ final class VoiceSheet {
             WindowManager.LayoutParams attrs = w.getAttributes(); attrs.width = -1; attrs.dimAmount = .55f; w.setAttributes(attrs);
         }
 
-        final VoiceRecorder rec = new VoiceRecorder(true);
+        // Dictation has pauses and a Done button: only chat mode ends a take on silence (a room conversation once sent itself).
+        final VoiceRecorder rec = new VoiceRecorder(mode != Mode.DICTATE);
         final boolean[] finished = {false};
         cancel.setOnClickListener(v -> { finished[0] = true; rec.cancel(); d.dismiss(); });
         done.setOnClickListener(v -> rec.stop());
