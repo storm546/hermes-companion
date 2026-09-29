@@ -170,6 +170,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         askNotificationPermission();
         // Agent follow-ups and other devices add turns while we're away; onCreate already loaded once.
         if (resumedBefore && !busy() && loadedCount <= PAGE && nearBottom()) loadMessages(false);
+        if (resumedBefore) refreshSessionMeta(); // an agent task may have pinned another model
         resumedBefore = true;
         resumed = true;
         runs.addObserver(this);
