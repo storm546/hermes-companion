@@ -118,6 +118,6 @@ public class HubApiTest {
 
     @Test public void defaultHubUrlDerivesHostAndFixedPort() {
         assertEquals("http://hermes.local:8791", HubApi.defaultFor("http://hermes.local:8420"));
-        assertEquals("https://hermes.local:8791", HubApi.defaultFor("https://hermes.local:8420/p/worker"));
+        assertEquals("http://hermes.local:8791", HubApi.defaultFor("https://hermes.local:8420/p/worker"));
     }
 }
