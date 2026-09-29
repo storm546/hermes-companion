@@ -874,7 +874,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
                 runs.forget(run.sessionId);
                 if (missing) { createSession("New conversation", retry); return; }
                 ViewGroup p = (ViewGroup) err.getParent(); if (p != null) p.removeView(err);
-                if (retry != null) sendText(retry, false);
+                if (retry != null) sendText(retry, false, false, run.payload, run.systemMessage);
             });
             return;
         }
@@ -985,14 +985,18 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
     private void sendText(String text, boolean voice) { sendText(text, voice, false); }
 
     private void sendText(String text, boolean voice, boolean automatic) {
+        sendText(text, voice, automatic, null, null);
+    }
+
+    private void sendText(String text, boolean voice, boolean automatic, Object retryPayload, String retrySystemMessage) {
         // First message in a placeholder-titled chat names it; only when the whole history is loaded.
         boolean first = !hasMore && AutoTitle.isPlaceholder(title);
         if (first) for (HermesApi.Message m : history) if ("user".equals(m.role)) { first = false; break; }
         String newTitle = first ? AutoTitle.fromMessage(text) : "";
-        sendText(text, voice, automatic, newTitle.isEmpty() ? null : newTitle);
+        sendText(text, voice, automatic, newTitle.isEmpty() ? null : newTitle, retryPayload, retrySystemMessage);
     }
 
-    private void sendText(String text, boolean voice, boolean automatic, String newTitle) {
+    private void sendText(String text, boolean voice, boolean automatic, String newTitle, Object retryPayload, String retrySystemMessage) {
         if (!features().images && !pendingImages.isEmpty()) { toast("This server does not support images; remove the image before sending"); return; }
         if (!automatic) agentRound = 0;
         RunManager.LiveRun live = runs.active(sessionId);
@@ -1011,12 +1015,12 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         }
         for (String[] f : pendingFiles) payloadText += "\n\n[Attached file: " + f[0] + "]\n```" + f[2] + "\n" + f[1] + "\n```";
         if (payloadText.trim().isEmpty() && !pendingImages.isEmpty()) payloadText = "What's in this image?";
-        Object payload = payload(payloadText, pendingImages);
+        Object payload = retryPayload == null ? payload(payloadText, pendingImages) : retryPayload;
         String shown = text.isEmpty() ? (pendingImages.isEmpty() ? "" : "📷 " + pendingImages.size() + " image" + (pendingImages.size() == 1 ? "" : "s")) : text;
         if (!pendingFiles.isEmpty()) shown += (shown.isEmpty() ? "" : "\n") + "📎 " + pendingFiles.size() + " file" + (pendingFiles.size() == 1 ? "" : "s");
         lastDraft = text;
         clearAttachments();
-        RunManager.LiveRun run = runs.start(api, sessionId, title, payload, DeviceContext.systemMessage(this, store, voice), shown);
+        RunManager.LiveRun run = runs.start(api, sessionId, title, payload, retryPayload == null ? DeviceContext.systemMessage(this, store, voice) : retrySystemMessage, shown);
         if (run == null) { toast("Hermes is already working here"); return; }
         if (newTitle != null) {
             final String sid = sessionId;

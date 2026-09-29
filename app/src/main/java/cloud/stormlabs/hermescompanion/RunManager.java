@@ -30,7 +30,8 @@ public final class RunManager {
 
     /** Everything a screen needs to redraw a run it did not start, or re-attach after rotation. */
     public static final class LiveRun {
-        public final String profileId, sessionId, sessionTitle, userText;
+        public final String profileId, sessionId, sessionTitle, userText, systemMessage;
+        public final Object payload;
         public final boolean presence;
         public final long startedAt = System.currentTimeMillis();
         public volatile String runId;
@@ -49,7 +50,10 @@ public final class RunManager {
         final HermesApi.StreamHandle handle = new HermesApi.StreamHandle();
         final AgentBackend api;
         LiveRun(AgentBackend api, String profileId, String sessionId, String sessionTitle, String userText, boolean presence) {
-            this.api = api; this.profileId = profileId; this.sessionId = sessionId; this.sessionTitle = sessionTitle == null ? "Hermes" : sessionTitle; this.userText = userText; this.presence = presence;
+            this(api, profileId, sessionId, sessionTitle, userText, presence, null, null);
+        }
+        LiveRun(AgentBackend api, String profileId, String sessionId, String sessionTitle, String userText, boolean presence, Object payload, String systemMessage) {
+            this.api = api; this.profileId = profileId; this.sessionId = sessionId; this.sessionTitle = sessionTitle == null ? "Hermes" : sessionTitle; this.userText = userText; this.presence = presence; this.payload = payload; this.systemMessage = systemMessage;
         }
         public boolean active() { return outcome == null && error == null; }
         public String finalText() {
@@ -102,7 +106,7 @@ public final class RunManager {
         synchronized (this) {
             LiveRun existing = bySession.get(sessionId);
             if (existing != null && existing.active()) return null;
-            run = new LiveRun(api, profileId, sessionId, title, userText, presence);
+            run = new LiveRun(api, profileId, sessionId, title, userText, presence, payload, systemMessage);
             bySession.put(sessionId, run);
         }
         RunService.ensureRunning(app);
