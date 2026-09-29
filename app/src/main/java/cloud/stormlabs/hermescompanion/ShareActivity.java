@@ -86,42 +86,48 @@ public class ShareActivity extends Activity {
             return;
         }
 
-        List<String> names = new ArrayList<>();
-        for (int i = 0; i < Math.min(uris.size(), 3); i++) names.add(fileName(uris.get(i)));
-        String source = sourceLabel();
-        String preview = (source == null ? "" : "From " + source + "\n\n")
-                + SharePreview.text(body, names, uris.size());
-        say("Review this share before saving.");
-        Sheets.confirm(this, "Save to Essentials?", preview, "Save", false, () -> {
-            say(hasText && uris.isEmpty() ? "Saving note…"
-                    : "Saving " + uris.size() + " file" + (uris.size() == 1 ? "" : "s") + "…");
-            io.submit(() -> {
-                List<File> copied = new ArrayList<>();
-                try {
-                    for (Uri uri : uris) {
-                        File local = copyIn(uri);
-                        if (local != null) copied.add(local);
-                    }
-                    new EssentialsApi(base.trim(), token.trim())
-                            .upload(UUID.randomUUID().toString(),
-                                    copied.isEmpty() ? "text" : "file",
-                                    hasText ? body : null,
-                                    subject,
-                                    copied,
-                                    null);
-                    runOnUiThread(() -> {
-                        Toast.makeText(this, "Saved to Essentials", Toast.LENGTH_SHORT).show();
-                        finish();
+        // Provider queries (Drive etc.) can be slow: build the preview off the UI thread.
+        io.submit(() -> {
+            List<String> names = new ArrayList<>();
+            for (int i = 0; i < Math.min(uris.size(), 3); i++) names.add(fileName(uris.get(i)));
+            String source = sourceLabel();
+            String preview = (source == null ? "" : "From " + source + "\n\n")
+                    + SharePreview.text(body, names, uris.size());
+            runOnUiThread(() -> {
+                if (isFinishing()) return;
+                say("Review this share before saving.");
+                Sheets.confirm(this, "Save to Essentials?", preview, "Save", false, () -> {
+                    say(hasText && uris.isEmpty() ? "Saving note…"
+                            : "Saving " + uris.size() + " file" + (uris.size() == 1 ? "" : "s") + "…");
+                    io.submit(() -> {
+                        List<File> copied = new ArrayList<>();
+                        try {
+                            for (Uri uri : uris) {
+                                File local = copyIn(uri);
+                                if (local != null) copied.add(local);
+                            }
+                            new EssentialsApi(base.trim(), token.trim())
+                                    .upload(UUID.randomUUID().toString(),
+                                            copied.isEmpty() ? "text" : "file",
+                                            hasText ? body : null,
+                                            subject,
+                                            copied,
+                                            null);
+                            runOnUiThread(() -> {
+                                Toast.makeText(this, "Saved to Essentials", Toast.LENGTH_SHORT).show();
+                                finish();
+                            });
+                        } catch (Throwable t) {
+                            runOnUiThread(() -> CrashReporter.show(this, t));
+                        } finally {
+                            for (File f : copied) {
+                                try { f.delete(); } catch (Throwable ignored) { }
+                            }
+                        }
                     });
-                } catch (Throwable t) {
-                    runOnUiThread(() -> CrashReporter.show(this, t));
-                } finally {
-                    for (File f : copied) {
-                        try { f.delete(); } catch (Throwable ignored) { }
-                    }
-                }
+                }, this::finish);
             });
-        }, this::finish);
+        });
     }
 
     private String fileName(Uri uri) {
