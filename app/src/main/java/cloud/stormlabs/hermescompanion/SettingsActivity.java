@@ -688,21 +688,16 @@ public final class SettingsActivity extends Activity {
 
     private void manageOnDeviceModel() {
         if (OnDeviceModel.installed(this)) {
-            new android.app.AlertDialog.Builder(this).setTitle("Delete on-device model?")
-                    .setMessage("Removes the downloaded model. Auto will use your Whisper server again.")
-                    .setNegativeButton("Cancel", null)
-                    .setPositiveButton("Delete", (dialog, which) -> network.submit(() -> {
+            Sheets.confirm(this, "Delete on-device model?", "Removes the downloaded model. Auto will use your Whisper server again.",
+                    "Delete", true, () -> network.submit(() -> {
                         OnDeviceModel.delete(this);
                         runOnUiThread(this::render);
-                    }))
-                    .show();
+                    }));
             return;
         }
-        new android.app.AlertDialog.Builder(this).setTitle("Download " + OnDeviceModel.NAME + "?")
-                .setMessage("About 116 MB from GitHub. Stored privately on this phone. Supports Greek and English without a server.")
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Download", (dialog, which) -> downloadOnDeviceModel())
-                .show();
+        Sheets.confirm(this, "Download " + OnDeviceModel.NAME + "?",
+                "About 116 MB from GitHub. Stored privately on this phone. Supports Greek and English without a server.",
+                "Download", false, this::downloadOnDeviceModel);
     }
 
     private void downloadOnDeviceModel() {

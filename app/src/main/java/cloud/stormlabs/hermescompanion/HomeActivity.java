@@ -2,7 +2,7 @@ package cloud.stormlabs.hermescompanion;
 
 import android.Manifest;
 import android.app.Activity;
-import android.app.AlertDialog;
+import android.app.Dialog;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.location.Location;
@@ -153,15 +153,13 @@ public final class HomeActivity extends Activity implements RunManager.Observer 
         List<HomeData.Tile> tiles = store.homeTiles(); HomeData.Tile old = index < 0 ? null : tiles.get(index);
         LinearLayout form = form(); EditText name = field(form, "Label", old == null ? "" : old.label);
         EditText phrase = field(form, "What to say to Hermes", old == null ? "" : old.phrase);
-        AlertDialog d = new AlertDialog.Builder(this).setTitle(old == null ? "Add command" : "Edit command")
-                .setView(scrolled(form)).setNegativeButton("Cancel", null).setPositiveButton("Save", null).create();
-        confirmDiscard(d, name, phrase);
-        d.setOnShowListener(x -> { d.getButton(-2).setOnClickListener(v -> d.cancel()); d.getButton(-1).setOnClickListener(v -> {
+        Dialog d = Sheets.form(this, old == null ? "Add command" : "Edit command", form, "Save", () -> {
             String n = name.getText().toString().trim(), p = phrase.getText().toString().trim();
-            if (n.isEmpty() || p.isEmpty()) { toast("Add a label and phrase"); return; }
+            if (n.isEmpty() || p.isEmpty()) { toast("Add a label and phrase"); return false; }
             if (index < 0) tiles.add(new HomeData.Tile(n, p)); else tiles.set(index, new HomeData.Tile(n, p));
-            store.homeTiles(tiles); d.dismiss(); render();
-        }); }); d.show();
+            store.homeTiles(tiles); render(); return true;
+        });
+        confirmDiscard(d, name, phrase);
     }
 
     private void send(String phrase) {
@@ -194,12 +192,12 @@ public final class HomeActivity extends Activity implements RunManager.Observer 
                     : new String[]{Manifest.permission.ACCESS_FINE_LOCATION}, FINE); return;
         }
         if (Build.VERSION.SDK_INT >= 29 && checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-            new AlertDialog.Builder(this).setTitle("Allow background location")
-                    .setMessage("Android needs 'Allow all the time' so arrival and departure commands can run while Hermes is closed. Enable it for Hermes, then return here to add a place.")
-                    .setNegativeButton("Not now", null).setPositiveButton("Continue", (d, w) -> {
+            Sheets.confirm(this, "Allow background location",
+                    "Android needs 'Allow all the time' so arrival and departure commands can run while Hermes is closed. Enable it for Hermes, then return here to add a place.",
+                    "Continue", "Not now", false, () -> {
                         if (Build.VERSION.SDK_INT >= 30) startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
                         else requestPermissions(new String[]{Manifest.permission.ACCESS_BACKGROUND_LOCATION}, BACKGROUND);
-                    }).show();
+                    });
             return;
         }
         LocationManager lm = (LocationManager) getSystemService(LOCATION_SERVICE);
@@ -233,11 +231,10 @@ public final class HomeActivity extends Activity implements RunManager.Observer 
         super.onRequestPermissionsResult(code, permissions, results);
         if (code == FINE || code == BACKGROUND) {
             if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) addPlace();
-            else new AlertDialog.Builder(this).setTitle("Location permission needed")
-                    .setMessage("Allow precise location in App info to add a place.")
-                    .setNegativeButton("Cancel", null).setPositiveButton("App info", (d, w) ->
+            else Sheets.confirm(this, "Location permission needed",
+                    "Allow precise location in App info to add a place.", "App info", false, () ->
                             startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                    Uri.parse("package:" + getPackageName())))).show();
+                                    Uri.parse("package:" + getPackageName()))));
         }
     }
 
@@ -288,26 +285,24 @@ public final class HomeActivity extends Activity implements RunManager.Observer 
         radius.setInputType(2);
         EditText arrive = field(form, "On arrive · what to say", old == null ? "" : old.arrive);
         EditText leave = field(form, "On leave · what to say", old == null ? "" : old.leave);
-        AlertDialog d = new AlertDialog.Builder(this).setTitle(old == null ? "Add place" : "Edit place")
-                .setView(scrolled(form)).setNegativeButton("Cancel", null).setPositiveButton("Save", null).create();
-        confirmDiscard(d, name, radius, arrive, leave);
-        d.setOnShowListener(x -> { d.getButton(-2).setOnClickListener(v -> d.cancel()); d.getButton(-1).setOnClickListener(v -> {
+        Dialog d = Sheets.form(this, old == null ? "Add place" : "Edit place", form, "Save", () -> {
             String n = name.getText().toString().trim(), a = arrive.getText().toString().trim(), l = leave.getText().toString().trim();
             int metres;
             try { metres = Integer.parseInt(radius.getText().toString().trim()); } catch (NumberFormatException e) { metres = 0; }
             if (n.isEmpty() || metres < 100 || metres > 10000 || (a.isEmpty() && l.isEmpty())) {
-                toast("Name, radius 100–10000 m and an arrival or departure phrase required"); return;
+                toast("Name, radius 100–10000 m and an arrival or departure phrase required"); return false;
             }
             HomeData.Place next = new HomeData.Place(old == null ? UUID.randomUUID().toString() : old.id, n,
                     old == null ? location.getLatitude() : old.latitude, old == null ? location.getLongitude() : old.longitude,
                     metres, a, l, old == null || old.enabled);
             List<HomeData.Place> all = store.places();
             if (old != null) all.removeIf(p -> p.id.equals(old.id));
-            all.add(next); store.places(all); PresenceReceiver.register(this, next); d.dismiss(); render();
-        }); }); d.show();
+            all.add(next); store.places(all); PresenceReceiver.register(this, next); render(); return true;
+        });
+        confirmDiscard(d, name, radius, arrive, leave);
     }
 
-    private void confirmDiscard(AlertDialog dialog, EditText... fields) {
+    private void confirmDiscard(Dialog dialog, EditText... fields) {
         String[] initial = new String[fields.length];
         for (int i = 0; i < fields.length; i++) initial[i] = fields[i].getText().toString();
         dialog.setOnCancelListener(x -> {
@@ -323,14 +318,13 @@ public final class HomeActivity extends Activity implements RunManager.Observer 
         LinearLayout form = new LinearLayout(this); form.setOrientation(LinearLayout.VERTICAL);
         form.setPadding(dp(20), dp(8), dp(20), dp(8)); return form;
     }
-    private ScrollView scrolled(LinearLayout form) {
-        ScrollView scroll = new ScrollView(this); scroll.addView(form); return scroll;
-    }
     private EditText field(LinearLayout form, String hint, String value) {
         // Caption stays visible once the field has text (a bare "150" said nothing about metres).
         TextView caption = Ui.text(this, hint, 12, Ui.BLUE, true); caption.setPadding(dp(4), dp(10), 0, 0);
         form.addView(caption);
         EditText e = new EditText(this); e.setSingleLine(true); e.setTextSize(16); e.setText(value);
+        e.setTextColor(Ui.TEXT); e.setHintTextColor(Ui.FAINT);
+        e.setPadding(dp(14), 0, dp(14), 0); e.setBackground(Ui.stroke(this, Ui.SURFACE, Ui.BLUE, 12));
         e.setContentDescription(hint);
         form.addView(e, match(56)); return e;
     }

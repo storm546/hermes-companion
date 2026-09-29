@@ -1,7 +1,6 @@
 package cloud.stormlabs.hermescompanion;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.app.Fragment;
 import android.app.KeyguardManager;
 import android.content.Intent;
@@ -72,10 +71,7 @@ final class Confirm {
     }
 
     private static void dialog(Activity activity, String title, String detail, Runnable onOk, Runnable onCancel) {
-        new AlertDialog.Builder(activity).setTitle(title).setMessage(detail)
-                .setPositiveButton("Allow", (d, which) -> onOk.run())
-                .setNegativeButton("Cancel", (d, which) -> onCancel.run())
-                .setOnCancelListener(d -> onCancel.run()).show();
+        Sheets.confirm(activity, title, detail, "Allow", false, onOk, onCancel);
     }
 
     public static final class CredentialGate extends Fragment {
