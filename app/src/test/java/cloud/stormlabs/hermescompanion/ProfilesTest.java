@@ -19,4 +19,9 @@ public class ProfilesTest {
     @Test public void whereOmitsTheScheme() {
         assertEquals("192.168.56.114:8889/p/worker", Profiles.where("http://192.168.56.114:8889/p/worker"));
     }
+    @Test public void newProfileNeedsNameAfterNormalizedProfilePrefix() {
+        assertTrue(Profiles.needsProfileName("https://hermes.local/p"));
+        assertTrue(Profiles.needsProfileName("https://hermes.local/p//"));
+        assertFalse(Profiles.needsProfileName("https://hermes.local/p/worker//"));
+    }
 }

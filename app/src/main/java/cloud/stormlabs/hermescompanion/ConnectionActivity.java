@@ -66,7 +66,10 @@ public final class ConnectionActivity extends Activity {
         saveButton.setEnabled(false);
         network.submit(() -> {
             try {
-                store.endpoint(UrlUtils.normalize(url));
+                String previousRoot = Profiles.serverRoot(store.endpoint());
+                String normalized = UrlUtils.normalize(url);
+                if (!previousRoot.equals(Profiles.serverRoot(normalized))) store.hubUrl("");
+                store.endpoint(normalized);
                 store.apiKey(token);
                 store.profileName(profileName);
                 store.essentialsBase(eb);
@@ -80,12 +83,13 @@ public final class ConnectionActivity extends Activity {
     }
     private void saveNewProfile() {
         String url = Keys.clean(endpoint.getText().toString()), token = Keys.clean(key.getText().toString());
-        if (!UrlUtils.isUsableEndpoint(url) || url.endsWith("/p/") || token.isEmpty()) { setStatus("●  HTTP(S) URL AND KEY REQUIRED", Ui.RED); return; }
+        String normalized = UrlUtils.normalize(url);
+        if (!UrlUtils.isUsableEndpoint(normalized) || Profiles.needsProfileName(normalized) || token.isEmpty()) { setStatus("●  HTTP(S) URL AND KEY REQUIRED", Ui.RED); return; }
         String profileName = Keys.clean(name.getText().toString()), type = store.serverType();
         saveButton.setEnabled(false);
         network.submit(() -> {
             try {
-                store.addProfile(profileName, type, UrlUtils.normalize(url), token);
+                store.addProfile(profileName, type, normalized, token);
                 runOnUiThread(() -> Profiles.restart(this));
             } catch (Throwable t) { runOnUiThread(() -> { saveButton.setEnabled(true); CrashReporter.show(this, t); }); }
         });
@@ -93,7 +97,7 @@ public final class ConnectionActivity extends Activity {
     // An unconfigured Claude Code bridge has no way into the app; leaving goes back to Hermes.
     private String[] fields(){return new String[]{name.getText().toString(),endpoint.getText().toString(),key.getText().toString(),creating?"":essBase.getText().toString(),creating?"":essToken.getText().toString()};}
     @Override public void onBackPressed(){if(originalFields!=null&&!java.util.Arrays.equals(originalFields,fields()))Sheets.confirm(this,"Discard changes?","Your connection edits have not been saved.","Discard",true,this::leave);else leave();}
-    private void leave(){if(!creating&&"Claude Code".equals(store.serverType())&&key.length()==0)useHermes();else if(isTaskRoot()&&!store.apiKey().isEmpty())Ui.back(this);else super.onBackPressed();}
+    private void leave(){if(!creating&&originalFields!=null&&"Claude Code".equals(store.serverType())&&key.length()==0)useHermes();else if(isTaskRoot()&&!store.apiKey().isEmpty())Ui.back(this);else super.onBackPressed();}
     private void useHermes(){store.serverType("Hermes");startActivity(new Intent(this,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TASK));finish();}
     private void setStatus(String text,int color){statusText.setText(text);statusText.setTextColor(color);}
     @Override protected void onDestroy(){super.onDestroy();network.shutdown();}

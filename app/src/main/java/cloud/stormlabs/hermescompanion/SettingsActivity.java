@@ -109,6 +109,7 @@ public final class SettingsActivity extends Activity {
         shownSections.clear();
         sectionTitles.clear();
         body.addView(hero(), match(-2));
+        boolean hermes = "Hermes".equals(store.serverType());
 
         LinearLayout trust = section("TRUST & CONTROL");
         addRow(trust, R.drawable.ic_bolt, 0xffb0793f, "Action mode", store.actionMode(), true,
@@ -123,7 +124,7 @@ public final class SettingsActivity extends Activity {
         LinearLayout connection = section("CONNECTION");
         int saved = store.profiles().size();
         addRow(connection, R.drawable.ic_session, 0xff3f82d0, "Profile",
-                store.profileName() + (saved > 1 ? " · " + saved + " saved · tap to switch" : " · tap to add another"), true, v -> Profiles.show(this));
+                store.profileName() + (saved > 1 ? " · " + saved + " saved · tap to switch" : " · tap to add another"), true, v -> Profiles.show(this, this::render));
         java.util.List<Sheets.Choice> serverTypeChoices = new java.util.ArrayList<>();
         serverTypeChoices.add(new Sheets.Choice("Hermes", "Hermes", "Hermes".equals(store.serverType())));
         serverTypeChoices.add(new Sheets.Choice("Claude Code", "Claude Code", "Claude Code".equals(store.serverType())));
@@ -152,7 +153,7 @@ public final class SettingsActivity extends Activity {
                     try { store.dailyTokenBudget(Integer.parseInt(value)); render(); }
                     catch (NumberFormatException e) { Toast.makeText(this, "Enter a whole number", Toast.LENGTH_SHORT).show(); }
                 }));
-        if (Backends.create(store).capabilitiesForUi().jobs) addRow(connection, R.drawable.ic_clock, 0xff916239, "Scheduled jobs",
+        if (hermes) addRow(connection, R.drawable.ic_clock, 0xff916239, "Scheduled jobs",
                 "Cron-scheduled runs on your server", false, v -> startActivity(new Intent(this, JobsActivity.class)));
 
         LinearLayout assistant = section("ASSISTANT");
@@ -232,7 +233,7 @@ public final class SettingsActivity extends Activity {
                 v -> openSpeechRatePicker());
 
         LinearLayout chat = section("CHAT");
-        if (Backends.create(store).capabilitiesForUi().reasoning) addToggle(chat, R.drawable.ic_tools, 0xff4d675f, "Show reasoning",
+        if (hermes) addToggle(chat, R.drawable.ic_tools, 0xff4d675f, "Show reasoning",
                 "Show the model's thinking as it streams in", store.showReasoning(),
                 checked -> store.showReasoning(checked));
         addToggle(chat, R.drawable.ic_compose, 0xff318f88, "Open capture inbox first",
@@ -241,7 +242,7 @@ public final class SettingsActivity extends Activity {
         addRow(chat, R.drawable.ic_settings, 0xff916239, "Notifications",
                 "Alerts, sounds and priority", false, v -> openNotificationSettings());
 
-        LinearLayout hub = Backends.create(store).capabilitiesForUi().hub ? section("HUB & PUSH") : null;
+        LinearLayout hub = hermes ? section("HUB & PUSH") : null;
         if (hub != null) addRow(hub, R.drawable.ic_server, 0xff4d675f, "Hub URL", host(store.hubUrl()), true, v -> editHubUrl());
         if (hub != null) addRow(hub, R.drawable.ic_pulse, 0xff3f82d0, "Push notifications", pushStatusLabel(), true, v -> onPushRowTapped());
         if (hub != null) addRow(hub, R.drawable.ic_send, 0xff318f88, "Send test notification", "POST /notify to the hub", false, v -> sendTestNotification());
@@ -408,9 +409,8 @@ public final class SettingsActivity extends Activity {
     }
 
     private void checkConnection() {
-        AgentBackend api = Backends.create(store);
         network.submit(() -> {
-            HermesApi.Result r = api.health();
+            HermesApi.Result r = Backends.create(store).health();
             runOnUiThread(() -> {
                 if (connectionState != null) {
                     connectionState.setText(r.ok ? "●  ONLINE" : "●  UNREACHABLE");
@@ -454,18 +454,17 @@ public final class SettingsActivity extends Activity {
     }
 
     private void pickAgentModel() {
-        AgentBackend api = Backends.create(store);
         Toast.makeText(this, "Loading models…", Toast.LENGTH_SHORT).show();
         network.submit(() -> {
             try {
-                final List<HermesApi.ModelOption> options = api.modelOptions();
+                final List<HermesApi.ModelOption> options = Backends.create(store).modelOptions();
                 final List<Sheets.Choice> choices = new ArrayList<>();
-                choices.add(new Sheets.Choice("", "Keep the conversation's model", store.agentModel().isEmpty()));
+                choices.add(new Sheets.Choice("Default", "Default = " + PhoneAgent.DEFAULT_AGENT_MODEL + " if available", store.agentModel().isEmpty()));
                 for (HermesApi.ModelOption o : options) choices.add(new Sheets.Choice(o.id, o.provider, o.id.equals(store.agentModel())));
                 runOnUiThread(() -> {
                     if (options.isEmpty()) { Toast.makeText(this, "The gateway reported no usable models", Toast.LENGTH_SHORT).show(); return; }
                     Sheets.picker(this, "Agent model", "Pinned when a phone-agent task starts", choices, choice -> {
-                        store.agentModel(choice.title);
+                        store.agentModel("Default".equals(choice.title) ? "" : choice.title);
                         render();
                     });
                 });
@@ -585,14 +584,14 @@ public final class SettingsActivity extends Activity {
     /** Tests /health on save, so a typo shows up immediately instead of at the next push. */
     private void editHubUrl() {
         Sheets.input(this, "Hub URL", "hermes-hub server for push, events and ops (defaults to the Hermes host, port 8791)",
-                store.hubUrl(), "http://host:8791", value -> {
+                store.customHubUrl(), "http://host:8791", value -> {
                     store.hubUrl(value);
                     render();
                     network.submit(() -> {
                         HermesApi.Result r = new HubApi(store.hubUrl(), store.hubKey()).health();
                         runOnUiThread(() -> Toast.makeText(this, r.text, Toast.LENGTH_LONG).show());
                     });
-                });
+                }, "Save", true);
     }
 
     private String pushStatusLabel() {
@@ -641,18 +640,19 @@ public final class SettingsActivity extends Activity {
     /** Test the Wyoming Whisper server with a short silent clip before saving the address. */
     private void editWhisper() {
         Sheets.input(this, "Whisper server", "host:port of a Wyoming faster-whisper server (e.g. openclaw:10300). Voice never uses Google.",
-                store.whisperAddress(), "host:10300", value -> {
+                store.customWhisperAddress(), "host:10300", value -> {
                     store.whisperAddress(value);
                     render();
-                    Toast.makeText(this, "Testing " + value + "…", Toast.LENGTH_SHORT).show();
+                    String address = store.whisperAddress();
+                    Toast.makeText(this, "Testing " + address + "…", Toast.LENGTH_SHORT).show();
                     network.submit(() -> {
                         String result;
-                        try { WhisperClient.parse(value).transcribe(new byte[WhisperClient.RATE], null); result = "Whisper is reachable"; }
+                        try { WhisperClient.parse(address).transcribe(new byte[WhisperClient.RATE], null); result = "Whisper is reachable"; }
                         catch (Exception e) { result = "Can't reach Whisper: " + HermesApi.friendly(e); }
                         String r = result;
                         runOnUiThread(() -> Toast.makeText(this, r, Toast.LENGTH_LONG).show());
                     });
-                });
+                }, "Save", true);
     }
 
     private static final String[][] LANGUAGES = {{"en", "English"}, {"auto", "Auto-detect (often wrong on-device)"}, {"el", "Greek"}, {"de", "German"}, {"bg", "Bulgarian"},
@@ -772,7 +772,7 @@ public final class SettingsActivity extends Activity {
     private static String host(String endpoint) {
         try {
             java.net.URL u = new java.net.URL(endpoint);
-            return u.getHost() + ":" + (u.getPort() > 0 ? u.getPort() : u.getDefaultPort());
+            return u.getHost() + ":" + (u.getPort() > 0 ? u.getPort() : u.getDefaultPort()) + ("/".equals(u.getPath()) ? "" : u.getPath());
         } catch (Exception e) { return endpoint; }
     }
 

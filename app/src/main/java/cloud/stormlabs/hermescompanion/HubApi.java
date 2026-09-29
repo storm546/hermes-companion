@@ -233,7 +233,7 @@ public final class HubApi {
 
     /** Derives the default hub URL from a Hermes API endpoint: same host, fixed port 8791. */
     static String defaultFor(String hermesEndpoint) {
-        try { URL u = new URL(UrlUtils.normalize(hermesEndpoint)); return "http://" + u.getHost() + ":8791"; }
+        try { URL u = new URL(UrlUtils.normalize(hermesEndpoint)); return u.getProtocol() + "://" + u.getHost() + ":8791"; }
         catch (Exception e) { return ""; }
     }
 }

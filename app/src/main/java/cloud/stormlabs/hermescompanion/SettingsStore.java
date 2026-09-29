@@ -294,9 +294,10 @@ public final class SettingsStore {
     /* ---- self-hosted voice ---- */
     /** Wyoming Whisper server "host:port"; empty means the Hermes host on port 10300. */
     public String whisperAddress() {
-        String v = prefs.getString("whisper", "");
+        String v = customWhisperAddress();
         return v == null || v.trim().isEmpty() ? WhisperClient.defaultFor(endpoint()) : v.trim();
     }
+    public String customWhisperAddress() { return prefs.getString("whisper", ""); }
     public void whisperAddress(String v) { prefs.edit().putString("whisper", v == null ? "" : v.trim()).apply(); }
     /** Whisper language: "auto" leaves it to the server. */
     /** Whisper language code, or "auto". Defaults to English: whisper-tiny's language guess is wrong
@@ -381,9 +382,10 @@ public final class SettingsStore {
     /* ---- hermes-hub (push + ops) ---- */
     /** Hub base URL; empty means "derive from endpoint() on port 8791". */
     public String hubUrl() {
-        String v = prefs.getString("hub_url", "");
+        String v = customHubUrl();
         return v == null || v.trim().isEmpty() ? HubApi.defaultFor(endpoint()) : UrlUtils.normalize(v);
     }
+    public String customHubUrl() { return prefs.getString("hub_url", ""); }
     public void hubUrl(String v) { prefs.edit().putString("hub_url", UrlUtils.normalize(v)).apply(); }
     /** Per hub: ids are each hub's own sequence, so another server's cursor would hide or replay events. */
     public long lastEventId() { return lastEventId(hubUrl()); }
