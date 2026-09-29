@@ -154,11 +154,11 @@ final class DeviceActionRunner {
                 if (manager == null) return fail(a, "Notification service unavailable");
                 if (!manager.isNotificationPolicyAccessGranted()) {
                     launch(c, a, new Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS));
-                    return fail(a, "Grant Do Not Disturb access in Android settings (settings opened)");
+                    return fail(a, "Allow Hermes Companion in the Do Not Disturb access list that just opened, then ask again");
                 }
                 int filter;
                 switch (a.str("mode")) {
-                    case "on": filter = NotificationManager.INTERRUPTION_FILTER_NONE; break;
+                    case "on": filter = NotificationManager.INTERRUPTION_FILTER_PRIORITY; break; // like the system toggle; NONE would silence alarms too
                     case "off": filter = NotificationManager.INTERRUPTION_FILTER_ALL; break;
                     case "priority": filter = NotificationManager.INTERRUPTION_FILTER_PRIORITY; break;
                     case "alarms": filter = NotificationManager.INTERRUPTION_FILTER_ALARMS; break;
