@@ -224,6 +224,7 @@ final class Notifier {
         String profileId = new SettingsStore(c).mainProfileId();
         boolean urgent = urgent(e.type, e.priority);
         String title = e.title.isEmpty() ? "Hermes" : e.title;
+        if ("proposal".equalsIgnoreCase(e.type)) new SettingsStore(c).pendingProposal(e.sessionId, true);
         Notification.Builder b = builder(c, urgent ? CH_ALERTS : CH_EVENTS)
                 .setContentTitle(title)
                 .setContentText(e.body)

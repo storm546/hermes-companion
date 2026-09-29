@@ -271,6 +271,13 @@ public final class SettingsStore {
     static boolean showScreenControlReminder(boolean wasConnected, boolean connected, boolean dismissed) {
         return wasConnected && !connected && !dismissed;
     }
+    /** Conversations with an approval request (```proposal) still waiting for the user: feeds the "Needs you" filter. */
+    public java.util.Set<String> pendingProposals() { return new java.util.HashSet<>(prefs.getStringSet("pending_proposals", java.util.Collections.emptySet())); }
+    public void pendingProposal(String sessionId, boolean pending) {
+        if (sessionId == null || sessionId.isEmpty()) return;
+        java.util.Set<String> s = pendingProposals();
+        if (pending ? s.add(sessionId) : s.remove(sessionId)) prefs.edit().putStringSet("pending_proposals", s).apply();
+    }
     public void dismissScreenControlReminder() { prefs.edit().putBoolean("screen_control_dismissed", true).apply(); }
     public String screenControlHint() { return prefs.getBoolean("screen_control_connected", false)
             ? "Screen control was turned off. Turn it on in Accessibility settings"

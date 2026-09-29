@@ -448,8 +448,12 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         });
     }
 
+    private boolean unansweredProposal;
+    void proposalShownUnanswered() { unansweredProposal = true; }
+
     private void renderMessages(boolean toBottom) {
         messages.removeAllViews();
+        unansweredProposal = false;
         java.util.Map<String, String> reports = actionReports;
         if (history.isEmpty() && runs.run(sessionId) == null) { renderEmptyState(); return; }
         if (hasMore) {
@@ -488,6 +492,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         }
         if (toBottom) scrollBottom();
         freshMessages.clear();
+        store.pendingProposal(sessionId, unansweredProposal);
     }
 
     private java.util.Map<String, String> loadActionReports(String sid) {
@@ -1272,9 +1277,10 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         drawerList.removeAllViews();
         String q = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
         List<HermesApi.SessionInfo> inbox = new ArrayList<>(), pinnedList = new ArrayList<>(), rest = new ArrayList<>();
+        java.util.Set<String> pendingProposals = store.pendingProposals();
         for (HermesApi.SessionInfo si : drawerSessions) {
             if (!q.isEmpty() && !si.displayTitle().toLowerCase(Locale.ROOT).contains(q) && !n(si.preview, "").toLowerCase(Locale.ROOT).contains(q)) continue;
-            if ("needs".equals(drawerFilter)) { RunManager.LiveRun run = runs.active(si.id); if (!si.unread && (run == null || run.approval == null)) continue; }
+            if ("needs".equals(drawerFilter)) { RunManager.LiveRun run = runs.active(si.id); if (!si.unread && (run == null || run.approval == null) && !pendingProposals.contains(si.id)) continue; }
             else if (!"all".equals(drawerFilter) && !kindOf(si).equals(drawerFilter)) continue;
             if (isInboxSession(si)) inbox.add(si); else (si.pinned ? pinnedList : rest).add(si);
         }

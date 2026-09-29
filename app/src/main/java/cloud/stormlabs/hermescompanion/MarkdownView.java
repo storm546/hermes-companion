@@ -209,6 +209,7 @@ final class MarkdownView {
         if (!action.isEmpty()) { TextView v = Ui.text(a, "If approved: " + action, 12, Ui.FAINT, false); v.setPadding(0, dp(a, 6), 0, 0); card.addView(v); }
         final ChatActivity chat = a instanceof ChatActivity ? (ChatActivity) a : null;
         String answered = chat == null ? null : chat.proposalAnswer(id);
+        if (chat != null && answered == null) chat.proposalShownUnanswered();
         LinearLayout row = new LinearLayout(a); row.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
         row.setPadding(0, dp(a, 6), 0, 0);
         if (answered != null) {
