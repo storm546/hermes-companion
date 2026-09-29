@@ -1,6 +1,8 @@
 package cloud.stormlabs.hermescompanion;
 
 import android.app.Activity;
+import android.animation.LayoutTransition;
+import android.animation.ValueAnimator;
 import android.content.Intent;
 import android.content.Context;
 import android.content.Intent;
@@ -14,6 +16,7 @@ import android.graphics.drawable.RippleDrawable;
 import android.os.Build;
 import android.provider.Settings;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.TouchDelegate;
@@ -21,6 +24,7 @@ import android.view.WindowInsets;
 import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.view.animation.DecelerateInterpolator;
 
 public final class Ui {
     /** Return to the caller, or open chat when a direct entry has no caller. */
@@ -37,6 +41,54 @@ public final class Ui {
     /** TargetSdk-35 devices enforce edge-to-edge; opt back into inset-fitted bars for our fixed-chrome layout. */
     public static void legacyWindowInsets(Activity a){if(android.os.Build.VERSION.SDK_INT>=35)a.getWindow().setDecorFitsSystemWindows(true);}
     public static int dp(Context c,int v){return Math.round(v*c.getResources().getDisplayMetrics().density);}
+    public static boolean motionEnabled(){return ValueAnimator.areAnimatorsEnabled();}
+    public static void fadeIn(View v){
+        if(!motionEnabled()){v.setAlpha(1f);return;}
+        v.animate().cancel();v.setAlpha(0f);
+        v.animate().alpha(1f).setDuration(180).setInterpolator(new DecelerateInterpolator()).start();
+    }
+    public static void riseIn(View v){
+        if(!motionEnabled()){v.setAlpha(1f);v.setTranslationY(0);return;}
+        v.animate().cancel();v.setAlpha(0f);v.setTranslationY(dp(v.getContext(),8));
+        v.animate().alpha(1f).translationY(0).setDuration(200).setInterpolator(new DecelerateInterpolator()).start();
+    }
+    public static void showFade(View v){
+        if(v.getVisibility()==View.VISIBLE)return;
+        v.setVisibility(View.VISIBLE);fadeIn(v);
+    }
+    public static void swapIcon(ImageButton v,int res,String description){
+        v.setContentDescription(description);
+        if(java.util.Objects.equals(v.getTag(),res))return;
+        v.setTag(res);
+        v.animate().cancel();
+        if(!motionEnabled()){v.setImageResource(res);v.setAlpha(1f);v.setScaleX(1f);v.setScaleY(1f);return;}
+        v.animate().alpha(0f).scaleX(.88f).scaleY(.88f).setDuration(80)
+                .withEndAction(()->{v.setImageResource(res);v.animate().alpha(1f).scaleX(1f).scaleY(1f)
+                        .setDuration(100).setInterpolator(new DecelerateInterpolator()).start();}).start();
+    }
+    public static void appearing(ViewGroup group){
+        if(!motionEnabled())return;
+        LayoutTransition t=new LayoutTransition();
+        t.disableTransitionType(LayoutTransition.CHANGING);
+        t.disableTransitionType(LayoutTransition.CHANGE_APPEARING);
+        t.disableTransitionType(LayoutTransition.CHANGE_DISAPPEARING);
+        t.setDuration(180);
+        t.setInterpolator(LayoutTransition.APPEARING,new DecelerateInterpolator());
+        t.setInterpolator(LayoutTransition.DISAPPEARING,new DecelerateInterpolator());
+        group.setLayoutTransition(t);
+    }
+    public static void pressFeedback(View v){
+        v.setOnTouchListener((target,event)->{
+            int action=event.getActionMasked();
+            if((action==MotionEvent.ACTION_DOWN||action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL)
+                    && !(target.getBackground() instanceof RippleDrawable)){
+                float scale=action==MotionEvent.ACTION_DOWN&&target.isEnabled()&&motionEnabled()?.97f:1f;
+                target.animate().scaleX(scale).scaleY(scale).setDuration(150)
+                        .setInterpolator(new DecelerateInterpolator()).start();
+            }
+            return false;
+        });
+    }
     public static TextView text(Context c,String value,float size,int color,boolean bold){TextView v=new TextView(c);v.setText(value);v.setTextSize(size);v.setTextColor(color);if(bold)v.setTypeface(Typeface.DEFAULT_BOLD);return v;}
     /** Shared reminder on both landing screens; dismissal lasts until screen control connects again. */
     public static View screenControlReminder(Activity a, SettingsStore store) {
@@ -65,7 +117,7 @@ public final class Ui {
     public static GradientDrawable gradient(Context c,int top,int bottom,int radius){GradientDrawable d=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{top,bottom});d.setCornerRadius(dp(c,radius));return d;}
     public static Drawable ripple(Context c,int fill,int radius){return new RippleDrawable(ColorStateList.valueOf(0x225a9cf4),round(c,fill,radius),null);}
     public static GradientDrawable circle(int fill){GradientDrawable d=new GradientDrawable();d.setShape(GradientDrawable.OVAL);d.setColor(fill);return d;}
-    public static ImageButton icon(Context c,int res,String description){ImageButton b=new ImageButton(c);b.setImageResource(res);b.setContentDescription(description);b.setBackgroundColor(Color.TRANSPARENT);b.setImageTintList(ColorStateList.valueOf(SUB));b.setPadding(dp(c,10),dp(c,10),dp(c,10),dp(c,10));return b;}
+    public static ImageButton icon(Context c,int res,String description){ImageButton b=new ImageButton(c);b.setImageResource(res);b.setContentDescription(description);b.setBackgroundColor(Color.TRANSPARENT);b.setImageTintList(ColorStateList.valueOf(SUB));b.setPadding(dp(c,10),dp(c,10),dp(c,10),dp(c,10));pressFeedback(b);return b;}
     /** Expand a small control's hit area in an ancestor without changing its layout. An ancestor holds one TouchDelegate, so one control per ancestor. */
     public static void touchTarget(View target, ViewGroup ancestor) {
         target.addOnLayoutChangeListener((v, l, t, r, b, oldL, oldT, oldR, oldB) -> {

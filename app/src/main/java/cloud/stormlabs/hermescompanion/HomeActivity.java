@@ -34,6 +34,8 @@ public final class HomeActivity extends Activity implements RunManager.Observer 
     private LinearLayout body;
     private TextView reply;
     private String watchedSession;
+    private final java.util.Set<String> shownTiles = new java.util.HashSet<>();
+    private boolean tilesRendered;
 
     private int dp(int n) { return Ui.dp(this, n); }
     private LinearLayout.LayoutParams match(int h) { return new LinearLayout.LayoutParams(-1, h < 0 ? h : dp(h)); }
@@ -67,6 +69,7 @@ public final class HomeActivity extends Activity implements RunManager.Observer 
         label("QUICK COMMANDS");
         GridLayout grid = new GridLayout(this); grid.setColumnCount(2);
         List<HomeData.Tile> tiles = store.homeTiles();
+        java.util.Set<String> currentTiles = new java.util.HashSet<>();
         int width = (getResources().getDisplayMetrics().widthPixels - dp(36)) / 2;
         for (int i = 0; i <= tiles.size(); i++) {
             final int index = i;
@@ -80,6 +83,9 @@ public final class HomeActivity extends Activity implements RunManager.Observer 
                 cell.setOnClickListener(v -> editTile(-1));
             } else {
                 HomeData.Tile tile = tiles.get(i);
+                String key = tile.label + "\n" + tile.phrase;
+                currentTiles.add(key);
+                if (tilesRendered && !shownTiles.contains(key)) cell.post(() -> Ui.fadeIn(cell));
                 TextView name = Ui.text(this, tile.label, 16, Ui.TEXT, true); name.setMaxLines(2); cell.addView(name);
                 TextView phrase = Ui.text(this, tile.phrase, 12, Ui.SUB, false); phrase.setMaxLines(2);
                 phrase.setPadding(0, dp(6), 0, 0); cell.addView(phrase);
@@ -94,6 +100,8 @@ public final class HomeActivity extends Activity implements RunManager.Observer 
             GridLayout.LayoutParams p = new GridLayout.LayoutParams(); p.width = width; p.height = dp(98);
             p.setMargins(dp(3), dp(3), dp(3), dp(3)); grid.addView(cell, p);
         }
+        Ui.appearing(grid);
+        shownTiles.clear(); shownTiles.addAll(currentTiles); tilesRendered = true;
         body.addView(grid, match(-2));
         reply = Ui.text(this, "Tap to ask Hermes · long press to edit", 13, Ui.SUB, false);
         reply.setPadding(dp(12), dp(12), dp(12), dp(12)); reply.setMinHeight(dp(48));

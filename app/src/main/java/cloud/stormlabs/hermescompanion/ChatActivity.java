@@ -92,6 +92,9 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
     private View screenControlReminder;
     private LinearLayout messages, liveBox, replyBar, commandPanel, attachBar, attachThumbs;
     private ScrollView scroller; private EditText composer; private ImageButton sendMic;
+    private final java.util.Set<Long> freshMessages = new java.util.HashSet<>();
+    private RunManager.LiveRun animatedRun;
+    private boolean animatedUser, animatedReply, animatedTyping;
     private HermesApi.Message replyTarget; private Speaker speaker;
     private final List<HermesApi.Message> history = new ArrayList<>();
     private java.util.Map<String, String> actionReports = new java.util.HashMap<>();
@@ -160,7 +163,8 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
 
     @Override protected void onResume() {
         super.onResume();
-        accessView.setVisibility("Full access".equals(store.actionMode()) ? View.VISIBLE : View.GONE);
+        if ("Full access".equals(store.actionMode())) Ui.showFade(accessView);
+        else accessView.setVisibility(View.GONE);
         screenControlReminder.setVisibility(store.shouldShowScreenControlReminder(HermesAccessibilityService.listed(this)) ? View.VISIBLE : View.GONE);
         WakeWordService.ensure(this);
         askNotificationPermission();
@@ -320,6 +324,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         pill.addView(composer, new LinearLayout.LayoutParams(0, -2, 1));
         outer.addView(pill, new LinearLayout.LayoutParams(0, -2, 1));
         sendMic = Ui.icon(this, R.drawable.ic_mic, "Talk to " + store.serverType());
+        sendMic.setTag(R.drawable.ic_mic);
         sendMic.setImageTintList(ColorStateList.valueOf(Color.WHITE)); sendMic.setBackground(Ui.circle(Ui.BLUE));
         sendMic.setOnClickListener(v -> {
             String text = composer.getText().toString().trim();
@@ -338,9 +343,9 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
 
     private void updateComposerState(String text) {
         boolean has = !text.trim().isEmpty() || hasAttachments();
-        if (has) { sendMic.setImageResource(R.drawable.ic_send); sendMic.setContentDescription(busy() ? (features().steer ? "Steer the run" : "Wait for the current run") : "Send"); }
-        else if (busy()) { sendMic.setImageResource(R.drawable.ic_stop); sendMic.setContentDescription("Stop"); }
-        else { sendMic.setImageResource(R.drawable.ic_mic); sendMic.setContentDescription("Talk to " + store.serverType()); }
+        if (has) Ui.swapIcon(sendMic,R.drawable.ic_send,busy() ? (features().steer ? "Steer the run" : "Wait for the current run") : "Send");
+        else if (busy()) Ui.swapIcon(sendMic,R.drawable.ic_stop,"Stop");
+        else Ui.swapIcon(sendMic,R.drawable.ic_mic,"Talk to " + store.serverType());
         composer.setHint(busy() ? (features().steer ? "Steer Hermes while it works…" : "Wait for the current run…") : "Message " + store.serverType());
         renderCommandSuggestions(text);
     }
@@ -386,6 +391,12 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
                 java.util.Map<String, String> reports = loadActionReports(sid);
                 runOnUiThread(() -> {
                     if (!sid.equals(sessionId)) return;
+                    freshMessages.clear();
+                    if (!showSpinner && !history.isEmpty()) {
+                        java.util.Set<Long> old = new java.util.HashSet<>();
+                        for (HermesApi.Message m : history) old.add(m.id);
+                        for (HermesApi.Message m : loaded) if (m.id != 0 && !old.contains(m.id)) freshMessages.add(m.id);
+                    }
                     history.clear(); history.addAll(loaded);
                     actionReports = reports;
                     loadedCount = loaded.size(); hasMore = loaded.size() >= PAGE;
@@ -453,6 +464,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
             if (!m.content.isEmpty() || !m.images.isEmpty()) {
                 groupedWithPrevious = m.role.equals(lastRole);
                 View bubble = addBubble(m, messages);
+                if (bubble != null && freshMessages.contains(m.id)) Ui.riseIn(bubble);
                 if (bubble != null) lastRole = m.role;
                 String report = "assistant".equals(m.role) ? reports.get(replyKey(sessionId, m.content)) : null;
                 if (report != null) messages.addView(actionChip(report), toolParams());
@@ -462,6 +474,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
             for (HermesApi.ToolCall t : m.toolCalls) messages.addView(toolCard(t), toolParams());
         }
         if (toBottom) scrollBottom();
+        freshMessages.clear();
     }
 
     private java.util.Map<String, String> loadActionReports(String sid) {
@@ -742,13 +755,16 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
     }
 
     private void renderLive(RunManager.LiveRun run) {
+        if (animatedRun != run) { animatedRun = run; animatedUser = false; animatedReply = false; animatedTyping = false; }
+        boolean newUser = false, newTyping = false;
         boolean atBottom = isNearBottom();
         liveBox.removeAllViews();
         if (run.userText != null && run.userText.startsWith(DeviceActionRunner.RESULTS_PREFIX)) {
             liveBox.addView(resultsCard(run.userText), toolParams());
         } else if (run.userText != null && !run.userText.isEmpty() && !historyEndsWith(run.userText)) {
             HermesApi.Message u = new HermesApi.Message(0, "user", run.userText, null, run.startedAt / 1000.0);
-            addBubble(u, liveBox);
+            View user = addBubble(u, liveBox);
+            if (user != null && !animatedUser) { newUser = true; animatedUser = true; }
         }
         String reasoning, text; List<HermesApi.ToolCall> tools; List<String> commentary;
         synchronized (run) {
@@ -769,7 +785,9 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         if (shown.trim().isEmpty()) {
             String status = run.approval != null ? "Waiting for your approval…" : !run.lastToolLine.isEmpty() ? "Working · " + run.lastToolLine : run.runId == null ? "Connecting…" : "Thinking…";
             LinearLayout row = new LinearLayout(this); row.setGravity(Gravity.CENTER_VERTICAL);
-            row.addView(new TypingDots(this));
+            TypingDots dots = new TypingDots(this);
+            row.addView(dots);
+            if (!animatedTyping) { newTyping = true; animatedTyping = true; }
             if (run.approval != null || !run.lastToolLine.isEmpty() || run.runId == null) {
                 TextView t = Ui.text(this, status, 13, Ui.SUB, false); t.setSingleLine(true); t.setEllipsize(TextUtils.TruncateAt.END);
                 t.setPadding(dp(6), 0, 0, 0);
@@ -782,6 +800,10 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-2, -2); bp.setMargins(0, dp(2), dp(28), dp(2));
         wrap.addView(bubble, bp);
         liveBox.addView(wrap, match(-2));
+        boolean newReply = !shown.trim().isEmpty() && !animatedReply;
+        if (newReply) animatedReply = true;
+        if (newUser || newReply) Ui.riseIn(liveBox);
+        else if (newTyping) Ui.fadeIn(liveBox);
         if (atBottom) scrollBottom();
     }
 
@@ -830,7 +852,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         subView.setText(working ? (run.approval != null ? "waiting for approval" : "working…") : modelLine());
         subView.setTextColor(working ? Ui.AMBER : Ui.BLUE);
         if (!working) { runStrip.setVisibility(View.GONE); return; }
-        runStrip.setVisibility(View.VISIBLE);
+        Ui.showFade(runStrip);
         if (run.approval != null) { runStrip.setText("⚠  Waiting for your approval"); runStrip.setTextColor(Ui.AMBER); return; }
         runStrip.setText("●  " + (run.lastToolLine.isEmpty() ? "Hermes is working" : run.lastToolLine) + " · tap to stop");
         runStrip.setTextColor(Ui.AMBER);
@@ -1098,6 +1120,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         hero.setOnClickListener(v -> { if (drawerDialog != null) drawerDialog.dismiss(); Profiles.show(this); });
         root.addView(hero, match(-2));
         LinearLayout shortcuts = new LinearLayout(this); shortcuts.setOrientation(LinearLayout.VERTICAL); shortcuts.setPadding(dp(10), dp(8), dp(10), dp(4));
+        Ui.appearing(shortcuts);
         List<View> tiles = new ArrayList<>();
         tiles.add(drawerTile(R.drawable.ic_new, Ui.BLUE, "New", () -> createSession("New conversation")));
         if (features().jobs) tiles.add(drawerTile(R.drawable.ic_clock, 0xff916239, "Agents", () -> startActivity(new Intent(this, JobsActivity.class))));
@@ -1127,6 +1150,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         root.addView(searchWrap, match(-2));
         HorizontalScrollView chipScroll = new HorizontalScrollView(this); chipScroll.setHorizontalScrollBarEnabled(false);
         drawerChips = new LinearLayout(this); drawerChips.setPadding(dp(16), dp(6), dp(16), dp(4));
+        Ui.appearing(drawerChips);
         chipScroll.addView(drawerChips); root.addView(chipScroll, match(-2));
         ScrollView scroll = new ScrollView(this); drawerList = new LinearLayout(this); drawerList.setOrientation(LinearLayout.VERTICAL);
         TextView loading = Ui.text(this, "Loading conversations…", 13, Ui.SUB, false); loading.setPadding(dp(18), dp(18), 0, 0);
@@ -1795,6 +1819,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         v.setGravity(Gravity.CENTER); v.setPadding(dp(12), dp(7), dp(12), dp(7)); v.setBackground(Ui.round(this, 0xcc1c2535, 14));
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2); p.gravity = Gravity.CENTER_HORIZONTAL; p.setMargins(dp(12), dp(6), dp(12), dp(6));
         messages.addView(v, p);
+        Ui.fadeIn(v);
         scrollBottom();
         return v;
     }

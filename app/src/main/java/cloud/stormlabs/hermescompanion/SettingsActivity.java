@@ -38,6 +38,9 @@ public final class SettingsActivity extends Activity {
     private ScrollView scroll;
     private LinearLayout body;
     private final List<TextView> sectionTitles = new ArrayList<>();
+    private final java.util.Set<String> shownSections = new java.util.HashSet<>();
+    private java.util.Set<String> previousSections = java.util.Collections.emptySet();
+    private boolean sectionsRendered;
     private TextView connectionState;
     private final ExecutorService network = Executors.newSingleThreadExecutor();
     private boolean hasApiKey;
@@ -100,7 +103,10 @@ public final class SettingsActivity extends Activity {
             store.wakeEnabled(false);
             WakeWordService.stop(this);
         }
+        body.setLayoutTransition(null);
         body.removeAllViews();
+        previousSections = new java.util.HashSet<>(shownSections);
+        shownSections.clear();
         sectionTitles.clear();
         body.addView(hero(), match(-2));
 
@@ -289,6 +295,8 @@ public final class SettingsActivity extends Activity {
         LinearLayout.LayoutParams chipParams = match(32);
         chipParams.setMargins(0, dp(12), 0, 0);
         body.addView(chipScroll, 1, chipParams);
+        Ui.appearing(body);
+        sectionsRendered = true;
 
     }
 
@@ -325,6 +333,10 @@ public final class SettingsActivity extends Activity {
         card.setOrientation(LinearLayout.VERTICAL);
         card.setBackground(Ui.round(this, Ui.SURFACE, 16));
         body.addView(card, match(-2));
+        shownSections.add(title);
+        if (sectionsRendered && !previousSections.contains(title)) {
+            label.post(() -> { Ui.fadeIn(label); Ui.fadeIn(card); });
+        }
         return card;
     }
 

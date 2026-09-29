@@ -368,13 +368,14 @@ public final class EssentialsActivity extends Activity {
         bannerRun = action;
         if (actionLabel == null || action == null) bannerAction.setVisibility(View.GONE);
         else { bannerAction.setText(actionLabel); bannerAction.setVisibility(View.VISIBLE); }
-        banner.setVisibility(View.VISIBLE);
+        Ui.showFade(banner);
     }
 
     private void hideBanner() { banner.setVisibility(View.GONE); bannerRun = null; }
 
     private void setOffline(boolean offline) {
-        offlineChip.setVisibility(offline ? View.VISIBLE : View.GONE);
+        if (offline) Ui.showFade(offlineChip);
+        else offlineChip.setVisibility(View.GONE);
     }
 
     private void toast(String s) { Toast.makeText(this, s == null ? "Done" : s, Toast.LENGTH_SHORT).show(); }
