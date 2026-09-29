@@ -32,4 +32,26 @@ public class SpeechRecognitionTest {
         SpeechToText brokenPhone = (audio, language) -> { throw new IllegalStateException("model"); };
         assertThrows(IllegalStateException.class, () -> SpeechRecognition.transcribe("auto", true, server, brokenPhone, pcm, "en"));
     }
+
+    @Test public void removesNonSpeechFromEveryRecognizerResult() throws Exception {
+        for (String noise : new String[] {"[music]", "*cough*", "[BLANK_AUDIO]", "[MUSIC]", "(music)", "[Applause]", "♪", "[music] *cough* ♪"}) {
+            SpeechToText noisy = (audio, language) -> noise;
+            assertEquals(noise, "", SpeechRecognition.transcribe("server", false, noisy, phone, pcm, "en"));
+            assertEquals(noise, "", SpeechRecognition.transcribe("phone", true, server, noisy, pcm, "en"));
+        }
+        SpeechToText unreachable = (audio, language) -> { throw new java.io.IOException("offline"); };
+        SpeechToText noisyPhone = (audio, language) -> "[music]";
+        assertEquals("", SpeechRecognition.transcribe("server", true, unreachable, noisyPhone, pcm, "en"));
+    }
+
+    @Test public void keepsSpeechAndCollapsesSpacesAfterRemovingAnnotations() throws Exception {
+        SpeechToText mixed = (audio, language) -> "[music] turn  it\t down *cough* (music)";
+        assertEquals("turn it down", SpeechRecognition.transcribe("server", false, mixed, phone, pcm, "en"));
+        SpeechToText joined = (audio, language) -> "turn[music]down";
+        assertEquals("turn down", SpeechRecognition.transcribe("auto", true, server, joined, pcm, "en"));
+        SpeechToText normal = (audio, language) -> "Turn it down, please!";
+        assertEquals("Turn it down, please!", SpeechRecognition.transcribe("server", false, normal, phone, pcm, "en"));
+        SpeechToText punctuation = (audio, language) -> "♪ !? *cough*";
+        assertEquals("", SpeechRecognition.transcribe("server", false, punctuation, phone, pcm, "en"));
+    }
 }

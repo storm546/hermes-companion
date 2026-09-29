@@ -18,14 +18,41 @@ final class SpeechRecognition {
                              SpeechToText phone, byte[] pcm, String language) throws Exception {
         if ("phone".equals(mode)) {
             if (!installed) throw new IllegalStateException("Download the on-device model in Settings › Voice");
-            return phone.transcribe(pcm, language);
+            return clean(phone.transcribe(pcm, language));
         }
-        if ("auto".equals(mode) && installed) return phone.transcribe(pcm, language);
-        try { return server.transcribe(pcm, language); }
+        if ("auto".equals(mode) && installed) return clean(phone.transcribe(pcm, language));
+        try { return clean(server.transcribe(pcm, language)); }
         catch (IOException e) {
-            if (installed) return phone.transcribe(pcm, language);
+            if (installed) return clean(phone.transcribe(pcm, language));
             throw e;
         }
+    }
+
+    private static String clean(String result) {
+        StringBuilder text = new StringBuilder();
+        boolean space = false;
+        boolean hasSpeech = false;
+        for (int i = 0; i < result.length(); i++) {
+            char c = result.charAt(i);
+            char close = c == '[' ? ']' : c == '(' ? ')' : c == '*' ? '*' : 0;
+            if (close != 0) {
+                int end = result.indexOf(close, i + 1);
+                if (end >= 0) {
+                    space = text.length() > 0;
+                    i = end;
+                    continue;
+                }
+            }
+            if (c == '♪' || Character.isWhitespace(c) || Character.isSpaceChar(c)) {
+                space = text.length() > 0;
+            } else {
+                if (space) text.append(' ');
+                text.append(c);
+                hasSpeech |= Character.isLetterOrDigit(result.codePointAt(i));
+                space = false;
+            }
+        }
+        return hasSpeech ? text.toString() : "";
     }
 
     static String source(String mode, boolean installed) {
