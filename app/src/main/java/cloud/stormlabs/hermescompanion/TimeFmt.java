@@ -2,6 +2,8 @@ package cloud.stormlabs.hermescompanion;
 
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.Locale;
 
 /**
@@ -13,17 +15,43 @@ public final class TimeFmt {
     private TimeFmt() {}
 
     public static String relative(String raw) {
+        return relativeAt(raw, System.currentTimeMillis(), false);
+    }
+
+    public static String relativePast(String raw) {
+        return relativeAt(raw, System.currentTimeMillis(), true);
+    }
+
+    public static String lastSeen(String raw) {
+        return lastSeenAt(raw, System.currentTimeMillis());
+    }
+
+    static String lastSeenAt(String raw, long now) {
+        String label = relativeAt(raw, now, true);
+        try {
+            long epoch = toEpochMillis(raw.trim());
+            if (now - epoch > 3_600_000L) {
+                String local = DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault())
+                        .withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(epoch));
+                return label + " · " + local;
+            }
+        } catch (Exception ignored) { }
+        return label;
+    }
+
+    static String relativeAt(String raw, long now, boolean lastSeen) {
         if (raw == null) return "";
         String v = raw.trim();
         if (v.isEmpty()) return "";
         try {
             long epochMillis = toEpochMillis(v);
-            long diffMs = epochMillis - System.currentTimeMillis();
+            long diffMs = epochMillis - now;
+            if (lastSeen && diffMs > 0) return "just now";
             boolean future = diffMs > 0;
             long abs = Math.abs(diffMs);
             long sec = abs / 1000, min = sec / 60, hr = min / 60, day = hr / 24, week = day / 7;
             String amount;
-            if (sec < 45) return future ? "in a moment" : "just now";
+            if (abs <= 90_000L) return "just now";
             else if (min < 60) amount = min + "m";
             else if (hr < 24) amount = hr + "h";
             else if (day < 7) amount = day + "d";

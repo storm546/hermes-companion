@@ -2,11 +2,14 @@ package cloud.stormlabs.hermescompanion;
 
 import android.app.Activity;
 import android.app.Dialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.os.Bundle;
 import android.text.InputType;
+import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.EditText;
@@ -169,7 +172,7 @@ public final class JobsActivity extends Activity {
         if (!job.nextRunAt.isEmpty() && !job.paused()) runInfo.append("Next ").append(TimeFmt.relative(job.nextRunAt));
         if (!job.lastRunAt.isEmpty()) {
             if (runInfo.length() > 0) runInfo.append("  ·  ");
-            runInfo.append("Last run ").append(TimeFmt.relative(job.lastRunAt).replaceAll("(\\d+)(m|h|d|w|mo) ago$", "$1 $2 ago"));
+            runInfo.append("Last run ").append(TimeFmt.relativePast(job.lastRunAt).replaceAll("(\\d+)(m|h|d|w|mo) ago$", "$1 $2 ago"));
         }
         if (runInfo.length() > 0) {
             TextView runs = Ui.text(this, runInfo.toString(), 12, Ui.FAINT, false);
@@ -178,8 +181,17 @@ public final class JobsActivity extends Activity {
         }
 
         if (!job.lastError.isEmpty()) {
-            TextView err = Ui.text(this, job.lastError, 12, Ui.RED, false);
+            TextView err = Ui.text(this, "Last run failed: " + shortError(job.lastError), 12, Ui.RED, false);
             err.setMaxLines(2);
+            err.setEllipsize(TextUtils.TruncateAt.END);
+            err.setMinHeight(dp(48));
+            err.setContentDescription(err.getText() + ". Long press to copy full error");
+            err.setOnLongClickListener(v -> {
+                ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(
+                        ClipData.newPlainText("Job error", job.lastError));
+                Toast.makeText(this, "Full error copied", Toast.LENGTH_SHORT).show();
+                return true;
+            });
             err.setPadding(0, dp(6), 0, 0);
             card.addView(err, match(-2));
         }
@@ -195,6 +207,29 @@ public final class JobsActivity extends Activity {
         LinearLayout outer = new LinearLayout(this);
         outer.addView(wrapper, cp);
         return outer;
+    }
+
+    static String shortError(String raw) {
+        if (raw == null) return "";
+        String message = null;
+        for (char quote : new char[]{'\'', '"'}) {
+            String key = quote + "message" + quote;
+            int start = raw.indexOf(key);
+            if (start < 0) continue;
+            start = raw.indexOf(':', start + key.length());
+            if (start < 0) continue;
+            start++;
+            while (start < raw.length() && Character.isWhitespace(raw.charAt(start))) start++;
+            if (start >= raw.length() || (raw.charAt(start) != '\'' && raw.charAt(start) != '"')) continue;
+            int end = raw.indexOf(raw.charAt(start), start + 1);
+            if (end > start) { message = raw.substring(start + 1, end); break; }
+        }
+        if (message == null) {
+            int colon = raw.lastIndexOf(": ");
+            message = colon < 0 ? raw : raw.substring(colon + 2);
+        }
+        message = message.trim().replace('\n', ' ').replace('\r', ' ');
+        return message.length() > 80 ? message.substring(0, 79).trim() + "…" : message;
     }
 
     static String humanSchedule(String schedule) {

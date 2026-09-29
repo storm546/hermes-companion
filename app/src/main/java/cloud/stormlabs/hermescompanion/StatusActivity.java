@@ -153,7 +153,7 @@ public final class StatusActivity extends Activity {
         String busy = firstText(h, "gateway_busy", "busy");
         if (!busy.isEmpty()) kv(card, "Gateway busy", busy);
         String heartbeat = firstText(h, "last_heartbeat", "updated_at", "heartbeat_at");
-        if (!heartbeat.isEmpty()) kv(card, "Last heartbeat", TimeFmt.relative(heartbeat) + "  (" + heartbeat + ")");
+        if (!heartbeat.isEmpty()) kv(card, "Last heartbeat", TimeFmt.lastSeen(heartbeat));
         String pid = firstText(h, "pid");
         if (!pid.isEmpty()) kv(card, "PID", pid);
         body.addView(card, match(-2));
