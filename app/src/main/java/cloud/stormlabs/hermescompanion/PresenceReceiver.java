@@ -28,7 +28,7 @@ public final class PresenceReceiver extends BroadcastReceiver {
         PendingIntent pi = intent(context, p.id);
         try { lm.removeProximityAlert(pi); } catch (SecurityException ignored) { }
         if (p.enabled && fine && background) {
-            new SettingsStore(context).markPlaceRegistrationPending(p.id);
+            new SettingsStore(context).markPlaceRegistered(p.id);
             try {
                 lm.addProximityAlert(p.latitude, p.longitude, p.radius, -1, pi);
             }
@@ -63,10 +63,9 @@ public final class PresenceReceiver extends BroadcastReceiver {
         List<HomeData.Place> places = state.places();
         for (HomeData.Place p : places) if (p.id.equals(id) && p.enabled) { place = p; break; }
         if (place == null) return;
-        boolean registrationPending = state.placeRegistrationPending(id);
         int lastState = state.placeState(id);
         long now = System.currentTimeMillis();
-        boolean shouldRun = !registrationPending && PresenceDecision.shouldRun(entering, lastState, state.placeLastRun(id), now);
+        boolean shouldRun = PresenceDecision.shouldRun(entering, lastState, state.placeLastRun(id), state.placeRegisteredAt(id), now);
         state.placeState(id, entering);
         if (!shouldRun) return;
         String phrase = entering ? place.arrive : place.leave;

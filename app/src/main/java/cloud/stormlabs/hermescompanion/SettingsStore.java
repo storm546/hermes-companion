@@ -365,14 +365,14 @@ public final class SettingsStore {
     public java.util.List<HomeData.Place> places() { return HomeData.places(prefs.getString("places", "[]")); }
     public void places(java.util.List<HomeData.Place> places) { prefs.edit().putString("places", HomeData.placesJson(places)).apply(); }
     public int placeState(String id) { return prefs.getInt("place_state:" + id, -1); }
-    public boolean placeRegistrationPending(String id) { return prefs.getBoolean("place_pending:" + id, false); }
-    public void markPlaceRegistrationPending(String id) { prefs.edit().putBoolean("place_pending:" + id, true).apply(); }
+    public long placeRegisteredAt(String id) { return prefs.getLong("place_reg:" + id, 0); }
+    public void markPlaceRegistered(String id) { prefs.edit().putLong("place_reg:" + id, System.currentTimeMillis()).apply(); }
     public void placeState(String id, boolean inside) {
-        prefs.edit().putInt("place_state:" + id, inside ? 1 : 0).putBoolean("place_pending:" + id, false).apply();
+        prefs.edit().putInt("place_state:" + id, inside ? 1 : 0).apply();
     }
     public long placeLastRun(String id) { return prefs.getLong("place_run:" + id, 0); }
     public void placeLastRun(String id, long time) { prefs.edit().putLong("place_run:" + id, time).apply(); }
-    public void forgetPlace(String id) { prefs.edit().remove("place_state:" + id).remove("place_pending:" + id).remove("place_run:" + id).apply(); }
+    public void forgetPlace(String id) { prefs.edit().remove("place_state:" + id).remove("place_reg:" + id).remove("place_run:" + id).apply(); }
     public int dailyTokenBudget() { return prefs.getInt("daily_token_budget", 0); }
     public void dailyTokenBudget(int tokens) { prefs.edit().putInt("daily_token_budget", Math.max(0, tokens)).apply(); }
     public String homeSessionId() { return prefs.getString("home_session", ""); }
