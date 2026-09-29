@@ -204,7 +204,7 @@ public final class WakeWordService extends Service {
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         try {
-            if (Build.VERSION.SDK_INT >= 29) startForeground(Notifier.ID_WAKE, Notifier.wake(this), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
+            if (Build.VERSION.SDK_INT >= 30) startForeground(Notifier.ID_WAKE, Notifier.wake(this), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
             else startForeground(Notifier.ID_WAKE, Notifier.wake(this));
         } catch (Throwable t) {
             Notifier.wakePaused(this);
