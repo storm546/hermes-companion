@@ -27,10 +27,17 @@ public final class DeviceActions {
     public static final class Action {
         public final String type; public final JSONObject args;
         boolean passwordTarget;
+        /** Taken by PhoneAgent's Jev fast-step loop rather than requested by Hermes (AgentOverlay/log wording). */
+        boolean fastStep;
         Action(String type, JSONObject args) { this.type = type; this.args = args; }
         public String str(String k) { return HermesApi.clean(args.optString(k, "")); }
         public String raw(String k) { return args.optString(k, ""); }
         String appName() { return first(first(str("name"), str("app")), first(first(str("label"), str("package")), str("query"))); } // models also send "query"
+
+        /** A fast step's tap carries the exact on-screen bounds from its element snapshot. */
+        boolean hasBounds() { return args.has("left") && args.has("top") && args.has("right") && args.has("bottom"); }
+        /** {left, top, right, bottom}; only meaningful when {@link #hasBounds()} is true. */
+        int[] bounds() { return new int[]{args.optInt("left"), args.optInt("top"), args.optInt("right"), args.optInt("bottom")}; }
 
         /** One line for chips, toasts and confirmations. */
         public String describe() {

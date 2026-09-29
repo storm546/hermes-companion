@@ -1,7 +1,9 @@
 package cloud.stormlabs.hermescompanion;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import org.json.JSONObject;
@@ -87,5 +89,91 @@ public class PhoneAgentTest {
         assertFalse(PhoneAgent.shouldStart(run));
         run.pendingActions.add(new DeviceActions.Action("open_app", new JSONObject().put("name", "Clock")));
         assertFalse(PhoneAgent.shouldStart(run));
+    }
+
+    // ── Jev fast steps / Smart Ask (experiment) ─────────────────────────────────────────────────
+
+    private static ScreenNodes.Element el(String id, String text, boolean clickable) {
+        return new ScreenNodes.Element(id, text, "", "com.test:id/" + id, "android.widget.Button", clickable, false, false, 10, 20, 110, 60);
+    }
+
+    @Test public void elementsTableTextListsIdsAndDescriptions() {
+        List<ScreenNodes.Element> elements = Arrays.asList(el("e0", "Timer", true), el("e1", "Alarm", true));
+        String table = PhoneAgent.elementsTableText(elements);
+        assertTrue(table, table.contains("e0: text=Timer id=e0 class=Button clickable"));
+        assertTrue(table, table.contains("e1: text=Alarm id=e1 class=Button clickable"));
+    }
+
+    @Test public void elementCriteriaMapsIdToDescription() throws Exception {
+        JSONObject criteria = PhoneAgent.elementCriteria(Arrays.asList(el("e0", "Timer", true)));
+        assertTrue(criteria.getString("e0").startsWith("text=Timer"));
+    }
+
+    @Test public void fastStepRequestBuildsStateAndQuestions() throws Exception {
+        List<ScreenNodes.Element> elements = Arrays.asList(el("e0", "Timer", true));
+        JSONObject req = PhoneAgent.fastStepRequest("Set a timer", "I'll tap Timer next", Arrays.asList("✓ Opened Clock"), "com.android.deskclock", elements);
+        assertEquals("typesafe/jev-latest", req.getString("model"));
+        JSONObject state = req.getJSONObject("state");
+        assertEquals("Set a timer", state.getString("task"));
+        assertEquals("I'll tap Timer next", state.getString("plan"));
+        assertTrue(state.getString("done").contains("Opened Clock"));
+        assertEquals("com.android.deskclock", state.getString("app"));
+        assertTrue(state.getString("elements").contains("e0"));
+        JSONObject questions = req.getJSONObject("questions");
+        assertEquals("choice", questions.getJSONObject("op").getString("type"));
+        assertTrue(questions.getJSONObject("op").getJSONObject("criteria").has("click"));
+        assertEquals("e0", questions.getJSONObject("target").getJSONObject("criteria").keys().next());
+    }
+
+    @Test public void fastStepDecisionRequiresConfidentOp() {
+        assertEquals(PhoneAgent.FastStepOp.STOP, PhoneAgent.fastStepDecision("click", 0.74, "e0", 0.99));
+        assertEquals(PhoneAgent.FastStepOp.CLICK, PhoneAgent.fastStepDecision("click", 0.75, "e0", 0.75));
+        assertEquals(PhoneAgent.FastStepOp.STOP, PhoneAgent.fastStepDecision("click", 0.9, "e0", 0.74));
+        assertEquals(PhoneAgent.FastStepOp.SCROLL_DOWN, PhoneAgent.fastStepDecision("scroll_down", 0.8, "", 0));
+        assertEquals(PhoneAgent.FastStepOp.BACK, PhoneAgent.fastStepDecision("back", 0.8, "", 0));
+        assertEquals(PhoneAgent.FastStepOp.STOP, PhoneAgent.fastStepDecision("done", 0.99, "", 0));
+        assertEquals(PhoneAgent.FastStepOp.STOP, PhoneAgent.fastStepDecision("planner", 0.99, "", 0));
+        assertEquals(PhoneAgent.FastStepOp.STOP, PhoneAgent.fastStepDecision(null, 0.99, "", 0));
+    }
+
+    @Test public void fastStepActionCarriesBoundsForClick() throws Exception {
+        DeviceActions.Action tap = PhoneAgent.fastStepAction(PhoneAgent.FastStepOp.CLICK, el("e3", "Timer", true));
+        assertEquals("tap", tap.type);
+        assertEquals("Timer", tap.str("target"));
+        assertTrue(tap.hasBounds());
+        assertArrayEquals(new int[]{10, 20, 110, 60}, tap.bounds());
+        assertTrue(tap.fastStep);
+
+        DeviceActions.Action scroll = PhoneAgent.fastStepAction(PhoneAgent.FastStepOp.SCROLL_UP, null);
+        assertEquals("scroll", scroll.type);
+        assertEquals("up", scroll.str("direction"));
+
+        DeviceActions.Action back = PhoneAgent.fastStepAction(PhoneAgent.FastStepOp.BACK, null);
+        assertEquals("back", back.type);
+    }
+
+    @Test public void smartAskRequestDescribesStepAndApp() throws Exception {
+        DeviceActions.Action tap = new DeviceActions.Action("tap", new JSONObject().put("target", "Timer"));
+        JSONObject req = PhoneAgent.smartAskRequest(tap, "com.android.deskclock");
+        JSONObject state = req.getJSONObject("state");
+        assertEquals("Tap Timer", state.getString("step"));
+        assertEquals("Timer", state.getString("target"));
+        assertEquals("com.android.deskclock", state.getString("app"));
+        assertEquals("noul", req.getJSONObject("questions").getJSONObject("risk").getString("type"));
+    }
+
+    @Test public void smartAskRiskParsesNoulAnswer() throws Exception {
+        JSONObject answers = new JSONObject().put("risk", new JSONObject().put("type", "noul").put("noul", 0.42));
+        assertEquals(0.42, PhoneAgent.smartAskRisk(answers), 0.001);
+        assertNull(PhoneAgent.smartAskRisk(null));
+        assertNull(PhoneAgent.smartAskRisk(new JSONObject()));
+    }
+
+    @Test public void smartAskShouldConfirmUnlessConfidentlySafe() {
+        assertTrue(PhoneAgent.smartAskShouldConfirm(null)); // Jev failed
+        assertTrue(PhoneAgent.smartAskShouldConfirm(0.3));
+        assertTrue(PhoneAgent.smartAskShouldConfirm(0.9));
+        assertFalse(PhoneAgent.smartAskShouldConfirm(0.29));
+        assertFalse(PhoneAgent.smartAskShouldConfirm(0.0));
     }
 }

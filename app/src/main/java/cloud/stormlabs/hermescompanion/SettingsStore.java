@@ -323,6 +323,12 @@ public final class SettingsStore {
     /** How many on-screen steps a background PhoneAgent task may take before it stops itself. */
     public int agentSteps() { return prefs.getInt("agent_steps", 25); }
     public void agentSteps(int v) { prefs.edit().putInt("agent_steps", Math.max(1, v)).apply(); }
+    /** Between Hermes turns, let Jev (a fast "System One" model) take a few on-screen steps itself. */
+    public boolean fastSteps() { return prefs.getBoolean("fast_steps", debuggable); }
+    public void fastSteps(boolean v) { prefs.edit().putBoolean("fast_steps", v).apply(); }
+    /** Ask mode only: skip the confirmation prompt for agent screen steps Jev judges low-risk. */
+    public boolean smartAsk() { return prefs.getBoolean("smart_ask", false); }
+    public void smartAsk(boolean v) { prefs.edit().putBoolean("smart_ask", v).apply(); }
 
     public String history() { return prefs.getString("history", "[]"); }
     public void history(String value) { prefs.edit().putString("history", value).apply(); }

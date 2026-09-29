@@ -143,7 +143,7 @@ final class AgentOverlay implements PhoneAgent.Listener {
     @Override public void onStep(int step, int cap, DeviceActions.Action action, boolean askMode) {
         main.post(() -> {
             show();
-            statusLine.setText("Working · step " + step + (cap > 0 ? "/" + cap : ""));
+            statusLine.setText("Working · step " + step + (cap > 0 ? "/" + cap : "") + (action.fastStep ? " · fast" : ""));
             stepLine.setText(stepWords(action, appLabel()));
             actionButton.setVisibility(View.GONE);
             stopButton.setVisibility(View.VISIBLE);

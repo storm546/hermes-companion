@@ -100,6 +100,9 @@ public final class SettingsActivity extends Activity {
         LinearLayout trust = section("TRUST & CONTROL");
         addRow(trust, R.drawable.ic_bolt, 0xffb0793f, "Action mode", store.actionMode(), true,
                 v -> Sheets.actionMode(this, store, this::render));
+        addToggle(trust, R.drawable.ic_bolt, 0xffb0793f, "Ask only for risky steps (Jev)",
+                "Ask mode only: skip confirming screen steps Jev judges safe", store.smartAsk(),
+                checked -> store.smartAsk(checked));
         addRow(trust, R.drawable.ic_info, 0xff416f9f, "Permission centre",
                 "Pause actions, review access and activity", false,
                 v -> startActivity(new Intent(this, PermissionCentreActivity.class)));
@@ -162,6 +165,9 @@ public final class SettingsActivity extends Activity {
                 store.agentRounds() + " automatic phone lookups in a row before Hermes waits for you", false, v -> pickAgentRounds());
         addRow(assistant, R.drawable.ic_bolt, 0xff3f82d0, "Max agent task steps",
                 store.agentSteps() + " on-screen steps before a phone-agent task stops itself", false, v -> pickAgentSteps());
+        addToggle(assistant, R.drawable.ic_bolt, 0xff3f82d0, "Fast steps (Jev)",
+                "Let a fast decision model take some on-screen steps between Hermes turns", store.fastSteps(),
+                checked -> store.fastSteps(checked));
 
         LinearLayout data = section("WHAT HERMES MAY READ ON THIS PHONE");
         addToggle(data, R.drawable.ic_clock, 0xff916239, "Calendar",

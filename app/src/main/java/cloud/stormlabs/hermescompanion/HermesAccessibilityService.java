@@ -19,6 +19,7 @@ import android.view.accessibility.AccessibilityWindowInfo;
 
 import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -31,8 +32,21 @@ public final class HermesAccessibilityService extends AccessibilityService {
     static boolean enabled() { return active != null; }
     static String currentApp() { return call(service -> service.app(), "Screen control is off"); }
     static String describeScreen() { return call(HermesAccessibilityService::describe, "Screen control is off"); }
-    static String act(String action, String target, String text) {
-        return call(service -> service.perform(action, target, text), "Screen control is off");
+    static String act(String action, String target, String text, Rect explicitBounds) {
+        return call(service -> service.perform(action, target, text, explicitBounds), "Screen control is off");
+    }
+    /** Up to {@code limit} clickable/editable/scrollable elements on screen, for Jev fast steps;
+     *  empty off the main thread's 2s wait or when screen control is off. */
+    static List<ScreenNodes.Element> elementSnapshot(int limit) {
+        HermesAccessibilityService service = active;
+        if (service == null) return Collections.emptyList();
+        if (Looper.myLooper() == Looper.getMainLooper()) return service.elements(limit);
+        java.util.concurrent.atomic.AtomicReference<List<ScreenNodes.Element>> result = new java.util.concurrent.atomic.AtomicReference<>(Collections.emptyList());
+        CountDownLatch done = new CountDownLatch(1);
+        service.main.post(() -> { try { if (active == service) result.set(service.elements(limit)); } finally { done.countDown(); } });
+        try { if (!done.await(2, TimeUnit.SECONDS)) return Collections.emptyList(); }
+        catch (InterruptedException e) { Thread.currentThread().interrupt(); return Collections.emptyList(); }
+        return result.get();
     }
     static boolean isPasswordTarget(String target) {
         return "true".equals(call(service -> {
@@ -210,6 +224,25 @@ public final class HermesAccessibilityService extends AccessibilityService {
                 node.isClickable(), node.isEditable(), node.isPassword());
     }
 
+    private List<ScreenNodes.Element> elements(int limit) {
+        AccessibilityNodeInfo root = screenRoot();
+        List<ScreenNodes.Element> out = new ArrayList<>();
+        if (root != null) collectElements(root, out, limit);
+        return out;
+    }
+
+    private void collectElements(AccessibilityNodeInfo node, List<ScreenNodes.Element> out, int limit) {
+        if (node == null || out.size() >= limit || !node.isVisibleToUser()) return;
+        if (node.isClickable() || node.isEditable() || node.isScrollable()) {
+            Rect r = new Rect();
+            node.getBoundsInScreen(r);
+            out.add(new ScreenNodes.Element("e" + out.size(), string(node.getText()), string(node.getContentDescription()),
+                    node.getViewIdResourceName(), node.getClassName() == null ? "" : node.getClassName().toString(),
+                    node.isClickable(), node.isEditable(), node.isScrollable(), r.left, r.top, r.right, r.bottom));
+        }
+        for (int i = 0; i < node.getChildCount() && out.size() < limit; i++) collectElements(node.getChild(i), out, limit);
+    }
+
     private static String string(CharSequence value) { return value == null ? "" : value.toString(); }
 
     private AccessibilityNodeInfo find(AccessibilityNodeInfo node, String target) {
@@ -222,7 +255,7 @@ public final class HermesAccessibilityService extends AccessibilityService {
         return null;
     }
 
-    private String perform(String action, String target, String text) {
+    private String perform(String action, String target, String text, Rect explicitBounds) {
         if ("back".equals(action) || "home".equals(action) || "recents".equals(action) || "notifications".equals(action)) {
             int kind = "back".equals(action) ? GLOBAL_ACTION_BACK : "home".equals(action) ? GLOBAL_ACTION_HOME
                     : "recents".equals(action) ? GLOBAL_ACTION_RECENTS : GLOBAL_ACTION_NOTIFICATIONS;
@@ -235,6 +268,9 @@ public final class HermesAccessibilityService extends AccessibilityService {
             int direction = "up".equals(target) ? AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD : AccessibilityNodeInfo.ACTION_SCROLL_FORWARD;
             return scroll != null && scroll.performAction(direction) ? "Scrolled " + target : "No scrollable area found";
         }
+        // A Jev fast step already knows the exact on-screen bounds from its element snapshot:
+        // tap there directly rather than re-finding by (possibly ambiguous) text/id/description.
+        if ("tap".equals(action) && explicitBounds != null) return tapAt(explicitBounds, target);
         AccessibilityNodeInfo node = find(root, target);
         if (node == null) return "Target not found: " + target;
         if ("type".equals(action)) {
@@ -246,6 +282,10 @@ public final class HermesAccessibilityService extends AccessibilityService {
         while (clickable != null && !clickable.isClickable()) clickable = clickable.getParent();
         if (clickable != null && clickable.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return "Tapped " + target;
         Rect bounds = new Rect(); node.getBoundsInScreen(bounds);
+        return tapAt(bounds, target);
+    }
+
+    private String tapAt(Rect bounds, String target) {
         if (bounds.isEmpty()) return "Could not tap " + target;
         Path path = new Path(); path.moveTo(bounds.centerX(), bounds.centerY());
         GestureDescription gesture = new GestureDescription.Builder()

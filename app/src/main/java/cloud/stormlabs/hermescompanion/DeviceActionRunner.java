@@ -10,6 +10,7 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.database.Cursor;
+import android.graphics.Rect;
 import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CameraManager;
 import android.media.AudioManager;
@@ -131,7 +132,8 @@ final class DeviceActionRunner {
                 String target = "scroll".equals(a.type) ? a.str("direction") : a.str("target");
                 if (("tap".equals(a.type) || "type".equals(a.type)) && target.isEmpty()) return fail(a, "No target given");
                 if ("scroll".equals(a.type) && !"up".equals(target) && !"down".equals(target)) return fail(a, "Direction must be up or down");
-                String result = HermesAccessibilityService.act(a.type, target, a.raw("text"));
+                Rect explicit = a.hasBounds() ? new Rect(a.bounds()[0], a.bounds()[1], a.bounds()[2], a.bounds()[3]) : null;
+                String result = HermesAccessibilityService.act(a.type, target, a.raw("text"), explicit);
                 return result.startsWith("Tapped") || result.startsWith("Typed") || result.startsWith("Scrolled") || "Done".equals(result)
                         ? new Outcome(a, true, a.describe() + " · " + result) : fail(a, result);
             }
