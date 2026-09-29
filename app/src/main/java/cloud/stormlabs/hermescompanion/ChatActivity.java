@@ -85,7 +85,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
     private final ExecutorService network = Executors.newCachedThreadPool();
     private final Handler ui = new Handler(Looper.getMainLooper());
     private String sessionId, title, model;
-    private boolean pinned, resumed, lastInputVoice, liveDirty, hasMore;
+    private boolean pinned, resumed, resumedBefore, lastInputVoice, liveDirty, hasMore;
     private int loadedCount;
 
     private TextView titleView, subView, accessView, runStrip, replyText, attachLabel, jumpButton;
@@ -168,6 +168,9 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         screenControlReminder.setVisibility(store.shouldShowScreenControlReminder(HermesAccessibilityService.listed(this)) ? View.VISIBLE : View.GONE);
         WakeWordService.ensure(this);
         askNotificationPermission();
+        // Agent follow-ups and other devices add turns while we're away; onCreate already loaded once.
+        if (resumedBefore && !busy()) loadMessages(false);
+        resumedBefore = true;
         resumed = true;
         runs.addObserver(this);
         runs.setVisibleSession(sessionId);
