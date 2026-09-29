@@ -1490,7 +1490,10 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
                         })))));
     }
 
-    private void prompt(String t, String value, java.util.function.Consumer<String> done) { Sheets.input(this, t, "Changes apply to the server-side conversation.", value, "Enter a title", done); }
+    private void prompt(String t, String value, java.util.function.Consumer<String> done) {
+        if (t.startsWith("Fork")) Sheets.input(this, t, "Makes a copy to take in a new direction; this conversation stays as it is.", value, "Name for the copy", done, "Fork");
+        else Sheets.input(this, t, "Changes apply to the server-side conversation.", value, "Enter a title", done);
+    }
 
     // ── message actions ─────────────────────────────────────────────────────────────────────────
 
