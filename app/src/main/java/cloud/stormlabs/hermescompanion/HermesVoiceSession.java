@@ -452,7 +452,9 @@ public final class HermesVoiceSession extends VoiceInteractionSession implements
         }
         if (currentRun != null && currentRun.active()) return;
         if (speaker != null) speaker.stop();
-        if (recorder != null) return;
+        // running() rather than != null: a stopped recorder whose callback never comes must not disable the mic;
+        // stale callbacks from it are ignored by the activeRecorder checks below.
+        if (recorder != null && recorder.running()) return;
         ++takeToken;
         takeInFlight = false;
         listening = true;
