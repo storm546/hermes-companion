@@ -39,7 +39,7 @@ final class ScreenNodes {
                 || q.equals(n.description.toLowerCase(Locale.ROOT)) || q.equals(n.id.toLowerCase(Locale.ROOT)));
     }
 
-    static boolean canType(Node n) { return n.editable && !n.password; }
+    static boolean canType(Node n) { return n.editable; }
 
     private static String shortId(String id) {
         String value = clean(id);

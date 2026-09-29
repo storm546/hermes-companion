@@ -73,7 +73,11 @@ final class DeviceActionRunner {
                     ? refused(a, "App changed since confirmation")
                     : DeviceActions.tier(a) == DeviceActions.Tier.SENSITIVE && !sensitiveApproved
                     ? refused(a, "Needs confirmation in chat") : run(c, a); }
-            catch (Throwable t) { result = new Outcome(a, false, a.describe() + " failed: " + (t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage())); }
+            catch (Throwable t) {
+                String description = a.describe();
+                result = new Outcome(a, false, description + " failed: " + (a.passwordTarget || t.getMessage() == null
+                        ? t.getClass().getSimpleName() : t.getMessage()));
+            }
             out.add(result);
             ActivityLog.log(c, DeviceActions.isQuery(a.type) ? "query" : "action", a.describe(),
                     result.message + (result.result.isEmpty() ? "" : "\n" + result.result), result.ok, sessionId, replyKey);

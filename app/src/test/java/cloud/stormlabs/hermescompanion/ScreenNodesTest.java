@@ -5,6 +5,7 @@ import static org.junit.Assert.*;
 import org.junit.Test;
 import java.util.Arrays;
 import java.util.Collections;
+import org.json.JSONObject;
 
 public class ScreenNodesTest {
     @Test public void formatsVisibleDataWithoutPasswordTextAndCapsOutput() {
@@ -28,8 +29,20 @@ public class ScreenNodesTest {
         assertFalse(ScreenNodes.matches(node, "sav"));
     }
 
-    @Test public void refusesPasswordFields() {
-        assertFalse(ScreenNodes.canType(new ScreenNodes.Node("", "", "pass", false, true, true)));
+    @Test public void allowsPasswordFields() {
+        assertTrue(ScreenNodes.canType(new ScreenNodes.Node("", "", "pass", false, true, true)));
         assertTrue(ScreenNodes.canType(new ScreenNodes.Node("", "", "message", false, true, false)));
+    }
+
+    @Test public void passwordTypeDescriptionAndOutcomeAreMasked() throws Exception {
+        DeviceActions.Action action = new DeviceActions.Action("type", new JSONObject()
+                .put("target", "pass").put("text", "secret-value"));
+        action.passwordTarget = true;
+        assertEquals(DeviceActions.Tier.SENSITIVE, DeviceActions.tier(action));
+        assertEquals("Type \"••••••\" into pass", action.describe());
+        assertFalse(DeviceActionRunner.fail(action, "Could not type into pass").message.contains("secret-value"));
+        DeviceActions.Action plain = new DeviceActions.Action("type", new JSONObject()
+                .put("target", "message").put("text", "hello"));
+        assertEquals("Type \"hello\" into message", plain.describe());
     }
 }

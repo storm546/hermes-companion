@@ -28,6 +28,13 @@ public final class HermesAccessibilityService extends AccessibilityService {
     static String act(String action, String target, String text) {
         return call(service -> service.perform(action, target, text), "Screen control is off");
     }
+    static boolean isPasswordTarget(String target) {
+        return "true".equals(call(service -> {
+            AccessibilityNodeInfo root = service.screenRoot();
+            AccessibilityNodeInfo node = root == null ? null : service.find(root, target);
+            return String.valueOf(node != null && node.isPassword());
+        }, "false"));
+    }
     static void switchAfterPanel(Context context, String target, boolean on, String title) {
         HermesAccessibilityService service = active;
         if (service == null) return;
@@ -138,7 +145,6 @@ public final class HermesAccessibilityService extends AccessibilityService {
         AccessibilityNodeInfo node = find(root, target);
         if (node == null) return "Target not found: " + target;
         if ("type".equals(action)) {
-            if (node.isPassword()) return "Refused: password field";
             if (!ScreenNodes.canType(data(node))) return "Target is not editable";
             Bundle args = new Bundle(); args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text);
             return node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args) ? "Typed into " + target : "Could not type into " + target;

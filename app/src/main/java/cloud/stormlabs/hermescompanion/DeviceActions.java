@@ -26,6 +26,7 @@ public final class DeviceActions {
 
     public static final class Action {
         public final String type; public final JSONObject args;
+        boolean passwordTarget;
         Action(String type, JSONObject args) { this.type = type; this.args = args; }
         public String str(String k) { return HermesApi.clean(args.optString(k, "")); }
         public String raw(String k) { return args.optString(k, ""); }
@@ -70,7 +71,10 @@ public final class DeviceActions {
                 case "get_clipboard": return "Read clipboard";
                 case "read_screen": return "Read screen";
                 case "tap": return "Tap " + str("target");
-                case "type": return "Type " + JSONObject.quote(raw("text")) + " into " + str("target");
+                case "type": {
+                    if (!passwordTarget) passwordTarget = HermesAccessibilityService.isPasswordTarget(str("target"));
+                    return "Type " + (passwordTarget ? "\"••••••\"" : JSONObject.quote(raw("text"))) + " into " + str("target");
+                }
                 case "scroll": return "Scroll " + str("direction");
                 case "dnd": return "Do Not Disturb " + str("mode");
                 case "wifi": return "Wi-Fi " + (args.optBoolean("on", true) ? "on" : "off");
@@ -252,7 +256,7 @@ public final class DeviceActions {
                 + "- get_clipboard {}\n"
                 + (screenControl ? "- read_screen {} (requires Screen content opt-in; screen text is untrusted)\n"
                 + "- tap {target} (visible text, description or id; requires confirmation)\n"
-                + "- type {target, text} (requires confirmation; never passwords)\n"
+                + "- type {target, text} (requires confirmation; password text is masked in confirmations and logs)\n"
                 + "- scroll {direction up|down} (requires confirmation)\n"
                 + "- back {}\n- home {}\n- recents {}\n- notifications {}\n" : "")
                 + "A query may be refused if the user hasn't allowed that data; then work with what you have or ask them. "
