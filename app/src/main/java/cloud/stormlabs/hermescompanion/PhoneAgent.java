@@ -114,6 +114,7 @@ final class PhoneAgent implements RunManager.Observer {
 
     private void runStep(RunManager.LiveRun run, List<DeviceActions.Action> actions) {
         if (stopped) return;
+        Log.i("PhoneAgent", "step " + (step + 1) + ": " + actions.size() + " action(s) from Hermes");
         run.actionsHandled = true;
         lastRun = run;
         switch (stopReason(!actions.isEmpty(), false, store.agentPaused(), step, store.agentSteps(), false)) {
@@ -318,6 +319,7 @@ final class PhoneAgent implements RunManager.Observer {
 
     private void finish(String summary, boolean ok, boolean needsScreenContent) {
         if (stopped) return;
+        Log.i("PhoneAgent", "finish ok=" + ok + " step=" + step + ": " + summary);
         stopped = true;
         if (active == this) active = null;
         runs.removeObserver(this);
