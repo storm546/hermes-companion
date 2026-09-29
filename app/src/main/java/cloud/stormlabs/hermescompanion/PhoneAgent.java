@@ -2,6 +2,7 @@ package cloud.stormlabs.hermescompanion;
 
 import android.app.Activity;
 import android.content.Context;
+import android.graphics.Rect;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -29,6 +30,8 @@ final class PhoneAgent implements RunManager.Observer {
         void onStep(int step, int cap, DeviceActions.Action action, boolean askMode);
         void onPendingConfirmation(DeviceActions.Action action, Runnable allow, Runnable stop);
         void onFinished(String summary, boolean ok, boolean needsScreenContent);
+        /** Before a tap: highlight {@code bounds}, then call {@code proceed}. Default: no highlight, proceed at once. */
+        default void onBeforeTap(Rect bounds, Runnable proceed) { proceed.run(); }
     }
 
     private static volatile PhoneAgent active;
@@ -53,6 +56,7 @@ final class PhoneAgent implements RunManager.Observer {
         PhoneAgent agent = new PhoneAgent(context, api, run.sessionId, run.sessionTitle);
         active = agent;
         agent.runs.addObserver(agent);
+        HermesAccessibilityService.attachAgentOverlay(agent);
         agent.runStep(run, new ArrayList<>(run.pendingActions));
         return agent;
     }
@@ -122,6 +126,14 @@ final class PhoneAgent implements RunManager.Observer {
     }
 
     private void runAction(RunManager.LiveRun run, List<DeviceActions.Action> actions, int i, List<DeviceActionRunner.Outcome> results, boolean approved, String replyKey) {
+        DeviceActions.Action action = actions.get(i);
+        Listener l = listener;
+        Rect bounds = l != null && "tap".equals(action.type) ? HermesAccessibilityService.boundsOf(action.str("target")) : null;
+        if (bounds != null) l.onBeforeTap(bounds, () -> executeAction(run, actions, i, results, approved, replyKey));
+        else executeAction(run, actions, i, results, approved, replyKey);
+    }
+
+    private void executeAction(RunManager.LiveRun run, List<DeviceActions.Action> actions, int i, List<DeviceActionRunner.Outcome> results, boolean approved, String replyKey) {
         DeviceActions.Action action = actions.get(i);
         worker.execute(() -> {
             List<DeviceActionRunner.Outcome> out = approved

@@ -35,6 +35,29 @@ public final class HermesAccessibilityService extends AccessibilityService {
             return String.valueOf(node != null && node.isPassword());
         }, "false"));
     }
+    /** On-screen bounds of {@code target}, for the agent overlay's pre-tap highlight; null if not found. */
+    static Rect boundsOf(String target) {
+        String packed = call(service -> {
+            AccessibilityNodeInfo root = service.screenRoot();
+            AccessibilityNodeInfo node = root == null ? null : service.find(root, target);
+            if (node == null) return "";
+            Rect r = new Rect(); node.getBoundsInScreen(r);
+            return r.isEmpty() ? "" : r.left + "," + r.top + "," + r.right + "," + r.bottom;
+        }, "");
+        if (packed.isEmpty()) return null;
+        try {
+            String[] p = packed.split(",");
+            return new Rect(Integer.parseInt(p[0]), Integer.parseInt(p[1]), Integer.parseInt(p[2]), Integer.parseInt(p[3]));
+        } catch (Exception e) { return null; }
+    }
+
+    /** The agent overlay, while a PhoneAgent task is showing one; briefly made non-touchable around a raw gesture. */
+    AgentOverlay overlay;
+    static void attachAgentOverlay(PhoneAgent agent) {
+        HermesAccessibilityService service = active;
+        if (service == null) return;
+        service.main.post(() -> { if (active == service) agent.setListener(new AgentOverlay(service)); });
+    }
     static void switchAfterPanel(Context context, String target, boolean on, String title) {
         HermesAccessibilityService service = active;
         if (service == null) return;
@@ -157,7 +180,14 @@ public final class HermesAccessibilityService extends AccessibilityService {
         Path path = new Path(); path.moveTo(bounds.centerX(), bounds.centerY());
         GestureDescription gesture = new GestureDescription.Builder()
                 .addStroke(new GestureDescription.StrokeDescription(path, 0, 80)).build();
-        return dispatchGesture(gesture, null, null) ? "Tapped " + target : "Could not tap " + target;
+        // A raw gesture is real screen touch dispatch: let it through the bar window, not into it.
+        AgentOverlay ov = overlay;
+        if (ov != null) ov.beforeGesture();
+        boolean dispatched = dispatchGesture(gesture, new GestureResultCallback() {
+            @Override public void onCompleted(GestureDescription g) { if (ov != null) ov.afterGesture(); }
+            @Override public void onCancelled(GestureDescription g) { if (ov != null) ov.afterGesture(); }
+        }, main);
+        return dispatched ? "Tapped " + target : "Could not tap " + target;
     }
 
     private AccessibilityNodeInfo scrollable(AccessibilityNodeInfo node) {
