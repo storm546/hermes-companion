@@ -1150,8 +1150,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         tiles.add(drawerTile(R.drawable.ic_new, Ui.BLUE, "New", () -> createSession("New conversation")));
         if (features().jobs) tiles.add(drawerTile(R.drawable.ic_clock, 0xff916239, "Agents", () -> startActivity(new Intent(this, JobsActivity.class))));
         if (features().skills) tiles.add(drawerTile(R.drawable.ic_skills, 0xff7658b6, "Skills", () -> startActivity(new Intent(this, CatalogActivity.class).putExtra(CatalogActivity.EXTRA_SKILLS, true))));
-        tiles.add(drawerTile(R.drawable.ic_pulse, 0xff318f88, "Status", () -> startActivity(new Intent(this, StatusActivity.class))));
-        if (features().hub) tiles.add(drawerTile(R.drawable.ic_server, 0xff4d675f, "Homelab", () -> startActivity(new Intent(this, OpsActivity.class))));
+        tiles.add(drawerTile(R.drawable.ic_pulse, 0xff318f88, "System", () -> startActivity(new Intent(this, StatusActivity.class))));
         tiles.add(drawerTile(R.drawable.ic_home, 0xff318f88, "Home", () -> startActivity(new Intent(this, HomeActivity.class))));
         if (store.essentialsReady()) tiles.add(drawerTile(R.drawable.ic_compose, 0xff4d675f, "Capture", this::openCaptureLane));
         tiles.add(drawerTile(R.drawable.ic_settings, 0xff5d56a0, "Settings", () -> startActivity(new Intent(this, SettingsActivity.class))));
