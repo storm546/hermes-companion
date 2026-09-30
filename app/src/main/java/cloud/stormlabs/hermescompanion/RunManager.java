@@ -141,7 +141,11 @@ public final class RunManager {
             @Override public void onRunFinished(HermesApi.RunOutcome outcome) {
                 DeviceActions.Parsed parsed = DeviceActions.parse(outcome.finalText);
                 outcome.finalText = parsed.cleanText;
-                synchronized (run) { run.pendingActions.addAll(parsed.actions); }
+                List<DeviceActions.Action> actions = parsed.actions;
+                // A multi-step turn (device block, then a tool call, then more text) ends with a final segment
+                // that lacks the block; take the actions from everything streamed in this run instead.
+                if (actions.isEmpty()) { String all; synchronized (run) { all = run.text.toString(); } actions = DeviceActions.parse(all).actions; }
+                synchronized (run) { run.pendingActions.addAll(actions); }
                 run.approval = null;
                 run.outcome = outcome;
             }
