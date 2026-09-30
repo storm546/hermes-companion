@@ -35,7 +35,7 @@ public final class CrashActivity extends Activity {
         bar.addView(copy,new LinearLayout.LayoutParams(dp(52),dp(56)));
         root.addView(bar,match(56));
         ScrollView scroll = new ScrollView(this);
-        TextView body = Ui.text(this,stack,12,0xfff1a0a0,false);
+        TextView body = Ui.text(this,stack,12,Ui.pick(0xfff1a0a0,Ui.RED),false);
         body.setTypeface(Typeface.MONOSPACE); body.setTextIsSelectable(true);
         body.setPadding(dp(14),dp(14),dp(14),dp(24)); body.setLineSpacing(0,1.25f);
         scroll.addView(body); root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));

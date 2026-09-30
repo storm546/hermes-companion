@@ -3,7 +3,6 @@ package cloud.stormlabs.hermescompanion;
 import android.app.Activity;
 import android.animation.LayoutTransition;
 import android.animation.ValueAnimator;
-import android.content.Intent;
 import android.content.Context;
 import android.content.Intent;
 import android.content.res.ColorStateList;
@@ -33,13 +32,53 @@ public final class Ui {
                 .putExtra(MainActivity.EXTRA_OPEN_CHAT, true));
         activity.finish();
     }
-    // Neutral graphite lets blue mean "interactive" rather than tinting every surface.
-    public static final int BG=0xff101214, BAR=0xff171a1e, SURFACE=0xff1d2126, RAISED=0xff252a31;
-    public static final int LINE=0xff30363f, TEXT=0xfff1f3f5, SUB=0xffa1a9b4, FAINT=0xff8590a0;
-    public static final int BLUE=0xff5a9cf4, BLUE_DARK=0xff23578f, GREEN=0xff38c992, AMBER=0xffe7b24c, RED=0xffed6b72;
+    // Colours come from the active Concept (Settings › Appearance); Graphite is the default.
+    // BLUE is the concept's accent ("interactive"), whatever its hue.
+    public static int BG, BAR, SURFACE, RAISED, LINE, TEXT, SUB, FAINT;
+    public static int BLUE, BLUE_DARK, GREEN, AMBER, RED;
+    public static int LINK, CODE, CODE_BG, CODE_TEXT, MINE_TOP, MINE_BOTTOM, MINE_META;
+    public static Concept concept;
+    public static Typeface BOLD;
+    static { use(Concept.GRAPHITE); }
     private Ui(){}
-    /** TargetSdk-35 devices enforce edge-to-edge; opt back into inset-fitted bars for our fixed-chrome layout. */
-    public static void legacyWindowInsets(Activity a){if(android.os.Build.VERSION.SDK_INT>=35)a.getWindow().setDecorFitsSystemWindows(true);}
+    /** Copy a concept's palette and tokens into the shared fields. */
+    static void use(Concept k){
+        concept=k;BG=k.bg;BAR=k.bar;SURFACE=k.surface;RAISED=k.raised;LINE=k.line;TEXT=k.text;SUB=k.sub;FAINT=k.faint;
+        BLUE=k.blue;BLUE_DARK=k.blueDark;GREEN=k.green;AMBER=k.amber;RED=k.red;
+        LINK=k.link;CODE=k.code;CODE_BG=k.codeBg;CODE_TEXT=k.codeText;MINE_TOP=k.mineTop;MINE_BOTTOM=k.mineBottom;MINE_META=k.mineMeta;
+        BOLD=k.mono?Typeface.create(Typeface.MONOSPACE,Typeface.BOLD):Typeface.DEFAULT_BOLD;
+    }
+    /** Load the stored concept (cheap: SharedPreferences are cached). */
+    public static void apply(Context c){use(Concept.byId(new SettingsStore(c).uiConcept()));}
+    private static final java.util.Map<Activity,Boolean> screens=new java.util.WeakHashMap<>();
+    /** Switch concept and rebuild every open screen so the change shows at once. */
+    public static void switchTo(Context c,Concept k){
+        new SettingsStore(c).uiConcept(k.id);use(k);
+        for(Activity a:new java.util.ArrayList<>(screens.keySet()))if(a!=null&&!a.isFinishing()&&!a.isDestroyed())a.recreate();
+    }
+    /**
+     * Called first thing in every screen's onCreate: applies the concept (theme for text fields and
+     * the monospace font, light system bars for Paper) and remembers the screen for switchTo.
+     * TargetSdk-35 devices enforce edge-to-edge; opt back into inset-fitted bars for our fixed-chrome layout.
+     */
+    public static void legacyWindowInsets(Activity a){
+        apply(a);screens.put(a,true);
+        if(themed(a)&&concept!=Concept.GRAPHITE)a.setTheme(concept.light?R.style.AppTheme_Paper:concept.mono?R.style.AppTheme_Terminal:R.style.AppTheme_Midnight);
+        if(concept.light){
+            int flags=View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            if(Build.VERSION.SDK_INT>=27)flags|=View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            View decor=a.getWindow().getDecorView();decor.setSystemUiVisibility(decor.getSystemUiVisibility()|flags);
+        }
+        if(android.os.Build.VERSION.SDK_INT>=35)a.getWindow().setDecorFitsSystemWindows(true);
+    }
+    /** Only screens on the app theme are re-themed; translucent ones keep theirs. */
+    private static boolean themed(Activity a){
+        try{return a.getPackageManager().getActivityInfo(a.getComponentName(),0).getThemeResource()==R.style.AppTheme;}catch(Exception e){return false;}
+    }
+    /** A Graphite-tuned literal colour, or its concept-token stand-in elsewhere (keeps Graphite pixel-identical). */
+    public static int pick(int graphite,int token){return concept==Concept.GRAPHITE?graphite:token;}
+    /** Padding/margin in dp scaled by the concept's density (Paper roomier, Midnight/Terminal tighter). */
+    public static int space(Context c,int v){return dp(c,Math.round(v*concept.density));}
     public static int dp(Context c,int v){return Math.round(v*c.getResources().getDisplayMetrics().density);}
     public static boolean motionEnabled(){return ValueAnimator.areAnimatorsEnabled();}
     public static void fadeIn(View v){
@@ -89,12 +128,12 @@ public final class Ui {
             return false;
         });
     }
-    public static TextView text(Context c,String value,float size,int color,boolean bold){TextView v=new TextView(c);v.setText(value);v.setTextSize(size);v.setTextColor(color);if(bold)v.setTypeface(Typeface.DEFAULT_BOLD);return v;}
+    public static TextView text(Context c,String value,float size,int color,boolean bold){TextView v=new TextView(c);v.setText(value);v.setTextSize(size*concept.type);v.setTextColor(color);if(bold)v.setTypeface(BOLD);else if(concept.mono)v.setTypeface(Typeface.MONOSPACE);return v;}
     /** Shared reminder on both landing screens; dismissal lasts until screen control connects again. */
     public static View screenControlReminder(Activity a, SettingsStore store) {
         LinearLayout row = new LinearLayout(a); row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(a, 12), dp(a, 8), dp(a, 4), dp(a, 8));
-        row.setBackground(stroke(a, SURFACE, 0x66e7b24c, 12));
+        row.setBackground(stroke(a, SURFACE, (AMBER&0xffffff)|0x66000000, 12));
         LinearLayout.LayoutParams margins = new LinearLayout.LayoutParams(-1, -2);
         margins.setMargins(dp(a, 9), dp(a, 9), dp(a, 9), 0); row.setLayoutParams(margins);
         TextView message = text(a, "Screen control was turned off (usually after an update).", 12, TEXT, false);
@@ -112,10 +151,10 @@ public final class Ui {
         row.setVisibility(View.GONE);
         return row;
     }
-    public static GradientDrawable round(Context c,int fill,int radius){GradientDrawable d=new GradientDrawable();d.setColor(fill);d.setCornerRadius(dp(c,radius));return d;}
+    public static GradientDrawable round(Context c,int fill,int radius){GradientDrawable d=new GradientDrawable();d.setColor(fill);d.setCornerRadius(dp(c,radius)*concept.radius);return d;}
     public static GradientDrawable stroke(Context c,int fill,int stroke,int radius){GradientDrawable d=round(c,fill,radius);d.setStroke(dp(c,1),stroke);return d;}
-    public static GradientDrawable gradient(Context c,int top,int bottom,int radius){GradientDrawable d=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{top,bottom});d.setCornerRadius(dp(c,radius));return d;}
-    public static Drawable ripple(Context c,int fill,int radius){return new RippleDrawable(ColorStateList.valueOf(0x225a9cf4),round(c,fill,radius),null);}
+    public static GradientDrawable gradient(Context c,int top,int bottom,int radius){GradientDrawable d=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{top,bottom});d.setCornerRadius(dp(c,radius)*concept.radius);return d;}
+    public static Drawable ripple(Context c,int fill,int radius){return new RippleDrawable(ColorStateList.valueOf((BLUE&0xffffff)|0x22000000),round(c,fill,radius),null);}
     public static GradientDrawable circle(int fill){GradientDrawable d=new GradientDrawable();d.setShape(GradientDrawable.OVAL);d.setColor(fill);return d;}
     public static ImageButton icon(Context c,int res,String description){ImageButton b=new ImageButton(c);b.setImageResource(res);b.setContentDescription(description);b.setBackgroundColor(Color.TRANSPARENT);b.setImageTintList(ColorStateList.valueOf(SUB));b.setPadding(dp(c,10),dp(c,10),dp(c,10),dp(c,10));pressFeedback(b);return b;}
     /** Expand a small control's hit area in an ancestor without changing its layout. An ancestor holds one TouchDelegate, so one control per ancestor. */

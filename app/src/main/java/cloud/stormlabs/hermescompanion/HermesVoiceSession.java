@@ -82,6 +82,7 @@ public final class HermesVoiceSession extends VoiceInteractionSession implements
     @Override public void onCreate() {
         super.onCreate();
         store = new SettingsStore(getContext());
+        Ui.apply(getContext());
         apiProfile = store.profileId();
         api = Backends.create(store, apiProfile);
         runs = RunManager.get(getContext());

@@ -73,7 +73,7 @@ public final class PermissionCentreActivity extends Activity {
         LinearLayout master = new LinearLayout(this);
         master.setOrientation(LinearLayout.VERTICAL);
         master.setPadding(dp(16), dp(16), dp(16), dp(12));
-        master.setBackground(Ui.stroke(this, store.agentPaused() ? 0xff2b2023 : 0xff1b2a29,
+        master.setBackground(Ui.stroke(this, store.agentPaused() ? Ui.pick(0xff2b2023, (Ui.RED & 0xffffff) | 0x1a000000) : Ui.pick(0xff1b2a29, (Ui.GREEN & 0xffffff) | 0x1a000000),
                 store.agentPaused() ? Ui.RED : Ui.GREEN, 16));
         TextView eyebrow = Ui.text(this, store.agentPaused() ? "PAUSED" : "READY", 11,
                 store.agentPaused() ? Ui.RED : Ui.GREEN, true);

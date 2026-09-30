@@ -249,10 +249,8 @@ public final class SettingsActivity extends Activity {
 
         LinearLayout interfaceGroup = section("INTERFACE");
         addRow(interfaceGroup, R.drawable.ic_palette, 0xff916239, "Appearance",
-                "Graphite dark · compact · fixed density", true,
-                v -> Sheets.info(this, "Appearance", "Graphite surfaces, blue for actions, status colors for signals.",
-                        new String[][]{{"Theme", "Graphite dark"}, {"Accent", "Interactive blue"},
-                                {"Signals", "Green success · amber running · red failure"}}));
+                Ui.concept.name + " · " + Ui.concept.blurb, true,
+                v -> Sheets.concepts(this, Ui.concept, c -> Ui.switchTo(this, c)));
         addRow(interfaceGroup, R.drawable.ic_tools, 0xff4d675f, "Tool transparency",
                 "Commands, inputs, output and exit codes", false,
                 v -> Sheets.info(this, "Tool transparency", "Every Hermes action stays inspectable.",
@@ -310,7 +308,7 @@ public final class SettingsActivity extends Activity {
         LinearLayout card = new LinearLayout(this);
         card.setGravity(Gravity.CENTER_VERTICAL);
         card.setPadding(dp(16), dp(16), dp(16), dp(16));
-        card.setBackground(Ui.gradient(this, 0xff22272e, 0xff1b1f24, 18));
+        card.setBackground(Ui.gradient(this, Ui.pick(0xff22272e, Ui.RAISED), Ui.pick(0xff1b1f24, Ui.SURFACE), 18));
         IdentityGlyph glyph = new IdentityGlyph();
         glyph.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         card.addView(glyph, new LinearLayout.LayoutParams(dp(76), dp(76)));
@@ -356,7 +354,7 @@ public final class SettingsActivity extends Activity {
             row.setOnClickListener(click);
             row.setBackground(Ui.ripple(this, Color.TRANSPARENT, 16));
         }
-        row.setMinimumHeight(dp(68));
+        row.setMinimumHeight(Ui.space(this, 68));
         card.addView(row, match(-2));
         if (divider) addDivider(card);
     }
@@ -373,14 +371,14 @@ public final class SettingsActivity extends Activity {
         });
         row.addView(sw, new LinearLayout.LayoutParams(dp(44), dp(44)));
         row.setOnClickListener(v -> sw.performClick());
-        row.setMinimumHeight(dp(68));
+        row.setMinimumHeight(Ui.space(this, 68));
         card.addView(row, match(-2));
     }
 
     private LinearLayout baseRow(int icon, int color, String title, String subtitle) {
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(14), dp(4), dp(12), dp(4));
+        row.setPadding(Ui.space(this, 14), Ui.space(this, 4), Ui.space(this, 12), Ui.space(this, 4));
         ImageView image = new ImageView(this);
         image.setImageResource(icon);
         image.setImageTintList(ColorStateList.valueOf(Color.WHITE));

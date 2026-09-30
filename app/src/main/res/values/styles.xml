@@ -10,6 +10,24 @@
         <item name="android:windowNoTitle">true</item>
         <item name="android:windowAnimationStyle">@style/ScreenMotion</item>
     </style>
+    <!-- UI concepts (Ui.legacyWindowInsets applies them at runtime; colours come from Concept). -->
+    <style name="AppTheme.Paper" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:statusBarColor">#FBF9F5</item>
+        <item name="android:navigationBarColor">#F7F4EE</item>
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:colorAccent">#2F6FD6</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowAnimationStyle">@style/ScreenMotion</item>
+    </style>
+    <style name="AppTheme.Terminal">
+        <item name="android:fontFamily">monospace</item>
+        <item name="android:colorAccent">#FFB000</item>
+    </style>
+    <style name="AppTheme.Midnight">
+        <item name="android:colorAccent">#19A89A</item>
+    </style>
     <style name="ScreenMotion">
         <item name="android:activityOpenEnterAnimation">@anim/screen_open_enter</item>
         <item name="android:activityOpenExitAnimation">@anim/screen_open_exit</item>

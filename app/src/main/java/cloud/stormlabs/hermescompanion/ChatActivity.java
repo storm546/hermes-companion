@@ -627,14 +627,55 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         return b;
     }
 
+    /**
+     * Per-concept message chrome (Settings › Appearance): bubbles (Graphite, Midnight: narrower,
+     * squarer), flat full-width rows with an accent line for Hermes and a right-aligned pill for the
+     * user (Paper), or a console log with "> you:" / "hermes:" prefixes (Terminal).
+     */
+    private LinearLayout.LayoutParams styleMessage(LinearLayout wrap, LinearLayout bubble, boolean mine, boolean grouped) {
+        Concept.Chat style = Ui.concept.chat;
+        int top = grouped ? dp(1) : Ui.space(this, 5);
+        if (style == Concept.Chat.CONSOLE) {
+            bubble.setPadding(dp(4), dp(2), dp(4), dp(2));
+            if (!grouped) {
+                TextView who = Ui.text(this, mine ? "> you:" : "hermes:", 12, mine ? Ui.AMBER : Ui.GREEN, true);
+                who.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                bubble.addView(who);
+            }
+            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, -2); bp.setMargins(0, top, 0, 0);
+            return bp;
+        }
+        if (style == Concept.Chat.FLAT) {
+            if (mine) {
+                wrap.setGravity(Gravity.END);
+                bubble.setPadding(Ui.space(this, 12), Ui.space(this, 7), Ui.space(this, 12), Ui.space(this, 5));
+                bubble.setBackground(Ui.round(this, Ui.MINE_TOP, 16));
+                LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-2, -2); bp.setMargins(dp(56), top, 0, dp(1));
+                return bp;
+            }
+            View accent = new View(this); accent.setBackgroundColor(Ui.BLUE);
+            LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(dp(2), -1); ap.setMargins(0, top, 0, dp(1));
+            wrap.addView(accent, ap);
+            bubble.setPadding(Ui.space(this, 12), Ui.space(this, 4), Ui.space(this, 4), Ui.space(this, 4));
+            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(0, -2, 1); bp.setMargins(0, top, 0, dp(1));
+            return bp;
+        }
+        wrap.setGravity(mine ? Gravity.END : Gravity.START);
+        boolean narrow = Ui.concept.density < 1f;
+        bubble.setPadding(Ui.space(this, 12), Ui.space(this, 8), Ui.space(this, 10), Ui.space(this, 5));
+        bubble.setBackground(mine ? Ui.gradient(this, Ui.MINE_TOP, Ui.MINE_BOTTOM, 18) : Ui.round(this, Ui.SURFACE, 18));
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-2, -2);
+        bp.setMargins(mine ? dp(narrow ? 80 : 48) : 0, top, mine ? 0 : dp(narrow ? 64 : 28), dp(1));
+        return bp;
+    }
+
     private View addBubble(HermesApi.Message m, LinearLayout into) {
         boolean mine = "user".equals(m.role);
         String content = mine ? m.content : DeviceActions.parse(m.content).cleanText;
         if ((mine ? content : DeviceActions.stripForDisplay(m.content)).trim().isEmpty() && m.images.isEmpty()) return null;
-        LinearLayout wrap = new LinearLayout(this); wrap.setGravity(mine ? Gravity.END : Gravity.START);
+        LinearLayout wrap = new LinearLayout(this);
         LinearLayout bubble = new LinearLayout(this); bubble.setOrientation(LinearLayout.VERTICAL);
-        bubble.setPadding(dp(12), dp(8), dp(10), dp(5));
-        bubble.setBackground(mine ? Ui.gradient(this, 0xff4a7ae8, 0xff3b61c2, 18) : Ui.round(this, Ui.SURFACE, 18));
+        LinearLayout.LayoutParams bp = styleMessage(wrap, bubble, mine, groupedWithPrevious);
         View.OnLongClickListener lc = v -> { v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); showMessageActions(m); return true; };
         for (String img : m.images) {
             View iv = MarkdownView.render(this, "![image](" + img + ")", Ui.TEXT, 15, lc, fetcher());
@@ -645,13 +686,10 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
             View body = mine ? MarkdownView.text(this, content, Ui.TEXT, 15, lc) : MarkdownView.render(this, content, Ui.TEXT, 15, lc, fetcher());
             bubble.addView(body);
         }
-        TextView time = Ui.text(this, time(m.timestamp) + (mine ? "  ✓✓" : ""), 10, mine ? 0xff9dc7f3 : Ui.FAINT, false);
+        TextView time = Ui.text(this, time(m.timestamp) + (mine ? "  ✓✓" : ""), 10, mine ? Ui.MINE_META : Ui.FAINT, false);
         time.setGravity(Gravity.END); time.setPadding(dp(18), dp(3), 0, 0);
         bubble.addView(time);
         bubble.setOnLongClickListener(lc);
-        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-2, -2);
-        bp.setMargins(mine ? dp(48) : 0, groupedWithPrevious ? dp(1) : dp(5), mine ? 0 : dp(28), dp(1));
-        bubble.setBackground(mine ? Ui.gradient(this, 0xff4a7ae8, 0xff3b61c2, 18) : Ui.round(this, Ui.SURFACE, 18));
         wrap.addView(bubble, bp);
         into.addView(wrap, match(-2));
         enableSwipeToReply(wrap, m);
@@ -697,7 +735,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         String summary = t.summary();
         if ("{}".equals(summary) && !t.result.isEmpty()) summary = t.result;
         TextView sum = Ui.text(this, summary, 12, Ui.SUB, false);
-        sum.setTypeface("terminal".equals(t.name) ? Typeface.MONOSPACE : Typeface.DEFAULT); sum.setSingleLine(true); sum.setEllipsize(TextUtils.TruncateAt.END);
+        sum.setTypeface("terminal".equals(t.name) || Ui.concept.mono ? Typeface.MONOSPACE : Typeface.DEFAULT); sum.setSingleLine(true); sum.setEllipsize(TextUtils.TruncateAt.END);
         text.addView(sum);
         card.addView(text, new LinearLayout.LayoutParams(0, -2, 1));
         int state = "failed".equals(t.status) ? Ui.RED : "running".equals(t.status) ? Ui.AMBER : Ui.GREEN;
@@ -802,7 +840,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         String shown = DeviceActions.stripForDisplay(text);
         LinearLayout wrap = new LinearLayout(this);
         LinearLayout bubble = new LinearLayout(this); bubble.setOrientation(LinearLayout.VERTICAL);
-        bubble.setPadding(dp(12), dp(9), dp(12), dp(9)); bubble.setBackground(Ui.round(this, Ui.SURFACE, 18));
+        LinearLayout.LayoutParams bp = styleMessage(wrap, bubble, false, false);
         if (shown.trim().isEmpty()) {
             String status = run.approval != null ? "Waiting for your approval…" : !run.lastToolLine.isEmpty() ? "Working · " + run.lastToolLine : run.runId == null ? "Connecting…" : "Thinking…";
             LinearLayout row = new LinearLayout(this); row.setGravity(Gravity.CENTER_VERTICAL);
@@ -818,7 +856,6 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         } else {
             bubble.addView(MarkdownView.render(this, shown + " ▍", Ui.TEXT, 15, null, fetcher()));
         }
-        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-2, -2); bp.setMargins(0, dp(2), dp(28), dp(2));
         wrap.addView(bubble, bp);
         liveBox.addView(wrap, match(-2));
         boolean newReply = !shown.trim().isEmpty() && !animatedReply;
@@ -843,8 +880,8 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         card.addView(Ui.text(this, "⚠  Hermes needs your approval", 14, Ui.AMBER, true));
         if (!a.description.isEmpty()) { TextView d = Ui.text(this, a.description, 13, Ui.TEXT, false); d.setPadding(0, dp(6), 0, 0); card.addView(d); }
         if (!a.command.isEmpty()) {
-            TextView cmd = Ui.text(this, a.command, 12.5f, 0xffdfe6ee, false); cmd.setTypeface(Typeface.MONOSPACE);
-            cmd.setPadding(dp(10), dp(8), dp(10), dp(8)); cmd.setBackground(Ui.round(this, 0xff0c0e11, 8)); cmd.setTextIsSelectable(true);
+            TextView cmd = Ui.text(this, a.command, 12.5f, Ui.CODE_TEXT, false); cmd.setTypeface(Typeface.MONOSPACE);
+            cmd.setPadding(dp(10), dp(8), dp(10), dp(8)); cmd.setBackground(Ui.round(this, Ui.CODE_BG, 8)); cmd.setTextIsSelectable(true);
             LinearLayout.LayoutParams p = match(-2); p.topMargin = dp(8); card.addView(cmd, p);
         }
         LinearLayout buttons = new LinearLayout(this); buttons.setGravity(Gravity.END); buttons.setPadding(0, dp(8), 0, 0);
@@ -1129,7 +1166,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         drawerDialog = new Dialog(this); drawerDialog.requestWindowFeature(Window.FEATURE_NO_TITLE); drawerDialog.setCanceledOnTouchOutside(true);
         LinearLayout root = new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setBackgroundColor(Ui.BAR);
         LinearLayout hero = new LinearLayout(this); hero.setGravity(Gravity.CENTER_VERTICAL);
-        hero.setPadding(dp(18), dp(22), dp(16), dp(14)); hero.setBackground(Ui.gradient(this, 0xff262c34, 0xff1a1e24, 0));
+        hero.setPadding(dp(18), dp(22), dp(16), dp(14)); hero.setBackground(Ui.gradient(this, Ui.pick(0xff262c34, Ui.RAISED), Ui.pick(0xff1a1e24, Ui.SURFACE), 0));
         String profile = store.profileName();
         TextView profileAvatar = Ui.avatar(this, profile, Ui.BLUE, 52);
         profileAvatar.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -1364,7 +1401,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         av.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         row.addView(av, new LinearLayout.LayoutParams(dp(44), dp(44)));
         LinearLayout mid = new LinearLayout(this); mid.setOrientation(LinearLayout.VERTICAL); mid.setPadding(dp(12), 0, dp(8), 0);
-        TextView name = Ui.text(this, si.displayTitle(), 15, active || si.unread ? Ui.TEXT : 0xffd6dce4, active || si.unread);
+        TextView name = Ui.text(this, si.displayTitle(), 15, active || si.unread ? Ui.TEXT : Ui.pick(0xffd6dce4, Ui.TEXT), active || si.unread);
         name.setSingleLine(true); name.setEllipsize(TextUtils.TruncateAt.END); mid.addView(name);
         String kind = kindOf(si);
         String prefix = kind.equals("chats") ? "" : (kind.equals("auto") ? "⏱ " : "◆ " + si.source + " · ");
@@ -1854,7 +1891,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
 
     private TextView systemBubble(String text, int color) {
         TextView v = Ui.text(this, text, 12, color, true);
-        v.setGravity(Gravity.CENTER); v.setPadding(dp(12), dp(7), dp(12), dp(7)); v.setBackground(Ui.round(this, 0xcc1c2535, 14));
+        v.setGravity(Gravity.CENTER); v.setPadding(dp(12), dp(7), dp(12), dp(7)); v.setBackground(Ui.round(this, Ui.pick(0xcc1c2535, (Ui.SURFACE & 0xffffff) | 0xcc000000), 14));
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2); p.gravity = Gravity.CENTER_HORIZONTAL; p.setMargins(dp(12), dp(6), dp(12), dp(6));
         messages.addView(v, p);
         Ui.fadeIn(v);
@@ -1863,7 +1900,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
     }
     private TextView pill(String text, int color) {
         TextView v = Ui.text(this, text, 12, color, true);
-        v.setGravity(Gravity.CENTER); v.setPadding(dp(14), dp(8), dp(14), dp(8)); v.setBackground(Ui.round(this, 0xcc2a303a, 99));
+        v.setGravity(Gravity.CENTER); v.setPadding(dp(14), dp(8), dp(14), dp(8)); v.setBackground(Ui.round(this, Ui.pick(0xcc2a303a, (Ui.RAISED & 0xffffff) | 0xcc000000), 99));
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2); p.gravity = Gravity.CENTER_HORIZONTAL; p.setMargins(0, dp(4), 0, dp(8));
         messages.addView(v, p);
         return v;
@@ -1894,7 +1931,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
     }
     private void datePill(String day) {
         TextView v = Ui.text(this, day.toUpperCase(Locale.ROOT), 10, Ui.SUB, true);
-        v.setLetterSpacing(.06f); v.setGravity(Gravity.CENTER); v.setPadding(dp(12), dp(5), dp(12), dp(5)); v.setBackground(Ui.round(this, 0xcc2a303a, 99));
+        v.setLetterSpacing(.06f); v.setGravity(Gravity.CENTER); v.setPadding(dp(12), dp(5), dp(12), dp(5)); v.setBackground(Ui.round(this, Ui.pick(0xcc2a303a, (Ui.RAISED & 0xffffff) | 0xcc000000), 99));
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2); p.gravity = Gravity.CENTER_HORIZONTAL; p.setMargins(0, dp(8), 0, dp(6));
         messages.addView(v, p);
     }

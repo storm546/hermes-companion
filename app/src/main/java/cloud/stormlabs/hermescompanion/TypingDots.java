@@ -30,7 +30,7 @@ final class TypingDots extends View {
         for (int i = 0; i < 3; i++) {
             float phase = (t - i * .18f + 1f) % 1f;
             float lift = phase < .5f ? (float) Math.sin(phase * 2 * Math.PI) : 0f;
-            p.setColor(lift > .05f ? 0xffc9d3e0 : 0xff7d8795);
+            p.setColor(lift > .05f ? Ui.pick(0xffc9d3e0, Ui.TEXT) : Ui.pick(0xff7d8795, Ui.FAINT));
             c.drawCircle(d * (8 + i * 13), cy - lift * d * 4, d * 3.6f, p);
         }
     }

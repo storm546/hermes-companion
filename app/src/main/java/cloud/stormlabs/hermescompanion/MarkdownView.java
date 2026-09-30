@@ -67,7 +67,7 @@ final class MarkdownView {
             switch (b.kind) {
                 case HEADING: {
                     TextView t = text(a, b.text, color, size * (b.level <= 1 ? 1.3f : b.level == 2 ? 1.18f : 1.06f), longClick);
-                    t.setTypeface(Typeface.DEFAULT_BOLD);
+                    t.setTypeface(Ui.BOLD);
                     v = t; top = first ? 0 : dp(a, 10);
                     break;
                 }
@@ -112,7 +112,7 @@ final class MarkdownView {
         TextView t = Ui.text(a, "", size, color, false);
         t.setLineSpacing(0, 1.12f);
         t.setText(spans(a, md));
-        t.setLinkTextColor(0xff8cc0ff);
+        t.setLinkTextColor(Ui.LINK);
         if (hasLink(md)) t.setMovementMethod(LinkMovementMethod.getInstance());
         if (longClick != null) t.setOnLongClickListener(longClick);
         return t;
@@ -132,14 +132,14 @@ final class MarkdownView {
                 case CODE:
                     sb.setSpan(new TypefaceSpan("monospace"), s.start, s.end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                     sb.setSpan(new BackgroundColorSpan(0x33a1a9b4), s.start, s.end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                    sb.setSpan(new ForegroundColorSpan(0xffffd28a), s.start, s.end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    sb.setSpan(new ForegroundColorSpan(Ui.CODE), s.start, s.end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                     sb.setSpan(new RelativeSizeSpan(.92f), s.start, s.end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                     break;
                 case LINK: {
                     final String url = s.url;
                     sb.setSpan(new ClickableSpan() {
                         @Override public void onClick(View widget) { openUrl(a, url); }
-                        @Override public void updateDrawState(TextPaint ds) { ds.setColor(0xff8cc0ff); ds.setUnderlineText(true); }
+                        @Override public void updateDrawState(TextPaint ds) { ds.setColor(Ui.LINK); ds.setUnderlineText(true); }
                     }, s.start, s.end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                     break;
                 }
@@ -159,7 +159,7 @@ final class MarkdownView {
         if ("proposal".equals(lang)) { View p = proposal(a, code); if (p != null) return p; }
         LinearLayout card = new LinearLayout(a);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(Ui.stroke(a, 0xff0c0e11, Ui.LINE, 10));
+        card.setBackground(Ui.stroke(a, Ui.CODE_BG, Ui.LINE, 10));
         LinearLayout head = new LinearLayout(a);
         head.setGravity(Gravity.CENTER_VERTICAL);
         head.setPadding(dp(a, 12), 0, dp(a, 4), 0);
@@ -177,7 +177,7 @@ final class MarkdownView {
         card.addView(head, new LinearLayout.LayoutParams(-1, -2));
         HorizontalScrollView hs = new HorizontalScrollView(a);
         hs.setHorizontalScrollBarEnabled(false);
-        TextView body = Ui.text(a, code, 12.5f, 0xffdfe6ee, false);
+        TextView body = Ui.text(a, code, 12.5f, Ui.CODE_TEXT, false);
         body.setTypeface(Typeface.MONOSPACE);
         body.setLineSpacing(0, 1.15f);
         body.setPadding(dp(a, 12), 0, dp(a, 12), dp(a, 10));
@@ -200,7 +200,7 @@ final class MarkdownView {
         LinearLayout card = new LinearLayout(a);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(a, 14), dp(a, 12), dp(a, 14), dp(a, 8));
-        card.setBackground(Ui.stroke(a, 0xff1f2630, Ui.AMBER, 12));
+        card.setBackground(Ui.stroke(a, Ui.pick(0xff1f2630, Ui.RAISED), Ui.AMBER, 12));
         TextView eyebrow = Ui.text(a, "NEEDS YOUR OK · #" + id, 11, Ui.AMBER, true);
         eyebrow.setLetterSpacing(.06f);
         card.addView(eyebrow);
@@ -243,13 +243,13 @@ final class MarkdownView {
         HorizontalScrollView hs = new HorizontalScrollView(a);
         LinearLayout grid = new LinearLayout(a);
         grid.setOrientation(LinearLayout.VERTICAL);
-        grid.setBackground(Ui.stroke(a, 0x14ffffff, Ui.LINE, 8));
+        grid.setBackground(Ui.stroke(a, Ui.concept.light ? 0x0a000000 : 0x14ffffff, Ui.LINE, 8));
         int cols = 0; for (String[] r : rows) cols = Math.max(cols, r.length);
         int[] widths = new int[cols];
         for (String[] r : rows) for (int k = 0; k < r.length; k++) widths[k] = Math.max(widths[k], Math.min(40, Markdown.inline(r[k]).text.length()));
         for (int ri = 0; ri < rows.size(); ri++) {
             LinearLayout row = new LinearLayout(a);
-            if (ri == 0) row.setBackgroundColor(0x22ffffff);
+            if (ri == 0) row.setBackgroundColor(Ui.concept.light ? 0x14000000 : 0x22ffffff);
             String[] r = rows.get(ri);
             for (int k = 0; k < cols; k++) {
                 TextView cell = Ui.text(a, "", 13, color, ri == 0);

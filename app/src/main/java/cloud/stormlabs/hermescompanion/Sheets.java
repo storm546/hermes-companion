@@ -110,6 +110,39 @@ public final class Sheets {
                 });
     }
 
+    /** Settings › Appearance: each UI concept with a swatch (background · surface · accent). */
+    public static void concepts(Activity a, Concept current, Consumer<Concept> onPick) {
+        Dialog d = dialog(a);
+        LinearLayout box = sheet(a, "Appearance", "Each concept changes colours and layout");
+        for (Concept c : Concept.ALL) {
+            boolean selected = c == current;
+            LinearLayout row = new LinearLayout(a);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(a,18),dp(a,10),dp(a,16),dp(a,10));
+            row.setBackground(Ui.ripple(a,Ui.BAR,0));
+            LinearLayout swatch = new LinearLayout(a);
+            swatch.setPadding(dp(a,1),dp(a,1),dp(a,1),dp(a,1));
+            swatch.setBackgroundColor(Ui.LINE);
+            for (int color : new int[]{c.bg, c.surface, c.blue}) {
+                View block = new View(a); block.setBackgroundColor(color);
+                swatch.addView(block, new LinearLayout.LayoutParams(0, -1, 1));
+            }
+            swatch.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            row.addView(swatch, lp(a, 42, 28));
+            LinearLayout copy = new LinearLayout(a);
+            copy.setOrientation(LinearLayout.VERTICAL);
+            copy.setPadding(dp(a,14),0,dp(a,6),0);
+            copy.addView(text(a, c.name, 15, selected ? Ui.BLUE : Ui.TEXT, selected));
+            copy.addView(text(a, c.blurb, 12, Ui.SUB, false));
+            row.addView(copy, new LinearLayout.LayoutParams(0,-2,1));
+            if (selected) { TextView check = text(a, "✓", 16, Ui.BLUE, true); check.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO); row.addView(check); }
+            row.setContentDescription(c.name + (selected ? ", selected" : "") + ", " + c.blurb);
+            row.setOnClickListener(v -> { d.dismiss(); if (!selected) onPick.accept(c); });
+            box.addView(row, lp(a, -1, -2));
+        }
+        present(a, d, box, false);
+    }
+
     /** A row in a picker sheet. */
     public static final class Choice {
         public final String title, subtitle;

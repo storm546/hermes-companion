@@ -854,7 +854,7 @@ public final class EssentialsActivity extends Activity {
         int commands = item.commands == null ? 0 : item.commands.size();
         if (commands > 0) {
             row.commandBadge.setText(String.valueOf(commands));
-            row.commandBadge.setBackground(Ui.circle(0xff333b46));
+            row.commandBadge.setBackground(Ui.circle(Ui.pick(0xff333b46, Ui.RAISED)));
             row.commandBadge.setVisibility(View.VISIBLE);
         } else {
             row.commandBadge.setVisibility(View.GONE);

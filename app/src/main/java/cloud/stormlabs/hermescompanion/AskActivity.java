@@ -38,6 +38,7 @@ public final class AskActivity extends Activity {
 
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
+        Ui.apply(this);
         try {
             if (new SettingsStore(this).apiKey().trim().isEmpty()) {
                 startActivity(new Intent(this, ConnectionActivity.class));

@@ -307,6 +307,9 @@ public final class SettingsStore {
     /** After a spoken reply finishes, listen again automatically: a hands-free back-and-forth. */
     public boolean conversationMode() { return prefs.getBoolean("conversation_mode", true); }
     public void conversationMode(boolean v) { prefs.edit().putBoolean("conversation_mode", v).apply(); }
+    /** Settings › Appearance: a Concept id; unknown ids fall back to Graphite in Concept.byId. */
+    public String uiConcept() { return prefs.getString("ui_concept", Concept.GRAPHITE.id); }
+    public void uiConcept(String id) { prefs.edit().putString("ui_concept", Concept.byId(id).id).apply(); }
     public boolean showReasoning() { return prefs.getBoolean("show_reasoning", true); }
     public void showReasoning(boolean v) { prefs.edit().putBoolean("show_reasoning", v).apply(); }
     /** Assistant overlay: true keeps its own "Assistant" conversation, false continues the last chat. */
