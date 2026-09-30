@@ -78,13 +78,14 @@ public final class PresenceReceiver extends BroadcastReceiver {
         new Thread(() -> {
             try {
                 SettingsStore store = new SettingsStore(app);
-                AgentBackend api = Backends.create(store);
+                String profileId = store.profileId();
+                AgentBackend api = Backends.create(store, profileId);
                 String sid = api.ensureSession("Home").id; store.homeSessionId(sid);
                 RunManager manager = RunManager.get(app);
-                RunManager.LiveRun run = manager.start(api, sid, "Home", phrase, DeviceContext.systemMessage(app, store), phrase, true);
+                RunManager.LiveRun run = manager.start(api, profileId, sid, "Home", phrase, DeviceContext.systemMessage(app, store), phrase, true);
                 if (run == null) {
                     ActivityLog.log(app, "presence", title, "Home session busy", false, sid);
-                    Notifier.presence(app, title, "Home session busy", store.profileId(), sid);
+                    Notifier.presence(app, title, "Home session busy", profileId, sid);
                     return;
                 }
                 String session = sid;

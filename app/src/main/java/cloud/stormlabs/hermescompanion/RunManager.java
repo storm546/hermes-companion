@@ -55,6 +55,7 @@ public final class RunManager {
         LiveRun(AgentBackend api, String profileId, String sessionId, String sessionTitle, String userText, boolean presence, Object payload, String systemMessage) {
             this.api = api; this.profileId = profileId; this.sessionId = sessionId; this.sessionTitle = sessionTitle == null ? "Hermes" : sessionTitle; this.userText = userText; this.presence = presence; this.payload = payload; this.systemMessage = systemMessage;
         }
+        public boolean belongsTo(String profile, String session) { return profileId.equals(profile) && sessionId.equals(session); }
         public boolean active() { return outcome == null && error == null; }
         public String finalText() {
             if (outcome != null && !outcome.finalText.isEmpty()) return outcome.finalText;
@@ -76,38 +77,38 @@ public final class RunManager {
     /** The session a screen is currently showing; notifications are skipped for it. */
     private volatile String visibleSession;
 
+    static String runKey(String profileId, String sessionId) { return profileId + "\u0000" + sessionId; }
+
     private RunManager(Context app) { this.app = app; }
 
     public void addObserver(Observer o) { if (!observers.contains(o)) observers.add(o); }
     public void removeObserver(Observer o) { observers.remove(o); }
-    public void setVisibleSession(String sessionId) { visibleSession = sessionId; if (sessionId != null) Notifier.cancelResult(app, new SettingsStore(app).profileId(), sessionId); }
-    public String visibleSession() { return visibleSession; }
+    public void setVisibleSession(String profileId, String sessionId) {
+        visibleSession = sessionId == null ? null : runKey(profileId, sessionId);
+        if (sessionId != null) Notifier.cancelResult(app, profileId, sessionId);
+    }
+    public void clearVisibleSession(String profileId, String sessionId) {
+        if (isVisible(profileId, sessionId)) visibleSession = null;
+    }
+    public boolean isVisible(String profileId, String sessionId) { return runKey(profileId, sessionId).equals(visibleSession); }
 
-    public synchronized LiveRun run(String sessionId) { return sessionId == null ? null : bySession.get(sessionId); }
-    public synchronized LiveRun active(String sessionId) { LiveRun r = run(sessionId); return r != null && r.active() ? r : null; }
+    public synchronized LiveRun run(String profileId, String sessionId) { return sessionId == null ? null : bySession.get(runKey(profileId, sessionId)); }
+    public synchronized LiveRun active(String profileId, String sessionId) { LiveRun r = run(profileId, sessionId); return r != null && r.active() ? r : null; }
     public synchronized List<LiveRun> activeRuns() {
         List<LiveRun> out = new ArrayList<>();
         for (LiveRun r : bySession.values()) if (r.active()) out.add(r);
         return out;
     }
-    public synchronized void forget(String sessionId) { LiveRun r = bySession.get(sessionId); if (r != null && !r.active()) bySession.remove(sessionId); }
+    public synchronized void forget(String profileId, String sessionId) { String key = runKey(profileId, sessionId); LiveRun r = bySession.get(key); if (r != null && !r.active()) bySession.remove(key); }
 
-    /** Start a turn in {@code sessionId}. Returns null if that session already has a live run. */
-    public LiveRun start(AgentBackend api, String sessionId, String title, Object payload, String systemMessage, String userText) {
-        return start(api, sessionId, title, payload, systemMessage, userText, false);
-    }
-
-    public LiveRun start(AgentBackend api, String sessionId, String title, Object payload, String systemMessage, String userText, boolean presence) {
-        return start(api, new SettingsStore(app).profileId(), sessionId, title, payload, systemMessage, userText, presence);
-    }
-
+    /** Start a turn in this profile and session, or return null if it is already active. */
     LiveRun start(AgentBackend api, String profileId, String sessionId, String title, Object payload, String systemMessage, String userText, boolean presence) {
         final LiveRun run;
         synchronized (this) {
-            LiveRun existing = bySession.get(sessionId);
+            LiveRun existing = bySession.get(runKey(profileId, sessionId));
             if (existing != null && existing.active()) return null;
             run = new LiveRun(api, profileId, sessionId, title, userText, presence, payload, systemMessage);
-            bySession.put(sessionId, run);
+            bySession.put(runKey(profileId, sessionId), run);
         }
         RunService.ensureRunning(app);
         streams.submit(() -> api.streamChat(sessionId, payload, systemMessage, run.handle, new HermesApi.StreamListener() {
@@ -189,7 +190,7 @@ public final class RunManager {
 
     private void dispatch(LiveRun run, String kind) {
         notifyObservers(run, kind);
-        boolean watched = run.sessionId.equals(visibleSession) && !observers.isEmpty();
+        boolean watched = isVisible(run.profileId, run.sessionId) && !observers.isEmpty();
         switch (kind) {
             case UPDATE_APPROVAL:
                 if (!watched && run.approval != null) Notifier.approval(app, run);

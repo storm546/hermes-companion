@@ -31,6 +31,8 @@ public final class SettingsStore {
     /** Debug builds (what the test and user phones run for now) default to Full access. */
     private final boolean debuggable;
 
+    SettingsStore(SharedPreferences prefs) { this.prefs = prefs; this.debuggable = false; }
+
     public SettingsStore(Context context) {
         prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         debuggable = (context.getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0;
@@ -65,29 +67,77 @@ public final class SettingsStore {
         Profile(String id, String name, String type, String endpoint) { this.id = id; this.name = name; this.type = type; this.endpoint = endpoint; }
     }
     public static final class Connection {
-        public final String type, endpoint, key;
-        Connection(String type, String endpoint, String key) { this.type = type; this.endpoint = endpoint; this.key = key; }
+        public final String type, endpoint, key, session;
+        Connection(String type, String endpoint, String key) { this(type, endpoint, key, ""); }
+        Connection(String type, String endpoint, String key, String session) { this.type = type; this.endpoint = endpoint; this.key = key; this.session = session; }
     }
     public String profileId() { return prefs.getString("profile_id", "default"); }
     /** Returns null when the profile was removed. Saved keys are unsealed only for this lookup. */
     public Connection connection(String id) {
+        JSONObject profile = profileJson(prefs.getAll(), id);
+        return profile == null ? null : new Connection(profile.optString("type", "Hermes"),
+                UrlUtils.normalize(profile.optString("endpoint")), unsealPacked(profile.optString("key"), KEY_ALIAS), profile.optString("session"));
+    }
+
+    /** One preference snapshot prevents a profile switch from mixing endpoint and credentials. */
+    private static JSONObject profileJson(java.util.Map<String, ?> values, String id) {
         if (id == null) return null;
-        if (id.equals(profileId())) return new Connection(serverType(), endpoint(), apiKey());
-        JSONArray saved = savedProfiles();
-        for (int i = 0; i < saved.length(); i++) {
-            JSONObject o = saved.optJSONObject(i);
-            if (o != null && id.equals(o.optString("id")))
-                return new Connection(o.optString("type", "Hermes"), UrlUtils.normalize(o.optString("endpoint")), unsealPacked(o.optString("key"), KEY_ALIAS));
+        try {
+            String active = (String) values.get("profile_id");
+            if (id.equals(active == null ? "default" : active)) {
+                String type = (String) values.get("server_type");
+                if (type == null) type = "Hermes";
+                return new JSONObject().put("id", id).put("type", type)
+                        .put("endpoint", values.get(keyFor("endpoint", type)))
+                        .put("key", values.get(keyFor("api_key", type)))
+                        .put("session", values.get(keyFor("session", type)))
+                        .put("hub_url", values.get("hub_url"));
+            }
+            Object packed = values.get("profiles");
+            JSONArray saved = new JSONArray(packed == null ? "[]" : packed.toString());
+            for (int i = 0; i < saved.length(); i++) {
+                JSONObject p = saved.optJSONObject(i);
+                if (p != null && id.equals(p.optString("id"))) return p;
+            }
+        } catch (Exception ignored) { }
+        return null;
+    }
+
+    /** The hub's root profile, independent of the currently selected profile. */
+    public String mainProfileId() { return mainProfileId(profileId()); }
+    public String mainProfileId(String id) { return mainProfileId(prefs.getAll(), id); }
+    private static String mainProfileId(java.util.Map<String, ?> values, String id) {
+        JSONObject source = profileJson(values, id);
+        if (source == null) return null;
+        String root = Profiles.serverRoot(source.optString("endpoint"));
+        java.util.List<String> ids = new java.util.ArrayList<>();
+        String active = (String) values.get("profile_id");
+        ids.add(active == null ? "default" : active);
+        try {
+            Object packed = values.get("profiles");
+            JSONArray saved = new JSONArray(packed == null ? "[]" : packed.toString());
+            for (int i = 0; i < saved.length(); i++) if (saved.optJSONObject(i) != null) ids.add(saved.optJSONObject(i).optString("id"));
+        } catch (Exception ignored) { }
+        for (String candidate : ids) {
+            JSONObject p = profileJson(values, candidate);
+            if (p != null && "Hermes".equals(p.optString("type", "Hermes"))
+                    && root.equals(UrlUtils.normalize(p.optString("endpoint")))) return candidate;
         }
         return null;
     }
-    /** The hub serves the root Hermes profile, even while a /p/<name> profile is active. */
-    public String mainProfileId() {
-        String root = Profiles.serverRoot(endpoint());
-        for (Profile p : profiles())
-            if ("Hermes".equals(p.type) && root.equals(UrlUtils.normalize(p.endpoint))) return p.id;
-        return null;
+
+    /** Resolve credentials off the UI thread, from one snapshot of the task's original profile. */
+    public Connection hubConnection(String id) {
+        java.util.Map<String, ?> values = prefs.getAll();
+        JSONObject source = profileJson(values, id);
+        if (source == null || !"Hermes".equals(source.optString("type", "Hermes"))) return null;
+        String main = mainProfileId(values, id);
+        JSONObject credentials = main == null ? source : profileJson(values, main);
+        String override = source.optString("hub_url");
+        return new Connection("Hermes", override.isEmpty() ? HubApi.defaultFor(source.optString("endpoint")) : UrlUtils.normalize(override),
+                unsealPacked(credentials.optString("key"), KEY_ALIAS));
     }
+
     public String profileName() {
         String n = prefs.getString("profile_name", "");
         return n == null || n.trim().isEmpty() ? Profiles.defaultName(endpoint()) : n;
@@ -272,14 +322,17 @@ public final class SettingsStore {
         return wasConnected && !connected && !dismissed;
     }
     /** False if event id was already notified; otherwise records it (last 200 ids). */
-    public synchronized boolean markEventNotified(long id) {
-        String seen = prefs.getString("notified_events", ""), key = "," + id + ",";
-        if (("," + seen + ",").contains(key)) return false;
-        String next = seen.isEmpty() ? String.valueOf(id) : seen + "," + id;
-        String[] parts = next.split(",");
-        if (parts.length > 200) next = String.join(",", java.util.Arrays.copyOfRange(parts, parts.length - 200, parts.length));
-        prefs.edit().putString("notified_events", next).apply();
-        return true;
+    public boolean markEventNotified(String hub, long id) {
+        synchronized (SettingsStore.class) {
+            String preference = "notified_events:" + UrlUtils.normalize(hub);
+            String seen = prefs.getString(preference, ""), key = "," + id + ",";
+            if (("," + seen + ",").contains(key)) return false;
+            String next = seen.isEmpty() ? String.valueOf(id) : seen + "," + id;
+            String[] parts = next.split(",");
+            if (parts.length > 200) next = String.join(",", java.util.Arrays.copyOfRange(parts, parts.length - 200, parts.length));
+            prefs.edit().putString(preference, next).apply();
+            return true;
+        }
     }
     /** Conversations with an approval request (```proposal) still waiting for the user: feeds the "Needs you" filter. */
     public java.util.Set<String> pendingProposals() { return new java.util.HashSet<>(prefs.getStringSet("pending_proposals", java.util.Collections.emptySet())); }
@@ -423,13 +476,12 @@ public final class SettingsStore {
     public boolean notificationPermissionAsked() { return prefs.getBoolean("notification_permission_asked", false); }
     public void markNotificationPermissionAsked() { prefs.edit().putBoolean("notification_permission_asked", true).apply(); }
     /** The UnifiedPush endpoint URL last registered with the hub, or "" when not registered. */
-    public String pushEndpoint() { return prefs.getString("push_endpoint", ""); }
-    public void pushEndpoint(String v) { prefs.edit().putString("push_endpoint", v == null ? "" : v).apply(); }
+    public String pushEndpoint() { return prefs.getString("push_endpoint:" + hubUrl(), ""); }
+    public void pushEndpoint(String hub, String v) { prefs.edit().putString("push_endpoint:" + hub, v == null ? "" : v).apply(); }
     /** The distributor package this device registered with (e.g. io.heckel.ntfy), or "" when polling only. */
-    public String pushDistributor() { return prefs.getString("push_distributor", ""); }
-    public void pushDistributor(String v) { prefs.edit().putString("push_distributor", v == null ? "" : v).apply(); }
+    public String pushDistributor() { return prefs.getString("push_distributor:" + hubUrl(), ""); }
+    public void pushDistributor(String hub, String v) { prefs.edit().putString("push_distributor:" + hub, v == null ? "" : v).apply(); }
     public boolean pushEnabled() { return !pushEndpoint().isEmpty() && !pushDistributor().isEmpty(); }
-    /** Random per-install UnifiedPush registration token, created once. */
     /** Proves an activity intent came from this app's own notification (MainActivity is exported). */
     public String intentSecret() {
         String v = prefs.getString("intent_secret", "");
@@ -437,11 +489,19 @@ public final class SettingsStore {
         return v;
     }
 
-    public String pushToken() {
-        String v = prefs.getString("push_token", "");
-        if (v == null || v.isEmpty()) { v = java.util.UUID.randomUUID().toString(); prefs.edit().putString("push_token", v).apply(); }
-        return v;
+    /** Each distributor subscription has a fixed hub and profile. Legacy unbound tokens are ignored. */
+    public String pushToken(String hub, String profile) {
+        synchronized (SettingsStore.class) {
+            String preference = "push_token:" + hub;
+            String token = prefs.getString(preference, "");
+            if (token.isEmpty()) token = UUID.randomUUID().toString();
+            prefs.edit().putString(preference, token).putString("push_hub:" + token, hub)
+                    .putString("push_profile:" + token, profile).apply();
+            return token;
+        }
     }
+    public String pushHub(String token) { return token == null ? "" : prefs.getString("push_hub:" + token, ""); }
+    public String pushProfile(String token) { return token == null ? "" : prefs.getString("push_profile:" + token, ""); }
 
     public String apiKey() { return unseal(keyFor("api_key", serverType()), KEY_ALIAS); }
 

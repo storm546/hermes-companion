@@ -35,12 +35,14 @@ public final class RunActionReceiver extends BroadcastReceiver {
         String action = intent.getAction();
         if (session == null || action == null) return;
         RunManager rm = RunManager.get(c);
+        String originProfile = intent.getStringExtra(MainActivity.EXTRA_PROFILE);
+        if (originProfile == null) return;
         switch (action) {
             case ACTION_STOP:
-                rm.stop(rm.active(session));
+                rm.stop(rm.active(originProfile, session));
                 break;
             case ACTION_APPROVE: {
-                RunManager.LiveRun run = rm.active(session);
+                RunManager.LiveRun run = rm.active(originProfile, session);
                 String choice = intent.getStringExtra(EXTRA_CHOICE);
                 if (run == null || choice == null) {
                     String profile = run == null ? intent.getStringExtra(MainActivity.EXTRA_PROFILE) : run.profileId;

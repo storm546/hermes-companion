@@ -82,8 +82,8 @@ public final class HermesVoiceSession extends VoiceInteractionSession implements
     @Override public void onCreate() {
         super.onCreate();
         store = new SettingsStore(getContext());
-        api = Backends.create(store);
         apiProfile = store.profileId();
+        api = Backends.create(store, apiProfile);
         runs = RunManager.get(getContext());
     }
 
@@ -264,7 +264,8 @@ public final class HermesVoiceSession extends VoiceInteractionSession implements
         if (recorder != null) { recorder.cancel(); recorder = null; }
         listening = false;
         if (!shown) { shown = true; WakeWordService.suspendForOverlay(); }
-        if (!store.profileId().equals(apiProfile)) { api = Backends.create(store); apiProfile = store.profileId(); sessionId = null; }
+        String selectedProfile = store.profileId();
+        if (!selectedProfile.equals(apiProfile)) { apiProfile = selectedProfile; api = Backends.create(store, apiProfile); sessionId = null; }
         boolean fromWake = args != null && args.getBoolean(ARG_FROM_WAKE);
         try {
             screenText = null; screenshotDataUrl = null; useScreen = true;
@@ -306,7 +307,7 @@ public final class HermesVoiceSession extends VoiceInteractionSession implements
                 WakeWordService.attachCapture(wakeCapture);
             }
             resolveSession(() -> {
-                RunManager.LiveRun active = runs.active(sessionId);
+                RunManager.LiveRun active = runs.active(apiProfile, sessionId);
                 if (active != null) { attach(active); return; }
                 if (fromWake || submissionToken == token) return;
                 if (hasMic) startListening(false);
@@ -325,7 +326,7 @@ public final class HermesVoiceSession extends VoiceInteractionSession implements
         if (recorder != null) { recorder.cancel(); recorder = null; }
         if (speaker != null) { speaker.shutdown(); speaker = null; }
         runs.removeObserver(this);
-        if (sessionId != null && sessionId.equals(runs.visibleSession())) runs.setVisibleSession(null);
+        if (sessionId != null && runs.isVisible(apiProfile, sessionId)) runs.clearVisibleSession(apiProfile, sessionId);
         currentRun = null;
     }
 
@@ -558,7 +559,7 @@ public final class HermesVoiceSession extends VoiceInteractionSession implements
             String userText = text + (screenBlock.isEmpty() ? "" : "\n\n" + screenBlock);
             Object payload = ChatActivity.payload(userText, images);
             String systemMessage = DeviceContext.systemMessage(getContext(), store, voice);
-            RunManager.LiveRun run = runs.start(api, sessionId, sessionTitle, payload, systemMessage, text);
+            RunManager.LiveRun run = runs.start(api, apiProfile, sessionId, sessionTitle, payload, systemMessage, text, false);
             if (run == null) { statusLine.setText("Hermes is already working · wait a moment"); return; }
             run.voice = voice;
             attach(run);
@@ -598,7 +599,7 @@ public final class HermesVoiceSession extends VoiceInteractionSession implements
     private void attach(RunManager.LiveRun run) {
         currentRun = run;
         // The overlay is showing this run, so the manager should not also notify about it.
-        runs.setVisibleSession(run.sessionId);
+        runs.setVisibleSession(run.profileId, run.sessionId);
         statusLine.setText(run.active() ? "Hermes" : "");
         render(run);
     }
@@ -606,7 +607,7 @@ public final class HermesVoiceSession extends VoiceInteractionSession implements
     // ── RunManager.Observer ─────────────────────────────────────────────────────────────────────
 
     @Override public void onRunUpdate(RunManager.LiveRun run, String kind) {
-        if (currentRun == null || !run.sessionId.equals(currentRun.sessionId) || run != currentRun) return;
+        if (currentRun == null || !run.belongsTo(currentRun.profileId, currentRun.sessionId) || run != currentRun) return;
         if (RunManager.UPDATE_ERROR.equals(kind) && resendInFreshSession(run)) return;
         if (RunManager.UPDATE_FINISHED.equals(kind) || RunManager.UPDATE_ERROR.equals(kind)) finishRun(run);
         else render(run);
@@ -616,7 +617,7 @@ public final class HermesVoiceSession extends VoiceInteractionSession implements
     private boolean resendInFreshSession(RunManager.LiveRun run) {
         if (lastText == null || run.error == null || !run.error.contains("Session not found") || !run.sessionId.equals(store.assistantSessionId())) return false;
         store.assistantSessionId(null);
-        runs.forget(run.sessionId);
+        runs.forget(run.profileId, run.sessionId);
         currentRun = null; sessionId = null;
         submit(lastText, lastVoice);
         lastText = null; // submit() set it again; a second 404 should show, not loop
@@ -666,15 +667,15 @@ public final class HermesVoiceSession extends VoiceInteractionSession implements
 
     private void finishRun(RunManager.LiveRun run) {
         render(run);
-        if (PhoneAgent.isRunning(run.sessionId)) { if (currentRun == run) currentRun = null; runs.forget(run.sessionId); return; }
+        if (PhoneAgent.isRunning(run.profileId, run.sessionId)) { if (currentRun == run) currentRun = null; runs.forget(run.profileId, run.sessionId); return; }
         boolean screenConfirmation = false;
         String followUp = null;
         if (!run.actionsHandled) {
             if (PhoneAgent.shouldStart(run)) {
                 run.actionsHandled = true;
-                PhoneAgent.start(getContext(), api, run);
+                PhoneAgent.start(getContext(), run);
                 if (currentRun == run) currentRun = null;
-                runs.forget(run.sessionId);
+                runs.forget(run.profileId, run.sessionId);
                 hide(); // don't cover the app while the agent works
                 return;
             }
@@ -713,14 +714,14 @@ public final class HermesVoiceSession extends VoiceInteractionSession implements
         }
         if (screenConfirmation) {
             if (currentRun == run) currentRun = null;
-            runs.forget(run.sessionId);
+            runs.forget(run.profileId, run.sessionId);
             hide();
             return;
         }
         if (run.error == null && followUp != null && agentRound < store.agentRounds()) {
             agentRound++;
             if (currentRun == run) currentRun = null;
-            runs.forget(run.sessionId);
+            runs.forget(run.profileId, run.sessionId);
             String next = followUp;
             final int token = invocationToken;
             main.postDelayed(() -> { if (shouldSubmitDelayed(token, invocationToken, shown)) submit(next, run.voice, true); }, 150);
@@ -730,7 +731,7 @@ public final class HermesVoiceSession extends VoiceInteractionSession implements
         if (shouldSpeak) { run.spoken = true; speak(Markdown.speakable(run.finalText())); }
         else if (shouldListenAfterRun(store.conversationMode(), run.voice, run.error)) startListening(true);
         if (currentRun == run) currentRun = null;
-        runs.forget(run.sessionId);
+        runs.forget(run.profileId, run.sessionId);
     }
 
     // ── text to speech ──────────────────────────────────────────────────────────────────────────

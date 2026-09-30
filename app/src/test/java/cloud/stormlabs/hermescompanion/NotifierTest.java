@@ -6,6 +6,12 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotEquals;
 
 public class NotifierTest {
+    @Test public void eventIdentityIncludesHubAndTheWholeEventId() {
+        assertNotEquals(Notifier.eventTag("https://first.example", 42), Notifier.eventTag("https://second.example", 42));
+        assertNotEquals(Notifier.eventTag("https://first.example", 42), Notifier.eventTag("https://first.example", 42 + 4096));
+        assertEquals(Notifier.eventTag("https://first.example/", 42), Notifier.eventTag("https://first.example", 42));
+    }
+
     @Test public void notificationTagsKeepFullKeysDespiteHashCollisions() {
         assertEquals("main\u0000session", Notifier.sessionKey("main", "session"));
         assertNotEquals(Notifier.resultTag("main", "session"), Notifier.resultTag("worker", "session"));

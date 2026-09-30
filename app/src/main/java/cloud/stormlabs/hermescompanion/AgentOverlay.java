@@ -27,6 +27,7 @@ import android.widget.TextView;
  */
 final class AgentOverlay implements PhoneAgent.Listener {
     private final HermesAccessibilityService service;
+    private final PhoneAgent agent;
     private final WindowManager wm;
     private final Handler main = new Handler(Looper.getMainLooper());
 
@@ -38,7 +39,8 @@ final class AgentOverlay implements PhoneAgent.Listener {
     private View highlightRoot;
     private boolean highlightAdded;
 
-    AgentOverlay(HermesAccessibilityService service) {
+    AgentOverlay(HermesAccessibilityService service, PhoneAgent agent) {
+        this.agent = agent;
         this.service = service;
         this.wm = (WindowManager) service.getSystemService(Context.WINDOW_SERVICE);
         service.overlay = this;
@@ -66,7 +68,7 @@ final class AgentOverlay implements PhoneAgent.Listener {
         textCol.addView(stepLine);
         row.addView(textCol, new LinearLayout.LayoutParams(0, -2, 1));
         stopButton = pill("STOP", Ui.RED, "Stop Hermes");
-        stopButton.setOnClickListener(v -> { PhoneAgent a = PhoneAgent.current(); if (a != null) a.stop(); });
+        stopButton.setOnClickListener(v -> { agent.stop(); });
         row.addView(stopButton);
         card.addView(row, new LinearLayout.LayoutParams(-1, -2));
 
@@ -172,8 +174,10 @@ final class AgentOverlay implements PhoneAgent.Listener {
     }
 
     @Override public void onFinished(String summary, boolean ok, boolean needsScreenContent) {
+        main.removeCallbacksAndMessages(null);
         main.post(() -> {
             show();
+            removeHighlight();
             statusLine.setText(finishedHeadline(ok));
             stepLine.setText(summary == null ? "" : summary);
             stopButton.setVisibility(View.GONE);
@@ -198,12 +202,12 @@ final class AgentOverlay implements PhoneAgent.Listener {
     }
 
     private void openChat() {
-        PhoneAgent a = PhoneAgent.current();
-        String sessionId = a != null ? a.sessionId : null;
+        String sessionId = agent.sessionId;
         try {
             Intent i = new Intent(service, MainActivity.class).putExtra(MainActivity.EXTRA_OPEN_CHAT, true)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
             if (sessionId != null) i.putExtra(MainActivity.EXTRA_SESSION, sessionId);
+            Notifier.forProfile(service, i, agent.profileId);
             service.startActivity(i);
         } catch (Throwable ignored) { }
         remove();

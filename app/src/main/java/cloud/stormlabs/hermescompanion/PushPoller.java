@@ -47,10 +47,15 @@ public final class PushPoller extends JobService {
         try {
             SettingsStore store = new SettingsStore(c);
             if (store.apiKey().isEmpty()) return;
-            String hub = store.hubUrl();
+            String selected = store.profileId();
+            String profile = store.mainProfileId(selected);
+            if (profile == null) profile = selected;
+            SettingsStore.Connection connection = store.hubConnection(selected);
+            if (connection == null) return;
+            String hub = connection.endpoint;
             long since = store.lastEventId(hub);
             if (!Notifier.canPost(c)) return; // stay uninitialised: once allowed, start at the newest event, not history
-            HubApi api = new HubApi(hub, store.hubKey());
+            HubApi api = new HubApi(hub, connection.key);
             if (!store.eventCursorInitialized(hub) && since <= 0) {
                 long newest = since;
                 List<HubApi.Event> page;
@@ -72,8 +77,8 @@ public final class PushPoller extends JobService {
             }
             List<HubApi.Event> fresh = newEvents(events, since);
             int hidden = fresh.size() > 3 ? fresh.size() - 2 : 0;
-            for (int i = hidden; i < fresh.size(); i++) Notifier.event(c, fresh.get(i)); // one failed post must not stall the cursor
-            if (!fresh.isEmpty()) Notifier.eventSummary(c, hidden);
+            for (int i = hidden; i < fresh.size(); i++) Notifier.event(c, fresh.get(i), hub, profile); // one failed post must not stall the cursor
+            if (!fresh.isEmpty()) Notifier.eventSummary(c, hidden, hub, profile);
             if (newest > since) store.lastEventId(hub, newest);
         } catch (Exception ignored) { /* try again next interval */ }
     }

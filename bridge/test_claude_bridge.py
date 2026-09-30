@@ -118,6 +118,10 @@ class SdkTranslationTest(unittest.TestCase):
             def __init__(self, **values):
                 options_seen.append(values)
 
+        class SystemMessage:
+            subtype = "init"
+            data = {"session_id": "id-1"}
+
         class StreamEvent:
             def __init__(self, event):
                 self.event = event
@@ -134,12 +138,13 @@ class SdkTranslationTest(unittest.TestCase):
             result = "Hello world"
 
         async def query(prompt, options):
+            yield SystemMessage()
             yield StreamEvent({"type": "content_block_delta", "delta": {"type": "text_delta", "text": "Hello"}})
             yield AssistantMessage()
             yield ResultMessage()
 
         for name, value in locals().copy().items():
-            if name in {"Options", "StreamEvent", "TextBlock", "AssistantMessage", "ResultMessage", "query"}:
+            if name in {"Options", "StreamEvent", "TextBlock", "AssistantMessage", "ResultMessage", "SystemMessage", "query"}:
                 setattr(fake, "ClaudeAgentOptions" if name == "Options" else name, value)
 
         async def collect(resume):
@@ -148,10 +153,52 @@ class SdkTranslationTest(unittest.TestCase):
         with patch.dict(sys.modules, {"claude_agent_sdk": fake}):
             first = asyncio.run(collect(False))
             asyncio.run(collect(True))
+        self.assertEqual(("session.started", {"session_id": "id-1"}), first[0])
         self.assertEqual(["Hello", " world"], [body["delta"] for name, body in first if name == "assistant.delta"])
         self.assertEqual("id-1", options_seen[0]["session_id"])
         self.assertEqual("id-1", options_seen[1]["resume"])
         self.assertEqual([], options_seen[0]["tools"])
+
+
+class BridgeRecoveryTest(unittest.TestCase):
+    def test_first_failure_retries_without_resuming_missing_session(self):
+        with tempfile.TemporaryDirectory() as root:
+            store = Store(Path(root) / "bridge.sqlite3")
+            session = store.create("Recovery")["id"]
+            resumes = []
+
+            async def runner(prompt, session_id, resume, system_message, cwd):
+                resumes.append(resume)
+                if len(resumes) == 1:
+                    raise RuntimeError("SDK failed before creating a session")
+                yield "session.started", {"session_id": session_id}
+                yield "assistant.completed", {"content": "Recovered"}
+
+            bridge = Bridge(store, "test-token", root, runner)
+            for attempt in range(3):
+                self.assertTrue(bridge.reserve(session))
+                bridge.stream(session, "hello", "", lambda *_: None)
+                self.assertEqual(attempt > 0, bool(store.get(session)["resumed"]))
+                self.assertNotIn(session, bridge.active_sessions)
+            self.assertEqual([False, False, True], resumes)
+            self.assertEqual("Recovered", store.messages(session, 10, 0)[-1]["content"])
+
+    def test_confirmed_session_remains_resumable_after_later_failure(self):
+        with tempfile.TemporaryDirectory() as root:
+            store = Store(Path(root) / "bridge.sqlite3")
+            session = store.create("Confirmed")["id"]
+            resumes = []
+
+            async def runner(prompt, session_id, resume, system_message, cwd):
+                resumes.append(resume)
+                yield "session.started", {"session_id": session_id}
+                raise RuntimeError("Failure after SDK init")
+
+            bridge = Bridge(store, "test-token", root, runner)
+            for _ in range(2):
+                self.assertTrue(bridge.reserve(session))
+                bridge.stream(session, "hello", "", lambda *_: None)
+            self.assertEqual([False, True], resumes)
 
 
 if __name__ == "__main__":

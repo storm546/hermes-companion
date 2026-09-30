@@ -36,6 +36,7 @@ public final class HomeActivity extends Activity implements RunManager.Observer 
     private final ExecutorService network = Executors.newSingleThreadExecutor();
     private SettingsStore store;
     private RunManager runs;
+    private String apiProfile;
     private LinearLayout body;
     private TextView reply;
     private String watchedSession;
@@ -52,7 +53,7 @@ public final class HomeActivity extends Activity implements RunManager.Observer 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         Ui.legacyWindowInsets(this);
-        store = new SettingsStore(this); runs = RunManager.get(this);
+        store = new SettingsStore(this); apiProfile = store.profileId(); runs = RunManager.get(this);
         getWindow().setStatusBarColor(Ui.BAR); getWindow().setNavigationBarColor(Ui.BG);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL); root.setBackgroundColor(Ui.BG);
@@ -122,7 +123,7 @@ public final class HomeActivity extends Activity implements RunManager.Observer 
         reply = Ui.text(this, "Tap to ask Hermes · long press to edit", 13, Ui.SUB, false);
         reply.setPadding(dp(12), dp(12), dp(12), dp(12)); reply.setMinHeight(dp(48));
         body.addView(reply, match(-2));
-        RunManager.LiveRun last = runs.run(store.homeSessionId());
+        RunManager.LiveRun last = runs.run(apiProfile, store.homeSessionId());
         if (last != null) updateReply(last);
         label("PLACES");
         TextView intro = Ui.text(this, "Run a Home command when you arrive or leave. Location stays on this phone; Android needs background location to detect places while the app is closed.", 13, Ui.SUB, false);
@@ -167,17 +168,17 @@ public final class HomeActivity extends Activity implements RunManager.Observer 
         reply.setText("Hermes is starting…");
         network.submit(() -> {
             try {
-                AgentBackend api = Backends.create(store);
+                AgentBackend api = Backends.create(store, apiProfile);
                 String sid = api.ensureSession("Home").id; store.homeSessionId(sid);
                 watchedSession = sid;
-                RunManager.LiveRun run = runs.start(api, sid, "Home", phrase, DeviceContext.systemMessage(this, store), phrase);
+                RunManager.LiveRun run = runs.start(api, apiProfile, sid, "Home", phrase, DeviceContext.systemMessage(this, store), phrase, false);
                 runOnUiThread(() -> { if (run == null) reply.setText("Hermes is already working in Home"); else updateReply(run); });
             } catch (Exception e) { runOnUiThread(() -> reply.setText(HermesApi.friendly(e))); }
         });
     }
 
     @Override public void onRunUpdate(RunManager.LiveRun run, String kind) {
-        if (run.sessionId.equals(watchedSession) && reply != null) updateReply(run);
+        if (run.belongsTo(apiProfile, watchedSession) && reply != null) updateReply(run);
     }
     private void updateReply(RunManager.LiveRun run) {
         String text = run.error != null ? run.error : run.finalText();

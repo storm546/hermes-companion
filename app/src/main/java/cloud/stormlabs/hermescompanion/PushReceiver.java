@@ -42,15 +42,19 @@ public final class PushReceiver extends BroadcastReceiver {
         String distributor = findDistributor(c);
         if (distributor == null) return false;
         SettingsStore store = new SettingsStore(c);
+        String hub = store.hubUrl();
+        String profile = store.profileId();
+        String token = store.pushToken(hub, profile);
         Intent request = new Intent(ACTION_REGISTER).setPackage(distributor)
-                .putExtra("token", store.pushToken())
+                .putExtra("token", token)
                 .putExtra("application", c.getPackageName());
         // Spec v2: a PendingIntent the distributor can reply through instead of a broadcast the OS
         // might drop; harmless for distributors that only understand the v1 broadcast reply.
-        Intent reply = new Intent(c, PushReceiver.class).setPackage(c.getPackageName());
+        Intent reply = new Intent(c, PushReceiver.class).setPackage(c.getPackageName())
+                .setData(android.net.Uri.parse("hermes-push:" + token));
         int flags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0);
         request.putExtra("pi", PendingIntent.getBroadcast(c, 0, reply, flags));
-        store.pushDistributor(distributor);
+        store.pushDistributor(hub, distributor);
         c.sendBroadcast(request);
         return true;
     }
@@ -62,16 +66,22 @@ public final class PushReceiver extends BroadcastReceiver {
         SettingsStore store = new SettingsStore(c);
         String token = intent.getStringExtra("token");
         // Exported receiver: without our registration token this could be any app injecting events.
-        if (token == null || !token.equals(store.pushToken())) return;
+        String hub = store.pushHub(token), profile = store.pushProfile(token);
+        if (hub.isEmpty() || profile.isEmpty()) return;
+        String target = store.mainProfileId(profile);
+        String notificationProfile = target == null ? profile : target;
 
         switch (action) {
             case ACTION_NEW_ENDPOINT: {
                 String endpoint = intent.getStringExtra("endpoint");
                 if (endpoint == null || endpoint.isEmpty()) return;
-                store.pushEndpoint(endpoint);
+                store.pushEndpoint(hub, endpoint);
                 PendingResult result = goAsync();
                 new Thread(() -> {
-                    try { new HubApi(store.hubUrl(), store.hubKey()).registerPush(endpoint); }
+                    try {
+                        SettingsStore.Connection connection = store.hubConnection(profile);
+                        if (connection != null && hub.equals(connection.endpoint)) new HubApi(hub, connection.key).registerPush(endpoint);
+                    }
                     catch (Exception ignored) { /* the poller still covers delivery */ }
                     finally { result.finish(); }
                 }).start();
@@ -84,16 +94,16 @@ public final class PushReceiver extends BroadcastReceiver {
                 try {
                     HubApi.Event event = new HubApi.Event(new JSONObject(text));
                     if (event.body.trim().isEmpty()) return;
-                    Notifier.event(c, event);
-                    Notifier.eventSummary(c, 0);
+                    Notifier.event(c, event, hub, notificationProfile);
+                    Notifier.eventSummary(c, 0, hub, notificationProfile);
                 } catch (Exception ignored) { /* not a recognizable event payload */ }
                 break;
             }
             case ACTION_UNREGISTERED:
-                store.pushEndpoint(""); store.pushDistributor("");
+                store.pushEndpoint(hub, ""); store.pushDistributor(hub, "");
                 break;
             case ACTION_REGISTRATION_FAILED:
-                store.pushEndpoint(""); store.pushDistributor("");
+                store.pushEndpoint(hub, ""); store.pushDistributor(hub, "");
                 break;
             default:
         }

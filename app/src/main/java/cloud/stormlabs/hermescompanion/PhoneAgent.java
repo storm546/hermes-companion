@@ -15,8 +15,6 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 /**
  * ChatGPT-agent-style observe → act loop for on-screen tasks.
@@ -40,7 +38,7 @@ final class PhoneAgent implements RunManager.Observer {
     }
 
     private static volatile PhoneAgent active;
-    static boolean isRunning(String sessionId) { PhoneAgent a = active; return a != null && sessionId != null && sessionId.equals(a.sessionId); }
+    static boolean isRunning(String profileId, String sessionId) { PhoneAgent a = active; return a != null && a.profileId.equals(profileId) && a.sessionId.equals(sessionId); }
     static PhoneAgent current() { return active; }
     /** True while a PhoneAgent task is driving the screen: HermesAccessibilityService excludes its
      *  own app's windows from describeScreen/elements/target matching for exactly this long. */
@@ -48,8 +46,8 @@ final class PhoneAgent implements RunManager.Observer {
 
     /** A fallback for the Ask-mode confirmation UI (see {@link #confirm}) before the overlay exists. */
     private static volatile Activity fallbackActivity;
-    private static volatile String fallbackSessionId;
-    static void attachFallback(Activity activity, String sessionId) { fallbackActivity = activity; fallbackSessionId = sessionId; }
+    private static volatile String fallbackSessionId, fallbackProfileId;
+    static void attachFallback(Activity activity, String profileId, String sessionId) { fallbackActivity = activity; fallbackProfileId = profileId; fallbackSessionId = sessionId; }
     static void detachFallback(Activity activity) { if (fallbackActivity == activity) { fallbackActivity = null; fallbackSessionId = null; } }
 
     /** True when a reply is worth handing to the agent loop instead of running its actions once. */
@@ -71,13 +69,20 @@ final class PhoneAgent implements RunManager.Observer {
         }
     }
 
-    static PhoneAgent start(Context context, AgentBackend api, RunManager.LiveRun run) {
-        PhoneAgent agent = new PhoneAgent(context, api, run.sessionId, run.sessionTitle);
+    static synchronized PhoneAgent start(Context context, RunManager.LiveRun run) {
+        if (active != null) {
+            run.actionsHandled = true;
+            run.agentFailure = "Another phone task is running. Stop it before starting this task.";
+            android.widget.Toast.makeText(context, run.agentFailure, android.widget.Toast.LENGTH_LONG).show();
+            return null;
+        }
+        PhoneAgent agent = new PhoneAgent(context, run);
         agent.originalTask = run.userText;
+        agent.lastRun = run;
+        run.actionsHandled = true;
         active = agent;
         agent.runs.addObserver(agent);
         HermesAccessibilityService.attachAgentOverlay(agent);
-        agent.pinAgentModel();
         List<DeviceActions.Action> actions = new ArrayList<>(run.pendingActions);
         if (shouldGoHomeFirst(HermesAccessibilityService.currentApp(), context.getPackageName(), actions)) {
             // Resume the app the user came from (a task continued from the chat), else the launcher.
@@ -87,7 +92,11 @@ final class PhoneAgent implements RunManager.Observer {
                         : new DeviceActions.Action("open_app", new JSONObject().put("package", previous)));
             } catch (org.json.JSONException ignored) { }
         }
-        agent.runStep(run, actions);
+        agent.worker.execute(() -> {
+            SettingsStore.Connection hub = agent.store.hubConnection(agent.profileId);
+            if (hub != null) { agent.hubUrl = hub.endpoint; agent.hubKey = hub.key; }
+            agent.main.post(() -> { if (!agent.stopped) { agent.pinAgentModel(); agent.runStep(run, actions); } });
+        });
         return agent;
     }
 
@@ -100,25 +109,27 @@ final class PhoneAgent implements RunManager.Observer {
      *  delays the first action; a failed/skipped pin just keeps the current model. */
     private void pinAgentModel() {
         String configured = store.agentModel();
-        Executors.newSingleThreadExecutor().execute(() -> {
+        new Thread(() -> {
             try {
+                if (stopped) return;
                 List<HermesApi.ModelOption> options = api.modelOptions();
                 HermesApi.SessionInfo info = api.getSession(sessionId);
                 String current = info == null ? "" : info.model;
                 String want = desiredAgentModel(configured, options, current);
-                if (want != null) api.setSessionModel(sessionId, providerFor(want, options), want);
+                if (!stopped && want != null) api.setSessionModel(sessionId, providerFor(want, options), want);
             } catch (Exception ignored) { /* keep the current model */ }
-        });
+        }, "phone-agent-model").start();
     }
 
-    final String sessionId;
+    final String profileId, sessionId;
+    private volatile String hubUrl = "", hubKey = "";
     private final Context app;
     private final AgentBackend api;
     private final String sessionTitle;
     private final SettingsStore store;
     private final RunManager runs;
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private final TaskWorker worker = new TaskWorker();
     private final StuckDetector stuck = new StuckDetector();
     private volatile Listener listener;
     private volatile boolean stopped;
@@ -138,9 +149,9 @@ final class PhoneAgent implements RunManager.Observer {
     static final int FAST_STEP_ELEMENT_LIMIT = 60, FAST_STEPS_PER_TURN = 5;
     static final double OP_CONFIDENCE_MIN = 0.75, TARGET_CONFIDENCE_MIN = 0.75, SMART_ASK_RISK_MIN = 0.3;
 
-    private PhoneAgent(Context context, AgentBackend api, String sessionId, String sessionTitle) {
+    private PhoneAgent(Context context, RunManager.LiveRun run) {
         this.app = context.getApplicationContext();
-        this.api = api; this.sessionId = sessionId; this.sessionTitle = sessionTitle == null ? "Hermes" : sessionTitle;
+        this.api = run.api; this.profileId = run.profileId; this.sessionId = run.sessionId; this.sessionTitle = run.sessionTitle;
         this.store = new SettingsStore(app);
         this.runs = RunManager.get(app);
     }
@@ -149,7 +160,7 @@ final class PhoneAgent implements RunManager.Observer {
 
     void stop() {
         if (stopped) return;
-        RunManager.LiveRun run = runs.active(sessionId);
+        RunManager.LiveRun run = runs.active(profileId, sessionId);
         if (run != null) runs.stop(run);
         finish("Stopped", false, false);
     }
@@ -181,11 +192,11 @@ final class PhoneAgent implements RunManager.Observer {
         boolean tierAsk = DeviceActions.needsConfirmation(action, store);
         // Smart Ask (experiment): for agent screen steps in Ask mode, let Jev judge whether this
         // particular step is risky enough to still need a confirmation, instead of always asking.
-        if (tierAsk && store.smartAsk() && DeviceActions.isScreenStep(action.type)) { smartAsk(run, actions, i, results, action); return; }
-        proceedAction(run, actions, i, results, action, tierAsk);
+        if (tierAsk && !hubUrl.isEmpty() && store.smartAsk() && DeviceActions.isScreenStep(action.type)) { smartAsk(run, actions, i, results, action); return; }
+        proceedAction(run, actions, i, results, action, tierAsk, false);
     }
 
-    private void proceedAction(RunManager.LiveRun run, List<DeviceActions.Action> actions, int i, List<DeviceActionRunner.Outcome> results, DeviceActions.Action action, boolean ask) {
+    private void proceedAction(RunManager.LiveRun run, List<DeviceActions.Action> actions, int i, List<DeviceActionRunner.Outcome> results, DeviceActions.Action action, boolean ask, boolean policyApproved) {
         if (stopped) return;
         Listener l = listener;
         if (l != null) l.onStep(step, store.agentSteps(), action, ask);
@@ -197,20 +208,24 @@ final class PhoneAgent implements RunManager.Observer {
             });
             return;
         }
-        runAction(run, actions, i, results, false, replyKey);
+        runAction(run, actions, i, results, policyApproved, replyKey);
     }
 
     private void smartAsk(RunManager.LiveRun run, List<DeviceActions.Action> actions, int i, List<DeviceActionRunner.Outcome> results, DeviceActions.Action action) {
         worker.execute(() -> {
             JSONObject answers = null;
-            try { answers = new JevClient(store.hubUrl(), store.hubKey()).decide(smartAskRequest(action, HermesAccessibilityService.currentApp()), sessionId); }
+            try { answers = new JevClient(hubUrl, hubKey).decide(smartAskRequest(action, HermesAccessibilityService.currentApp()), sessionId); }
             catch (Exception ignored) { }
             boolean confirmNeeded = smartAskShouldConfirm(smartAskRisk(answers));
-            main.post(() -> proceedAction(run, actions, i, results, action, confirmNeeded));
+            main.post(() -> {
+                boolean ask = confirmNeeded || !store.smartAsk();
+                proceedAction(run, actions, i, results, action, ask, !ask);
+            });
         });
     }
 
     private void runAction(RunManager.LiveRun run, List<DeviceActions.Action> actions, int i, List<DeviceActionRunner.Outcome> results, boolean approved, String replyKey) {
+        if (stopped) return;
         DeviceActions.Action action = actions.get(i);
         Listener l = listener;
         Rect bounds = l == null || !"tap".equals(action.type) ? null
@@ -222,8 +237,10 @@ final class PhoneAgent implements RunManager.Observer {
     }
 
     private void executeAction(RunManager.LiveRun run, List<DeviceActions.Action> actions, int i, List<DeviceActionRunner.Outcome> results, boolean approved, String replyKey) {
+        if (stopped) return;
         DeviceActions.Action action = actions.get(i);
         worker.execute(() -> {
+            if (stopped) return;
             List<DeviceActionRunner.Outcome> out = approved
                     ? DeviceActionRunner.runAll(app, Collections.singletonList(action), sessionId, replyKey, true)
                     : DeviceActionRunner.runAll(app, Collections.singletonList(action), sessionId, replyKey);
@@ -254,7 +271,7 @@ final class PhoneAgent implements RunManager.Observer {
         Listener l = listener;
         if (l != null) { l.onPendingConfirmation(action, allow, deny); return; }
         Activity a = fallbackActivity;
-        if (a != null && sessionId.equals(fallbackSessionId) && !a.isFinishing()) {
+        if (a != null && profileId.equals(fallbackProfileId) && sessionId.equals(fallbackSessionId) && !a.isFinishing()) {
             Confirm.strong(a, action.describe(), "Allow Hermes to do this on your phone?", allow, deny);
             return;
         }
@@ -295,7 +312,7 @@ final class PhoneAgent implements RunManager.Observer {
     // ── Jev fast steps (experiment): a few System-One decisions between Hermes turns ──────────────
 
     private boolean canFastStep() {
-        return store.fastSteps() && HermesAccessibilityService.enabled() && fastStepsThisTurn < FAST_STEPS_PER_TURN
+        return !hubUrl.isEmpty() && store.fastSteps() && HermesAccessibilityService.enabled() && fastStepsThisTurn < FAST_STEPS_PER_TURN
                 && stopReason(true, false, store.agentPaused(), step, store.agentSteps(), false) == StopReason.NONE;
     }
 
@@ -307,7 +324,7 @@ final class PhoneAgent implements RunManager.Observer {
         String plan = run.finalText();
         worker.execute(() -> {
             JSONObject answers = null;
-            try { answers = new JevClient(store.hubUrl(), store.hubKey()).decide(fastStepRequest(originalTask, plan, doneHistory, appPkg, elements), sessionId); }
+            try { answers = new JevClient(hubUrl, hubKey).decide(fastStepRequest(originalTask, plan, doneHistory, appPkg, elements), sessionId); }
             catch (Exception ignored) { }
             JSONObject a = answers;
             main.post(() -> { if (!stopped) applyFastStep(run, results, screen, elements, a, startedAt); });
@@ -343,7 +360,7 @@ final class PhoneAgent implements RunManager.Observer {
         Object payload = screenshotUrl == null ? text : ChatActivity.payload(text, Collections.singletonList(screenshotUrl));
         String systemMessage = DeviceContext.systemMessage(app, store, run.voice);
         lastFollowUpHadImage = screenshotUrl != null;
-        RunManager.LiveRun next = runs.start(api, sessionId, sessionTitle, payload, systemMessage, text);
+        RunManager.LiveRun next = runs.start(api, profileId, sessionId, sessionTitle, payload, systemMessage, text, false);
         if (next == null) { finish("Hermes is already working on this task.", false, false); return; }
         next.voice = run.voice;
         lastRun = next;
@@ -352,7 +369,7 @@ final class PhoneAgent implements RunManager.Observer {
     // ── RunManager.Observer: drives the loop for follow-ups this agent started ────────────────────
 
     @Override public void onRunUpdate(RunManager.LiveRun run, String kind) {
-        if (stopped || !sessionId.equals(run.sessionId)) return;
+        if (stopped || !run.belongsTo(profileId, sessionId)) return;
         if (RunManager.UPDATE_APPROVAL.equals(kind) && run.approval != null) { finish("Needs your approval — open Hermes", false, false); return; }
         if (RunManager.UPDATE_ERROR.equals(kind)) {
             if (lastFollowUpHadImage && !imagesRejected && looksLikeImageRejection(run.error) && pendingRun != null) {
@@ -370,14 +387,15 @@ final class PhoneAgent implements RunManager.Observer {
         if (stopped) return;
         Log.i("PhoneAgent", "finish ok=" + ok + " step=" + step + ": " + summary);
         stopped = true;
-        if (active == this) active = null;
+        synchronized (PhoneAgent.class) { if (active == this) active = null; }
         runs.removeObserver(this);
-        worker.shutdown();
+        main.removeCallbacksAndMessages(null);
+        worker.close();
         RunManager.LiveRun run = lastRun;
         if (run != null) { run.actionsHandled = true; if (!ok) run.agentFailure = summary; }
         Listener l = listener;
         if (l != null) l.onFinished(summary, ok, needsScreenContent);
-        if (run != null && !sessionId.equals(runs.visibleSession())) Notifier.result(app, run);
+        if (run != null && !runs.isVisible(profileId, sessionId)) Notifier.result(app, run);
     }
 
     // ── pure parts: unit-tested directly ───────────────────────────────────────────────────────────

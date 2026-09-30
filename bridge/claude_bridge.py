@@ -17,7 +17,7 @@ from urllib.parse import parse_qs, urlsplit
 async def sdk_events(prompt, session_id, resume, system_message, cwd):
     """Translate Claude's streamed text into the events HermesApi already reads."""
     from claude_agent_sdk import (AssistantMessage, ClaudeAgentOptions, ResultMessage,
-                                  StreamEvent, TextBlock, query)
+                                  StreamEvent, SystemMessage, TextBlock, query)
 
     options = ClaudeAgentOptions(
         cwd=str(cwd), session_id=None if resume else session_id,
@@ -29,7 +29,9 @@ async def sdk_events(prompt, session_id, resume, system_message, cwd):
     partial = ""
     last_text = ""
     async for message in query(prompt=prompt, options=options):
-        if isinstance(message, StreamEvent):
+        if isinstance(message, SystemMessage) and message.subtype == "init":
+            yield "session.started", {"session_id": message.data.get("session_id", session_id)}
+        elif isinstance(message, StreamEvent):
             event = message.event
             delta = event.get("delta", {})
             if event.get("type") == "content_block_delta" and delta.get("type") == "text_delta":
@@ -137,7 +139,12 @@ class Store:
         with self.db() as db:
             db.execute("INSERT INTO messages(session_id,role,content,timestamp) VALUES(?,?,?,?)",
                        (session_id, role, content, now))
-            db.execute("UPDATE sessions SET updated=?,resumed=1 WHERE id=?", (now, session_id))
+            db.execute("UPDATE sessions SET updated=? WHERE id=?", (now, session_id))
+
+    def mark_resumed(self, session_id):
+        """Only SDK evidence of session creation makes a subsequent turn resumable."""
+        with self.db() as db:
+            db.execute("UPDATE sessions SET resumed=1 WHERE id=?", (session_id,))
 
     def messages(self, session_id, limit, offset):
         with self.db() as db:
@@ -202,6 +209,11 @@ class Bridge:
                 emit("run.started", {"run_id": run_id})
                 async for name, data in self.runner(prompt, session_id, bool(session["resumed"]),
                                                      system_message, self.cwd):
+                    if name in {"session.started", "assistant.delta", "assistant.completed"} and not session["resumed"]:
+                        self.store.mark_resumed(session_id)
+                        session["resumed"] = True
+                    if name == "session.started":
+                        continue  # Internal SDK lifecycle evidence, not a Hermes stream event.
                     if name == "assistant.completed":
                         final = data.get("content", final)
                     emit(name, data)

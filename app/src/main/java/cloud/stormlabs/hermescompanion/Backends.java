@@ -4,7 +4,13 @@ public final class Backends {
     private Backends() {}
 
     public static AgentBackend create(SettingsStore store) {
-        return create(store.serverType(), store.endpoint(), store.apiKey(), store.sessionId());
+        return create(store, store.profileId());
+    }
+
+    static AgentBackend create(SettingsStore store, String profileId) {
+        SettingsStore.Connection c = store.connection(profileId);
+        if (c == null) throw new IllegalStateException("Profile no longer available");
+        return create(c.type, c.endpoint, c.key, c.session);
     }
 
     static AgentBackend create(String type, String endpoint, String key, String sessionId) {

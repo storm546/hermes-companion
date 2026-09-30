@@ -100,7 +100,7 @@ public final class HermesAccessibilityService extends AccessibilityService {
     static void attachAgentOverlay(PhoneAgent agent) {
         HermesAccessibilityService service = active;
         if (service == null) return;
-        service.main.post(() -> { if (active == service) agent.setListener(new AgentOverlay(service)); });
+        service.main.post(() -> { if (active == service && PhoneAgent.current() == agent) agent.setListener(new AgentOverlay(service, agent)); });
     }
 
     static boolean canScreenshot() { return Build.VERSION.SDK_INT >= 30 && enabled(); }
@@ -212,9 +212,18 @@ public final class HermesAccessibilityService extends AccessibilityService {
         if (Looper.myLooper() == Looper.getMainLooper()) return work.run(service);
         String[] result = {unavailable};
         CountDownLatch done = new CountDownLatch(1);
-        service.main.post(() -> { try { if (active == service) result[0] = work.run(service); } finally { done.countDown(); } });
-        try { if (!done.await(2, TimeUnit.SECONDS)) return "Screen control timed out"; }
-        catch (InterruptedException e) { Thread.currentThread().interrupt(); return "Screen control interrupted"; }
+        Runnable pending = () -> { try { if (active == service) result[0] = work.run(service); } finally { done.countDown(); } };
+        service.main.post(pending);
+        try {
+            if (!done.await(2, TimeUnit.SECONDS)) {
+                service.main.removeCallbacks(pending);
+                return "Screen control timed out";
+            }
+        } catch (InterruptedException e) {
+            service.main.removeCallbacks(pending);
+            Thread.currentThread().interrupt();
+            return "Screen control interrupted";
+        }
         return result[0];
     }
 

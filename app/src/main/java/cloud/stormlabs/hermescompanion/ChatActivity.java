@@ -82,6 +82,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
             {"assistant", "Set Hermes as the phone's assistant"}};
 
     private SettingsStore store; private AgentBackend api; private RunManager runs;
+    private String apiProfile;
     private final ExecutorService network = Executors.newCachedThreadPool();
     private final Handler ui = new Handler(Looper.getMainLooper());
     private String sessionId, title, model;
@@ -119,6 +120,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         CrashReporter.install(this);
         Ui.legacyWindowInsets(this);
         store = new SettingsStore(this);
+        apiProfile = store.profileId();
         runs = RunManager.get(this);
         sessionId = getIntent().getStringExtra(EXTRA_SESSION_ID);
         if (sessionId == null || sessionId.isEmpty()) { startActivity(new Intent(this, MainActivity.class).putExtra(MainActivity.EXTRA_OPEN_CHAT, true)); finish(); return; }
@@ -174,8 +176,8 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         resumedBefore = true;
         resumed = true;
         runs.addObserver(this);
-        runs.setVisibleSession(sessionId);
-        PhoneAgent.attachFallback(this, sessionId);
+        runs.setVisibleSession(apiProfile, sessionId);
+        PhoneAgent.attachFallback(this, apiProfile, sessionId);
         attachLiveRun();
         PushPoller.schedule(this);
         PushPoller.pollOnce(this);
@@ -184,7 +186,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
     @Override protected void onPause() {
         super.onPause();
         resumed = false;
-        runs.setVisibleSession(null);
+        runs.clearVisibleSession(apiProfile, sessionId);
         runs.removeObserver(this);
         PhoneAgent.detachFallback(this);
         saveDraft();
@@ -196,7 +198,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         if (speaker != null) speaker.shutdown();
     }
 
-    private AgentBackend client() { return Backends.create(store); }
+    private AgentBackend client() { return Backends.create(store, apiProfile); }
     private Capabilities features() { return api.capabilitiesForUi(); }
     private Sheets.Item[] visibleItems(Sheets.Item... items) {
         List<Sheets.Item> visible = new ArrayList<>();
@@ -348,7 +350,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         return outer;
     }
 
-    private boolean busy() { return runs.active(sessionId) != null; }
+    private boolean busy() { return runs.active(apiProfile, sessionId) != null; }
     private boolean hasAttachments() { return !pendingImages.isEmpty() || !pendingFiles.isEmpty(); }
 
     private void updateComposerState(String text) {
@@ -455,7 +457,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         messages.removeAllViews();
         unansweredProposal = false;
         java.util.Map<String, String> reports = actionReports;
-        if (history.isEmpty() && runs.run(sessionId) == null) { renderEmptyState(); return; }
+        if (history.isEmpty() && runs.run(apiProfile, sessionId) == null) { renderEmptyState(); return; }
         if (hasMore) {
             TextView more = pill("Load earlier messages", Ui.BLUE);
             more.setOnClickListener(v -> loadEarlier(more));
@@ -741,6 +743,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
     // ── live run ────────────────────────────────────────────────────────────────────────────────
 
     @Override public void onRunUpdate(RunManager.LiveRun run, String kind) {
+        if (!apiProfile.equals(run.profileId)) return;
         if (!run.sessionId.equals(sessionId)) { if (RunManager.UPDATE_FINISHED.equals(kind) || RunManager.UPDATE_ERROR.equals(kind)) toast("Hermes finished in " + run.sessionTitle); return; }
         switch (kind) {
             case RunManager.UPDATE_APPROVAL:
@@ -758,7 +761,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
     }
 
     private void attachLiveRun() {
-        RunManager.LiveRun run = runs.run(sessionId);
+        RunManager.LiveRun run = runs.run(apiProfile, sessionId);
         if (run == null) { liveBox.removeAllViews(); updateRunStrip(null); return; }
         if (run.active()) { renderLive(run); updateRunStrip(run); }
         else if (!run.actionsHandled || (run.voice && !run.spoken)) finishRun(run);
@@ -886,7 +889,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
                     : "Failed: " + run.error + " · tap to retry", Ui.RED);
             final String retry = run.userText;
             err.setOnClickListener(v -> {
-                runs.forget(run.sessionId);
+                runs.forget(run.profileId, run.sessionId);
                 if (missing) { createSession("New conversation", retry); return; }
                 ViewGroup p = (ViewGroup) err.getParent(); if (p != null) p.removeView(err);
                 if (retry != null) sendText(retry, false, false, run.payload, run.systemMessage);
@@ -899,17 +902,17 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
             systemBubble(why, "cancelled".equals(o.status) ? Ui.SUB : Ui.AMBER);
         }
         if (!run.actionsHandled) {
-            if (PhoneAgent.isRunning(run.sessionId)) {
+            if (PhoneAgent.isRunning(run.profileId, run.sessionId)) {
                 loadMessages(false);
             } else {
                 run.actionsHandled = true;
-                if (PhoneAgent.shouldStart(run)) { PhoneAgent.start(this, api, run); loadMessages(false); }
+                if (PhoneAgent.shouldStart(run)) { PhoneAgent.start(this, run); loadMessages(false); }
                 else if (!run.pendingActions.isEmpty()) runPendingActions(run, 0, new ArrayList<>());
                 else loadMessages(false);
             }
         } else loadMessages(false);
         if (run.voice && !run.spoken && store.speakReplies()) { run.spoken = true; speak(Markdown.speakable(run.finalText()), store.conversationMode()); }
-        runs.forget(sessionId);
+        runs.forget(apiProfile, sessionId);
     }
 
     // ── sending ─────────────────────────────────────────────────────────────────────────────────
@@ -1014,7 +1017,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
     private void sendText(String text, boolean voice, boolean automatic, String newTitle, Object retryPayload, String retrySystemMessage) {
         if (!features().images && !pendingImages.isEmpty()) { toast("This server does not support images; remove the image before sending"); return; }
         if (!automatic) agentRound = 0;
-        RunManager.LiveRun live = runs.active(sessionId);
+        RunManager.LiveRun live = runs.active(apiProfile, sessionId);
         if (live != null) {
             if (!features().steer) { toast("Wait for the current run to finish"); return; }
             runs.steer(live, text, r -> toast(r.ok ? "Hermes will take that into account" : r.text));
@@ -1035,7 +1038,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         if (!pendingFiles.isEmpty()) shown += (shown.isEmpty() ? "" : "\n") + "📎 " + pendingFiles.size() + " file" + (pendingFiles.size() == 1 ? "" : "s");
         lastDraft = text;
         if (retryPayload == null) clearAttachments();
-        RunManager.LiveRun run = runs.start(api, sessionId, title, payload, retryPayload == null ? DeviceContext.systemMessage(this, store, voice) : retrySystemMessage, shown);
+        RunManager.LiveRun run = runs.start(api, apiProfile, sessionId, title, payload, retryPayload == null ? DeviceContext.systemMessage(this, store, voice) : retrySystemMessage, shown, false);
         if (run == null) { toast("Hermes is already working here"); return; }
         if (newTitle != null) {
             final String sid = sessionId;
@@ -1065,13 +1068,13 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
     }
 
     private void confirmStop() {
-        RunManager.LiveRun run = runs.active(sessionId);
+        RunManager.LiveRun run = runs.active(apiProfile, sessionId);
         if (run == null) return;
         Sheets.confirm(this, "Stop Hermes?", "The current run will be interrupted. Anything already done stays done.", "Stop", true, this::stopRun);
     }
 
     private void stopRun() {
-        RunManager.LiveRun run = runs.active(sessionId);
+        RunManager.LiveRun run = runs.active(apiProfile, sessionId);
         if (run == null) { toast("Nothing is running"); return; }
         runStrip.setText("Stopping…");
         runs.stop(run);
@@ -1282,7 +1285,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         java.util.Set<String> pendingProposals = store.pendingProposals();
         for (HermesApi.SessionInfo si : drawerSessions) {
             if (!q.isEmpty() && !si.displayTitle().toLowerCase(Locale.ROOT).contains(q) && !n(si.preview, "").toLowerCase(Locale.ROOT).contains(q)) continue;
-            if ("needs".equals(drawerFilter)) { RunManager.LiveRun run = runs.active(si.id); if (!si.unread && (run == null || run.approval == null) && !pendingProposals.contains(si.id)) continue; }
+            if ("needs".equals(drawerFilter)) { RunManager.LiveRun run = runs.active(apiProfile, si.id); if (!si.unread && (run == null || run.approval == null) && !pendingProposals.contains(si.id)) continue; }
             else if (!"all".equals(drawerFilter) && !kindOf(si).equals(drawerFilter)) continue;
             if (isInboxSession(si)) inbox.add(si); else (si.pinned ? pinnedList : rest).add(si);
         }
@@ -1351,7 +1354,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
     private View sessionRow(HermesApi.SessionInfo si) {
         LinearLayout row = new LinearLayout(this); row.setGravity(Gravity.CENTER_VERTICAL); row.setPadding(dp(14), dp(4), dp(12), dp(4));
         boolean active = si.id.equals(sessionId);
-        boolean working = runs.active(si.id) != null;
+        boolean working = runs.active(apiProfile, si.id) != null;
         row.setBackground(active ? Ui.stroke(this, 0x1f5a9cf4, 0x335a9cf4, 0) : Ui.ripple(this, Color.TRANSPARENT, 0));
         row.setOnLongClickListener(v -> { v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); showSessionActions(si); return true; });
         row.setOnClickListener(v -> { drawerDialog.dismiss(); switchSession(si); });
@@ -1396,7 +1399,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
     private void switchSession(HermesApi.SessionInfo s) { saveDraft(); pinned = s.pinned; openSession(s.id, s.displayTitle(), s.model); }
 
     private void openSession(String id, String newTitle, String newModel) {
-        runs.setVisibleSession(id);
+        runs.setVisibleSession(apiProfile, id);
         sessionId = id; title = newTitle; model = n(newModel, "");
         store.sessionId(id);
         titleView.setText(title); subView.setText(modelLine());

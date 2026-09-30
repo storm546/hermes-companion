@@ -209,7 +209,7 @@ final class Notifier {
                 .setAutoCancel(true).setContentIntent(openChat(c, profileId, sessionId, "Home")).build());
     }
 
-    private static int eventId(long id) { return 6000 + (int) (id & 0xfff); }
+    static String eventTag(String hub, long id) { return "event:" + UrlUtils.normalize(hub) + "\u0000" + id; }
     private static final int ID_EVENT_SUMMARY = 5999;
 
     /** A hermes-hub event pushed or polled in: alerts, jobs, briefings, proposals. */
@@ -219,11 +219,10 @@ final class Notifier {
         try { return Integer.parseInt(priority == null ? "" : priority.trim()) >= 4; } catch (NumberFormatException e) { return false; }
     }
 
-    static boolean event(Context c, HubApi.Event e) {
+    static boolean event(Context c, HubApi.Event e, String hub, String profileId) {
         if (e.body.trim().isEmpty()) return true;
         // Push and the 15-minute poll can both deliver an event; show it once even after it was dismissed.
-        if (!new SettingsStore(c).markEventNotified(e.id)) return true;
-        String profileId = new SettingsStore(c).mainProfileId();
+        if (!new SettingsStore(c).markEventNotified(hub, e.id)) return true;
         boolean urgent = urgent(e.type, e.priority);
         String title = e.title.isEmpty() ? "Hermes" : e.title;
         if ("proposal".equalsIgnoreCase(e.type)) new SettingsStore(c).pendingProposal(e.sessionId, true);
@@ -233,36 +232,37 @@ final class Notifier {
                 .setStyle(new Notification.BigTextStyle().bigText(e.body))
                 .setAutoCancel(true)
                 .setOnlyAlertOnce(true)
-                .setGroup(CH_EVENTS)
+                .setGroup(CH_EVENTS + ":" + hub)
                 .setCategory(Notification.CATEGORY_MESSAGE)
-                .setContentIntent(eventTarget(c, e, title, profileId));
+                .setContentIntent(eventTarget(c, e, title, hub, profileId));
         if (!e.sessionId.isEmpty()) {
             RemoteInput input = new RemoteInput.Builder(KEY_REPLY).setLabel("Reply to Hermes").build();
             b.addAction(new Notification.Action.Builder(null, "Reply", action(c, RunActionReceiver.ACTION_REPLY, profileId, e.sessionId, title, true))
                     .addRemoteInput(input).build());
         }
-        return post(c, eventId(e.id), b.build());
+        return post(c, eventTag(hub, e.id), 6000, b.build());
     }
 
-    static void eventSummary(Context c, int hidden) {
+    static void eventSummary(Context c, int hidden, String hub, String profileId) {
         String title = hidden > 0 ? hidden + " more updates from Hermes" : "Hermes updates";
         Intent i = new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        forProfile(c, i, new SettingsStore(c).mainProfileId());
+        forProfile(c, i, profileId);
+        i.setData(android.net.Uri.parse("hermes-events:" + android.net.Uri.encode(hub)));
         PendingIntent target = PendingIntent.getActivity(c, ID_EVENT_SUMMARY, i,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        post(c, ID_EVENT_SUMMARY, builder(c, CH_EVENTS).setContentTitle(title)
+        post(c, "events:" + hub, ID_EVENT_SUMMARY, builder(c, CH_EVENTS).setContentTitle(title)
                 .setContentIntent(target).setAutoCancel(true).setOnlyAlertOnce(true)
-                .setGroup(CH_EVENTS).setGroupSummary(true).build());
+                .setGroup(CH_EVENTS + ":" + hub).setGroupSummary(true).build());
     }
 
     /** Where tapping the event notification lands: its session, its job, a linked URL, or just the app. */
-    private static PendingIntent eventTarget(Context c, HubApi.Event e, String title, String profileId) {
+    private static PendingIntent eventTarget(Context c, HubApi.Event e, String title, String hub, String profileId) {
         if (!e.sessionId.isEmpty()) return openChat(c, profileId, e.sessionId, title);
         Intent i;
         if (!e.jobId.isEmpty()) i = new Intent(c, MainActivity.class).putExtra(JobsActivity.EXTRA_JOB_ID, e.jobId);
         else if (!e.url.isEmpty()) i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(e.url));
         else i = new Intent(c, MainActivity.class);
-        if (i.getComponent() != null) { forProfile(c, i, profileId); i.setData(android.net.Uri.parse("hermes-event:" + e.id)); }
+        if (i.getComponent() != null) { forProfile(c, i, profileId); i.setData(android.net.Uri.parse("hermes-event:" + android.net.Uri.encode(eventTag(hub, e.id)))); }
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         return PendingIntent.getActivity(c, (int) e.id, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
