@@ -317,7 +317,7 @@ public final class DashboardActivity extends Activity {
         recent.sort((x, y) -> failedRun(x) != failedRun(y) ? (failedRun(x) ? -1 : 1) : y.lastRunAt.compareTo(x.lastRunAt));
         for (int i = 0; i < recent.size() && i < 3; i++) {
             HermesApi.Job j = recent.get(i);
-            String detail = failedRun(j) ? "Failed: " + j.lastError.replace('\n', ' ') : j.lastRunAt.isEmpty() ? "Not run yet · " + j.schedule : "Last run " + TimeFmt.relativePast(j.lastRunAt) + (j.lastStatus.isEmpty() ? "" : " · " + j.lastStatus);
+            String detail = failedRun(j) ? "Failed: " + JobsActivity.shortError(j.lastError) : j.lastRunAt.isEmpty() ? "Not run yet · " + j.schedule : "Last run " + TimeFmt.relativePast(j.lastRunAt) + (j.lastStatus.isEmpty() ? "" : " · " + j.lastStatus);
             row(agentsBody, failedRun(j) ? Ui.RED : 0xff916239, j.name.isEmpty() ? "Agent" : j.name, detail, null, () -> startActivity(new Intent(this, JobsActivity.class)));
         }
     }
