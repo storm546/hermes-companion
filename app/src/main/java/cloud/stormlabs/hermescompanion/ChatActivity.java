@@ -1083,8 +1083,10 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         // First message in a placeholder-titled chat names it; only when the whole history is loaded.
         boolean first = !hasMore && AutoTitle.isPlaceholder(title);
         if (first) for (HermesApi.Message m : history) if ("user".equals(m.role)) { first = false; break; }
-        String newTitle = first ? AutoTitle.fromMessage(text) : "";
-        sendText(text, voice, automatic, newTitle.isEmpty() ? null : newTitle, retryPayload, retrySystemMessage);
+        // Hermes titles the chat itself (instant title, then an AI one); renaming here would mark it as a
+        // user-chosen title and switch that off. Just pick the new title up once the reply lands.
+        if (first) { final String sid = sessionId; ui.postDelayed(() -> { if (sid.equals(sessionId)) refreshSessionMeta(); }, 3000); ui.postDelayed(() -> { if (sid.equals(sessionId)) refreshSessionMeta(); }, 15000); }
+        sendText(text, voice, automatic, null, retryPayload, retrySystemMessage);
     }
 
     private void sendText(String text, boolean voice, boolean automatic, String newTitle, Object retryPayload, String retrySystemMessage) {

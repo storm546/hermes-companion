@@ -34,7 +34,7 @@ public class CreateSessionTitleTest {
     private ServerSocket socket;
     private Thread server;
     private volatile boolean running = true;
-    private final Set<String> taken = new HashSet<>(Arrays.asList("New conversation"));
+    private final Set<String> taken = new HashSet<>(Arrays.asList("Home"));
     private final List<String> seenTitles = new ArrayList<>();
     private volatile int unexpectedStatus = 0;
 
@@ -122,10 +122,18 @@ public class CreateSessionTitleTest {
     }
 
     @Test
-    public void createSucceedsEvenWhenThePlainTitleIsTaken() throws Exception {
+    public void placeholderTitleCreatesAnUntitledSessionSoHermesNamesIt() throws Exception {
         HermesApi.SessionInfo s = api().createSession("New conversation");
-        assertTrue(s.title, s.title.startsWith("New conversation"));
-        assertTrue("must not reuse the taken title", !"New conversation".equals(s.title));
+        assertEquals("", s.title);
+        assertEquals("New conversation", s.displayTitle());
+        assertTrue(seenTitles.toString(), seenTitles.contains(""));
+    }
+
+    @Test
+    public void createSucceedsEvenWhenThePlainTitleIsTaken() throws Exception {
+        HermesApi.SessionInfo s = api().createSession("Home");
+        assertTrue(s.title, s.title.startsWith("Home"));
+        assertTrue("must not reuse the taken title", !"Home".equals(s.title));
     }
 
     @Test
@@ -133,9 +141,9 @@ public class CreateSessionTitleTest {
         HermesApi client = api();
         Set<String> titles = new HashSet<>();
         for (int i = 0; i < 3; i++) {
-            String title = client.createSession("New conversation").title;
+            String title = client.createSession("Home").title;
             assertTrue("duplicate title handed out: " + title, titles.add(title));
-            assertTrue(title, title.startsWith("New conversation"));
+            assertTrue(title, title.startsWith("Home"));
         }
         assertEquals(3, titles.size());
     }
@@ -144,7 +152,7 @@ public class CreateSessionTitleTest {
     public void nonTitleErrorsStillSurface() {
         unexpectedStatus = 500;
         try {
-            api().createSession("New conversation");
+            api().createSession("Home");
             fail("expected the server error to propagate");
         } catch (Exception e) {
             String msg = String.valueOf(e.getMessage());

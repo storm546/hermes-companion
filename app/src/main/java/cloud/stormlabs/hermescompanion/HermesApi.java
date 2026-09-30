@@ -81,7 +81,7 @@ public class HermesApi implements AgentBackend {
         public String displayTitle() {
             if (!title.trim().isEmpty()) return title.trim();
             if (!preview.trim().isEmpty()) return preview.trim();
-            return "New session";
+            return "New conversation";
         }
     }
 
@@ -300,6 +300,10 @@ public class HermesApi implements AgentBackend {
     }
 
     public SessionInfo createSession(String title) throws Exception {
+        // A placeholder title counts as the user's own name and blocks Hermes' AI titling; leave it untitled.
+        if (title == null || AutoTitle.isPlaceholder(title)) {
+            return new SessionInfo(requestJson("POST", "/api/sessions", new JSONObject().put("source", "api_server")).getJSONObject("session"));
+        }
         String base = (title == null || title.trim().isEmpty()) ? "New conversation" : title.trim();
         // Session titles are UNIQUE server-side (`Title already in use by session X`,
         // code=invalid_title) because they double as canonical addresses. A fixed
