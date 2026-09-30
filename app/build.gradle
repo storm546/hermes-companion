@@ -1,4 +1,6 @@
 plugins { id 'com.android.application' }
+// Firebase push activates once app/google-services.json is added (Firebase console → Android app).
+if (file('google-services.json').exists()) apply plugin: 'com.google.gms.google-services'
 
 def releaseKeystore = System.getenv('HERMES_COMPANION_KEYSTORE')
 def releaseStorePassword = System.getenv('HERMES_COMPANION_STORE_PASSWORD')
@@ -49,6 +51,7 @@ android {
 dependencies {
     implementation files('libs/sherpa-onnx-1.13.8.aar', 'libs/commons-compress-1.21.jar')
     implementation 'org.jetbrains.kotlin:kotlin-stdlib:2.0.21' // sherpa-onnx Android API is Kotlin
+    implementation 'com.google.firebase:firebase-messaging:24.1.0' // push via FCM (FcmService)
     testImplementation files('libs/junit4-4.13.2.jar', 'libs/hamcrest-2.2.jar')
     testImplementation 'org.json:json:20240303' // android.jar stubs org.json for JVM unit tests
 }

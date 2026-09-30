@@ -23,6 +23,7 @@ public final class PushPoller extends JobService {
     private static final ExecutorService EXEC = Executors.newSingleThreadExecutor();
 
     static void schedule(Context c) {
+        FcmService.ensureRegistered(c.getApplicationContext());
         JobScheduler js = c.getSystemService(JobScheduler.class);
         if (js == null || js.getPendingJob(JOB_ID) != null) return;
         JobInfo job = new JobInfo.Builder(JOB_ID, new ComponentName(c, PushPoller.class))

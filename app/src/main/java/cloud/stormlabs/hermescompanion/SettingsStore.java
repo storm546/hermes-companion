@@ -127,6 +127,9 @@ public final class SettingsStore {
     }
 
     /** Resolve credentials off the UI thread, from one snapshot of the task's original profile. */
+    /** The FCM endpoint last registered with this hub ("" if none), so we register once per token. */
+    public String fcmRegistered(String hub) { return prefs.getString("fcm_registered:" + hub, ""); }
+    public void fcmRegistered(String hub, String endpoint) { prefs.edit().putString("fcm_registered:" + hub, endpoint).apply(); }
     public Connection hubConnection(String id) {
         java.util.Map<String, ?> values = prefs.getAll();
         JSONObject source = profileJson(values, id);
