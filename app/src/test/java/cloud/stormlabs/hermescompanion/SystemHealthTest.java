@@ -99,4 +99,15 @@ public class SystemHealthTest {
         assertEquals(1.25, SystemHealth.cost(new JSONObject().put("cost_usd", 1.25)), 1e-9);
         assertFalse(SystemHealth.reasons(null, null, ops(85), null, 0).isEmpty());
     }
+
+    @Test public void dockerStatesAreClassified() {
+        org.junit.Assert.assertEquals(SystemHealth.OK, SystemHealth.serviceLevel("Up 4 days"));
+        org.junit.Assert.assertEquals(SystemHealth.OK, SystemHealth.serviceLevel("Up 4 days (healthy)"));
+        org.junit.Assert.assertEquals(SystemHealth.BAD, SystemHealth.serviceLevel("Up 2 hours (unhealthy)"));
+        org.junit.Assert.assertEquals(SystemHealth.WARN, SystemHealth.serviceLevel("Up 5 seconds (health: starting)"));
+        org.junit.Assert.assertEquals(SystemHealth.WARN, SystemHealth.serviceLevel("Created"));
+        org.junit.Assert.assertEquals(SystemHealth.WARN, SystemHealth.serviceLevel("Exited (0) 3 days ago"));
+        org.junit.Assert.assertEquals(SystemHealth.BAD, SystemHealth.serviceLevel("Exited (137) 4 days ago"));
+        org.junit.Assert.assertEquals(SystemHealth.OK, SystemHealth.serviceLevel("active"));
+    }
 }

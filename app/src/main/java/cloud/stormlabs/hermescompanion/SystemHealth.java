@@ -98,7 +98,11 @@ final class SystemHealth {
 
     /** Service dot: running OK, starting WARN, anything else (failed, inactive, dead) BAD. */
     static int serviceLevel(String state) {
-        String s = state == null ? "" : state.toLowerCase(Locale.ROOT);
+        String s = state == null ? "" : state.toLowerCase(Locale.ROOT).trim();
+        // Docker reports "Up 4 days (healthy)", "Restarting (1) …", "Exited (137) …", "Created".
+        if (s.startsWith("up ") || s.equals("up")) return s.contains("unhealthy") ? BAD : s.contains("starting") ? WARN : OK;
+        if (s.startsWith("restarting")) return WARN;
+        if (s.equals("created") || s.startsWith("exited (0)")) return WARN;
         return s.equals("active") || s.equals("running") ? OK : s.equals("activating") || s.equals("reloading") || s.equals("restarting") ? WARN : BAD;
     }
 
