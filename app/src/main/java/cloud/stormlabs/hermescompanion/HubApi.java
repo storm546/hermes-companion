@@ -125,6 +125,12 @@ public final class HubApi {
     }
 
     /** Hermes profiles this server serves at /p/&lt;name&gt;, each with its own key (main key only). */
+    /** {url, token} for one-tap Essentials setup (hub /essentials/config, main key only). */
+    public String[] essentialsConfig() throws Exception {
+        JSONObject o = requestJson("GET", "/essentials/config", null);
+        return new String[]{o.optString("url", ""), o.optString("token", "")};
+    }
+
     public List<String[]> serverProfiles() throws Exception {
         JSONArray arr = requestJson("GET", "/profiles", null).optJSONArray("profiles");
         List<String[]> out = new ArrayList<>();
