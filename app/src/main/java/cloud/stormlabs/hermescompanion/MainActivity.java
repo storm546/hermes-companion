@@ -42,6 +42,7 @@ public final class MainActivity extends Activity {
     private SwitchOverlay.Overlay overlay;
     /** Capture is the primary action: land there, and reach the chat lane on demand. */
     private void route(){
+        if(Onboarding.shouldRun(store.apiKey(),store.onboardingDone())){startActivity(new Intent(this,OnboardingActivity.class));finish();return;}
         android.net.Uri deepLink=getIntent().getData();
         if(deepLink!=null&&"hermes".equals(deepLink.getScheme())){routeDeepLink(deepLink);return;}
         if(getIntent().hasExtra(JobsActivity.EXTRA_JOB_ID)){startActivity(new Intent(this,JobsActivity.class).putExtra(JobsActivity.EXTRA_JOB_ID,getIntent().getStringExtra(JobsActivity.EXTRA_JOB_ID)).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP));finish();return;}

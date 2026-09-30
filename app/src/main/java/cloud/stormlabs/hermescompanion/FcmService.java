@@ -25,16 +25,16 @@ public final class FcmService extends FirebaseMessagingService {
         String profile = store.profileId(), target = store.mainProfileId(profile);
         String notificationProfile = target == null ? profile : target;
         SettingsStore.Connection hub = store.hubConnection(profile);
-        if (hub == null) return;
+        String origin = hub == null ? "relay" : hub.endpoint; // relay-only setups have no hub connection
         try {
             HubApi.Event event = new HubApi.Event(new JSONObject(json));
             if (event.body.trim().isEmpty()) return;
-            Notifier.event(c, event, hub.endpoint, notificationProfile);
-            Notifier.eventSummary(c, 0, hub.endpoint, notificationProfile);
+            Notifier.event(c, event, origin, notificationProfile);
+            Notifier.eventSummary(c, 0, origin, notificationProfile);
         } catch (Exception ignored) { /* not an event payload */ }
     }
 
-    /** Called on every app resume (PushPoller.schedule): fetch the token and register it once per hub. */
+    /** Called on every app resume (PushPoller.schedule): fetch the token and register it once per hub and once per push relay. */
     static void ensureRegistered(Context c) {
         if (FirebaseApp.getApps(c).isEmpty()) return; // built without google-services.json
         try { FirebaseMessaging.getInstance().getToken().addOnSuccessListener(t -> register(c, t)); }
@@ -46,11 +46,16 @@ public final class FcmService extends FirebaseMessagingService {
         new Thread(() -> {
             SettingsStore store = new SettingsStore(c);
             SettingsStore.Connection hub = store.hubConnection(store.profileId());
-            if (hub == null) return;
             String endpoint = "fcm:" + token;
-            if (endpoint.equals(store.fcmRegistered(hub.endpoint))) return;
-            try { new HubApi(hub.endpoint, hub.key).registerPush(endpoint); store.fcmRegistered(hub.endpoint, endpoint); }
-            catch (Exception ignored) { /* retried on the next resume */ }
+            if (hub != null && !endpoint.equals(store.fcmRegistered(hub.endpoint))) {
+                try { new HubApi(hub.endpoint, hub.key).registerPush(endpoint); store.fcmRegistered(hub.endpoint, endpoint); }
+                catch (Exception ignored) { /* retried on the next resume */ }
+            }
+            String relay = store.relayUrl();
+            if (store.relayReady() && !token.equals(store.relayRegistered(relay))) {
+                try { PushRelay.register(relay, store.relayKey(), token); store.relayRegistered(relay, token); }
+                catch (Exception ignored) { /* retried on the next resume */ }
+            }
         }, "fcm-register").start();
     }
 }

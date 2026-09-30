@@ -534,6 +534,25 @@ public final class SettingsStore {
     }
     public boolean essentialsReady() { return !essentialsBase().isEmpty() && !essentialsToken().isEmpty(); }
 
+    /* ---- First-run onboarding, pairing hub, push relay ---- */
+    private static final String RELAY_ALIAS = "hermes_companion_push_relay_key";
+    public boolean onboardingDone() { return prefs.getBoolean("onboarding_done", false); }
+    public void onboardingDone(boolean v) { prefs.edit().putBoolean("onboarding_done", v).apply(); }
+    /** Tailscale pairing hub (empty by default; nothing is paired automatically without it). */
+    public String pairHub() { return UrlUtils.normalize(prefs.getString("pair_hub", "")); }
+    public void pairHub(String v) { prefs.edit().putString("pair_hub", UrlUtils.normalize(v)).apply(); }
+    public String relayUrl() { return PushRelay.base(prefs.getString("relay_url", "")); }
+    public void relayUrl(String v) { prefs.edit().putString("relay_url", PushRelay.base(v)).apply(); }
+    public String relayKey() { return unseal("relay_key", RELAY_ALIAS); }
+    public void relayKey(String value) {
+        try { prefs.edit().putString("relay_key", seal(Keys.clean(value), RELAY_ALIAS)).apply(); }
+        catch (Exception e) { throw new IllegalStateException("Could not protect the relay key", e); }
+    }
+    public boolean relayReady() { return !relayUrl().isEmpty() && !relayKey().isEmpty(); }
+    /** The FCM token last registered with this relay ("" if none). */
+    public String relayRegistered(String relay) { return prefs.getString("relay_registered:" + relay, ""); }
+    public void relayRegistered(String relay, String token) { prefs.edit().putString("relay_registered:" + relay, token).apply(); }
+
     private String seal(String value, String alias) throws Exception {
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
         cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey(alias));

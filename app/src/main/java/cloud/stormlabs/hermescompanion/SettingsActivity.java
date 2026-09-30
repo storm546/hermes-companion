@@ -241,6 +241,8 @@ public final class SettingsActivity extends Activity {
                 checked -> store.openCaptureFirst(checked));
         addRow(chat, R.drawable.ic_settings, 0xff916239, "Notifications",
                 "Alerts, sounds and priority", false, v -> openNotificationSettings());
+        addRow(chat, R.drawable.ic_pulse, 0xff3f82d0, "Push relay",
+                store.relayUrl().isEmpty() ? "Not set · for a shared push service" : host(store.relayUrl()), true, v -> editPushRelay());
 
         LinearLayout hub = hermes ? section("HUB & PUSH") : null;
         if (hub != null) addRow(hub, R.drawable.ic_server, 0xff4d675f, "Hub URL", host(store.hubUrl()), true, v -> editHubUrl());
@@ -267,6 +269,9 @@ public final class SettingsActivity extends Activity {
                 false, v -> Sheets.info(this, "Hermes Companion", "A mobile control surface for your private Hermes Agent.",
                         new String[][]{{"Build", version}, {"Microphone", "Never active in background"},
                                 {"Storage", "Sessions remain on your server"}}));
+
+        addRow(about, R.drawable.ic_info, 0xff4d675f, "Show introduction", "Replay the first-run tour", true,
+                v -> startActivity(new Intent(this, OnboardingActivity.class).putExtra(OnboardingActivity.EXTRA_REPLAY, true)));
 
         TextView foot = Ui.text(this, "Private by architecture. Direct to your server.", 12, Ui.FAINT, false);
         foot.setGravity(Gravity.CENTER);
@@ -595,6 +600,21 @@ public final class SettingsActivity extends Activity {
                 }, "Save", true);
     }
 
+    /** Push relay: URL first, then its key (stored encrypted). Empty URL clears the relay. */
+    private void editPushRelay() {
+        Sheets.input(this, "Push relay", "URL of a push relay someone runs for you (shared Firebase project)",
+                store.relayUrl(), "https://relay.example.com", url -> {
+                    store.relayUrl(url);
+                    if (store.relayUrl().isEmpty()) { store.relayKey(""); render(); return; }
+                    Sheets.input(this, "Relay key", "Sent as a Bearer token; stored encrypted on this device",
+                            "", "Relay key", key -> {
+                                if (!Keys.clean(key).isEmpty()) store.relayKey(key);
+                                FcmService.ensureRegistered(this);
+                                render();
+                            }, "Save", true);
+                }, "Next", true);
+    }
+
     private String pushStatusLabel() {
         if (Build.VERSION.SDK_INT >= 33 && !hasPermission(Manifest.permission.POST_NOTIFICATIONS))
             return "Notifications blocked — tap to allow";
@@ -640,7 +660,7 @@ public final class SettingsActivity extends Activity {
 
     /** Test the Wyoming Whisper server with a short silent clip before saving the address. */
     private void editWhisper() {
-        Sheets.input(this, "Whisper server", "host:port of a Wyoming faster-whisper server (e.g. openclaw:10300). Voice never uses Google.",
+        Sheets.input(this, "Whisper server", "host:port of a Wyoming faster-whisper server (e.g. myserver:10300). Voice never uses Google.",
                 store.customWhisperAddress(), "host:10300", value -> {
                     store.whisperAddress(value);
                     render();

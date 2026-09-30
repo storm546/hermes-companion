@@ -193,6 +193,9 @@
     android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
     android:windowSoftInputMode="adjustResize" />
 
+<!-- First-run tour: launched by MainActivity on a fresh install; replay from Settings. -->
+<activity android:name=".OnboardingActivity" android:exported="false" />
+
 <!-- First-run connection setup: launched by MainActivity when no API key is stored. -->
 <activity
     android:name=".ConnectionActivity"

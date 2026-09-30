@@ -12,15 +12,14 @@ import java.net.URL;
  * user (it checks with `tailscale whois`), so a fresh install needs no URLs or keys typed in.
  */
 final class Pairing {
-    /** openclaw's Tailscale address, where hermes-hub listens. */
-    static final String HUB = "http://192.0.2.10:8791";
-
     private Pairing() { }
 
     /** Fetches and saves the connection; returns null on success or a short reason. Network thread only. */
     static String pair(SettingsStore store) {
+        String hub = store.pairHub();
+        if (hub.isEmpty()) return "Enter your pairing hub URL first";
         try {
-            HttpURLConnection c = (HttpURLConnection) new URL(HUB + "/pair").openConnection();
+            HttpURLConnection c = (HttpURLConnection) new URL(hub + "/pair").openConnection();
             c.setConnectTimeout(6000); c.setReadTimeout(8000);
             int code = c.getResponseCode();
             if (code == 403) return "Only works from your own devices over Tailscale";
