@@ -196,7 +196,7 @@ public final class OnboardingActivity extends Activity {
                 + "notifications, agents and jobs, a capture inbox and a system view of your homelab.", 15, Ui.SUB, false);
         body.setPadding(0, dp(14), 0, dp(14));
         c.addView(body);
-        c.addView(centered("Your server, your data. Nothing goes through us.", 13, Ui.FAINT, false));
+        c.addView(centered("Your server, your data.", 13, Ui.FAINT, false));
     }
 
     private void needs(LinearLayout c) {
