@@ -37,6 +37,12 @@ final class Profiles {
     static String serverRoot(String endpoint) { return PROFILE_PATH.matcher(UrlUtils.normalize(endpoint)).replaceFirst(""); }
     static boolean needsProfileName(String endpoint) { return UrlUtils.normalize(endpoint).endsWith("/p"); }
 
+    /** Wrap-around index for stepping {@code delta} positions (±1) through {@code size} profiles. */
+    static int nextIndex(int current, int delta, int size) {
+        if (size <= 0) return 0;
+        return ((current + delta) % size + size) % size;
+    }
+
     static void show(Activity a) { show(a, () -> {}); }
     static void show(Activity a, Runnable changed) {
         SettingsStore store = new SettingsStore(a);

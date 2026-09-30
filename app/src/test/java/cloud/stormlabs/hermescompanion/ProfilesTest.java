@@ -24,4 +24,19 @@ public class ProfilesTest {
         assertTrue(Profiles.needsProfileName("https://hermes.local/p//"));
         assertFalse(Profiles.needsProfileName("https://hermes.local/p/worker//"));
     }
+    @Test public void nextIndexStepsForwardAndWrapsAround() {
+        assertEquals(1, Profiles.nextIndex(0, 1, 3));
+        assertEquals(0, Profiles.nextIndex(2, 1, 3));
+    }
+    @Test public void nextIndexStepsBackwardAndWrapsAround() {
+        assertEquals(1, Profiles.nextIndex(2, -1, 3));
+        assertEquals(2, Profiles.nextIndex(0, -1, 3));
+    }
+    @Test public void nextIndexWithOneProfileStaysPut() {
+        assertEquals(0, Profiles.nextIndex(0, 1, 1));
+        assertEquals(0, Profiles.nextIndex(0, -1, 1));
+    }
+    @Test public void nextIndexWithNoProfilesIsZero() {
+        assertEquals(0, Profiles.nextIndex(0, 1, 0));
+    }
 }

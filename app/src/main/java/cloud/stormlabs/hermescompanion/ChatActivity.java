@@ -29,10 +29,12 @@ import android.text.style.BackgroundColorSpan;
 import android.text.style.StyleSpan;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
+import android.view.animation.DecelerateInterpolator;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
@@ -1189,25 +1191,43 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
     // ── sessions ────────────────────────────────────────────────────────────────────────────────
 
     private Dialog drawerDialog; private ConversationList drawerConversations;
+    private View drawerLogo; private TextView drawerProfileName; private LinearLayout profileDots;
+    private float logoDownX; private boolean logoSwiping;
 
     private void showSessionsDrawer() {
         drawerDialog = new Dialog(this); drawerDialog.requestWindowFeature(Window.FEATURE_NO_TITLE); drawerDialog.setCanceledOnTouchOutside(true);
         LinearLayout root = new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setBackgroundColor(Ui.BAR);
-        LinearLayout hero = new LinearLayout(this); hero.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout hero = new LinearLayout(this); hero.setOrientation(LinearLayout.VERTICAL);
         hero.setPadding(dp(18), dp(22), dp(16), dp(14)); hero.setBackground(Ui.gradient(this, Ui.pick(0xff262c34, Ui.RAISED), Ui.pick(0xff1a1e24, Ui.SURFACE), 0));
+        LinearLayout identityRow = new LinearLayout(this); identityRow.setGravity(Gravity.CENTER_VERTICAL);
         String profile = store.profileName();
-        TextView profileAvatar = Ui.avatar(this, profile, Ui.BLUE, 52);
-        profileAvatar.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        hero.addView(profileAvatar, new LinearLayout.LayoutParams(dp(52), dp(52)));
+        drawerLogo = Ui.hermesLogo(this, 52);
+        drawerLogo.setContentDescription("Switch profile, current " + profile);
+        drawerLogo.setOnClickListener(v -> switchProfileRelative(1));
+        drawerLogo.setOnLongClickListener(v -> { v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); if (drawerDialog != null) drawerDialog.dismiss(); Profiles.show(this); return true; });
+        drawerLogo.setOnTouchListener((v, e) -> {
+            if (e.getAction() == MotionEvent.ACTION_DOWN) { logoDownX = e.getX(); logoSwiping = false; return false; }
+            if (e.getAction() == MotionEvent.ACTION_MOVE && Math.abs(e.getX() - logoDownX) > dp(20)) logoSwiping = true;
+            if (e.getAction() == MotionEvent.ACTION_UP || e.getAction() == MotionEvent.ACTION_CANCEL) {
+                float dx = e.getX() - logoDownX;
+                if (logoSwiping && Math.abs(dx) > dp(42)) { switchProfileRelative(dx < 0 ? 1 : -1); return true; }
+            }
+            return false;
+        });
+        identityRow.addView(drawerLogo, new LinearLayout.LayoutParams(dp(52), dp(52)));
         LinearLayout identity = new LinearLayout(this); identity.setOrientation(LinearLayout.VERTICAL); identity.setPadding(dp(14), 0, 0, 0);
-        identity.addView(Ui.text(this, profile, 20, Ui.TEXT, true));
+        drawerProfileName = Ui.text(this, profile, 20, Ui.TEXT, true); identity.addView(drawerProfileName);
         identity.addView(Ui.text(this, Profiles.where(store.endpoint()), 12, Ui.SUB, false));
-        hero.addView(identity, new LinearLayout.LayoutParams(0, -2, 1));
+        profileDots = new LinearLayout(this); profileDots.setGravity(Gravity.CENTER_VERTICAL); profileDots.setPadding(0, dp(6), 0, 0);
+        identity.addView(profileDots, match(-2));
+        identityRow.addView(identity, new LinearLayout.LayoutParams(0, -2, 1));
         // Telegram-style account switcher: the header is the way to other profiles and servers.
         TextView switchHint = Ui.text(this, "SWITCH", 11, Ui.BLUE, true); switchHint.setLetterSpacing(.08f);
-        hero.addView(switchHint, new LinearLayout.LayoutParams(-2, -2));
+        identityRow.addView(switchHint, new LinearLayout.LayoutParams(-2, -2));
         hero.setContentDescription("Profile " + profile + ", tap to switch");
         hero.setOnClickListener(v -> { if (drawerDialog != null) drawerDialog.dismiss(); Profiles.show(this); });
+        hero.addView(identityRow, match(-2));
+        renderProfileDots();
         root.addView(hero, match(-2));
         LinearLayout shortcuts = new LinearLayout(this); shortcuts.setOrientation(LinearLayout.VERTICAL); shortcuts.setPadding(dp(10), dp(8), dp(10), dp(4));
         Ui.appearing(shortcuts);
@@ -1237,6 +1257,47 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
             w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND); w.setAttributes(a);
         }
         drawerConversations.load();
+    }
+
+    /** Tap/swipe on the drawer logo: step to the next (delta 1) or previous (delta -1) saved profile. */
+    private void switchProfileRelative(int delta) {
+        if (busy()) { toast("Stop the active run before switching profile"); return; }
+        List<SettingsStore.Profile> profiles = store.profiles();
+        if (profiles.size() < 2) { toast("Add another profile in Settings › Profile"); return; }
+        int current = 0;
+        for (int i = 0; i < profiles.size(); i++) if (profiles.get(i).id.equals(store.profileId())) current = i;
+        int next = Profiles.nextIndex(current, delta, profiles.size());
+        animateProfileSwitch(delta);
+        Profiles.switchTo(this, profiles.get(next).id);
+    }
+
+    private void animateProfileSwitch(int direction) {
+        if (!Ui.motionEnabled() || drawerProfileName == null) return;
+        float from = direction > 0 ? dp(18) : -dp(18);
+        drawerProfileName.setAlpha(0f); drawerProfileName.setTranslationX(from);
+        drawerProfileName.animate().alpha(1f).translationX(0).setDuration(180).start();
+        if (drawerLogo != null) {
+            drawerLogo.setRotation(direction > 0 ? -14f : 14f);
+            drawerLogo.animate().rotation(0).setDuration(220).setInterpolator(new DecelerateInterpolator()).start();
+        }
+    }
+
+    /** One dot per saved profile, the active one wider; hidden with fewer than two profiles. */
+    private void renderProfileDots() {
+        if (profileDots == null) return;
+        profileDots.removeAllViews();
+        List<SettingsStore.Profile> profiles = store.profiles();
+        if (profiles.size() < 2) { profileDots.setVisibility(View.GONE); return; }
+        profileDots.setVisibility(View.VISIBLE);
+        String current = store.profileId();
+        for (SettingsStore.Profile p : profiles) {
+            View dot = new View(this);
+            boolean active = p.id.equals(current);
+            dot.setBackground(Ui.circle(active ? Ui.BLUE : 0x405f7898));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(active ? 16 : 6), dp(6));
+            lp.setMargins(0, 0, dp(6), 0);
+            profileDots.addView(dot, lp);
+        }
     }
 
     private View drawerTile(int icon, int color, String label, Runnable action) {

@@ -181,6 +181,32 @@ public final class Ui {
         });
     }
     public static TextView avatar(Context c,String title,int color,int size){String clean=title==null?"H":title.trim();String initial=clean.isEmpty()?"H":clean.substring(0,1).toUpperCase();TextView v=text(c,initial,size*.34f,Color.WHITE,true);v.setGravity(Gravity.CENTER);v.setBackground(circle(color));return v;}
+    /**
+     * Branded Hermes mark: custom-drawn winged H on its own filled blue circle. Fixed brand blues
+     * (not Concept colours) so it reads as a badge on every theme, including Paper's light background.
+     * Path/shader are built once per size in onSizeChanged, not per frame.
+     */
+    public static View hermesLogo(Context c,int size){return new HermesLogoView(c,size);}
+    private static final class HermesLogoView extends View {
+        private final android.graphics.Paint p=new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Path mark=new android.graphics.Path(),wingL=new android.graphics.Path(),wingR=new android.graphics.Path();
+        private android.graphics.RadialGradient shader;
+        private float cx,cy,r,s;
+        HermesLogoView(Context c,int size){super(c);setLayerType(View.LAYER_TYPE_SOFTWARE,null);setContentDescription("Hermes mark");setMinimumWidth(dp(c,size));setMinimumHeight(dp(c,size));}
+        @Override protected void onSizeChanged(int w,int h,int ow,int oh){super.onSizeChanged(w,h,ow,oh);if(w<=0||h<=0)return;s=Math.min(w,h);cx=w/2f;cy=h/2f;r=s*.47f;
+            shader=new android.graphics.RadialGradient(cx-s*.12f,cy-s*.22f,r*1.35f,new int[]{0xff78bdff,0xff397fe0,0xff143b7a},null,android.graphics.Shader.TileMode.CLAMP);
+            mark.reset();float left=cx-s*.225f,right=cx+s*.225f,top=cy-s*.22f,bottom=cy+s*.23f,bar=cy+s*.005f;
+            mark.moveTo(left,top);mark.lineTo(left+s*.105f,top+s*.055f);mark.lineTo(left+s*.105f,bar-s*.055f);mark.lineTo(right-s*.105f,bar-s*.055f);mark.lineTo(right-s*.105f,top+s*.055f);mark.lineTo(right,top);mark.lineTo(right,bottom);mark.lineTo(right-s*.105f,bottom-s*.055f);mark.lineTo(right-s*.105f,bar+s*.055f);mark.lineTo(left+s*.105f,bar+s*.055f);mark.lineTo(left+s*.105f,bottom-s*.055f);mark.lineTo(left,bottom);mark.close();
+            wingL.reset();wingL.moveTo(cx-s*.31f,cy-s*.19f);wingL.quadTo(cx-s*.43f,cy-s*.05f,cx-s*.29f,cy+s*.09f);wingL.quadTo(cx-s*.38f,cy+s*.01f,cx-s*.25f,cy-s*.08f);wingL.close();
+            wingR.reset();wingR.moveTo(cx+s*.31f,cy-s*.19f);wingR.quadTo(cx+s*.43f,cy-s*.05f,cx+s*.29f,cy+s*.09f);wingR.quadTo(cx+s*.38f,cy+s*.01f,cx+s*.25f,cy-s*.08f);wingR.close();
+        }
+        @Override protected void onDraw(android.graphics.Canvas canvas){super.onDraw(canvas);if(shader==null)return;
+            p.setStyle(android.graphics.Paint.Style.FILL);p.setShadowLayer(s*.13f,0,s*.08f,0x66000000);p.setShader(shader);canvas.drawCircle(cx,cy,r,p);p.clearShadowLayer();p.setShader(null);
+            p.setStyle(android.graphics.Paint.Style.STROKE);p.setStrokeWidth(Math.max(1f,s*.025f));p.setColor(0x66d9eeff);canvas.drawCircle(cx,cy,r-s*.02f,p);
+            p.setStyle(android.graphics.Paint.Style.FILL);p.setColor(Color.WHITE);p.setShadowLayer(s*.035f,0,s*.025f,0x55072a5d);canvas.drawPath(mark,p);p.clearShadowLayer();
+            p.setColor(0xffb9dcff);canvas.drawPath(wingL,p);canvas.drawPath(wingR,p);
+        }
+    }
     /** Lighten a colour per channel (adding to the packed int overflows one channel into the next). */
     public static int lighten(int c, int amount) {
         int r = Math.min(255, ((c >> 16) & 255) + amount), g = Math.min(255, ((c >> 8) & 255) + amount), b = Math.min(255, (c & 255) + amount);
