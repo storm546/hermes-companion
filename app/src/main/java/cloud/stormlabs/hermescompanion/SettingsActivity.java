@@ -247,10 +247,13 @@ public final class SettingsActivity extends Activity {
         if (hub != null) addRow(hub, R.drawable.ic_pulse, 0xff3f82d0, "Push notifications", pushStatusLabel(), true, v -> onPushRowTapped());
         if (hub != null) addRow(hub, R.drawable.ic_send, 0xff318f88, "Send test notification", "POST /notify to the hub", false, v -> sendTestNotification());
 
-        LinearLayout interfaceGroup = section("INTERFACE");
-        addRow(interfaceGroup, R.drawable.ic_palette, 0xff916239, "Appearance",
+        LinearLayout interfaceGroup = section("APPEARANCE");
+        addRow(interfaceGroup, R.drawable.ic_palette, 0xff916239, "Theme",
                 Ui.concept.name + " · " + Ui.concept.blurb, true,
                 v -> Sheets.concepts(this, Ui.concept, c -> Ui.switchTo(this, c)));
+        addRow(interfaceGroup, R.drawable.ic_menu, 0xff3f82d0, "Layout",
+                Ui.layout.name + " · " + Ui.layout.blurb, true,
+                v -> Sheets.layouts(this, Ui.layout, l -> Ui.switchLayout(this, l)));
         addRow(interfaceGroup, R.drawable.ic_tools, 0xff4d675f, "Tool transparency",
                 "Commands, inputs, output and exit codes", false,
                 v -> Sheets.info(this, "Tool transparency", "Every Hermes action stays inspectable.",

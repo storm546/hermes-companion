@@ -29,7 +29,7 @@ public final class Ui {
     /** Return to the caller, or open chat when a direct entry has no caller. */
     public static void back(Activity activity) {
         if (activity.isTaskRoot()) activity.startActivity(new Intent(activity, MainActivity.class)
-                .putExtra(MainActivity.EXTRA_OPEN_CHAT, true));
+                .putExtra(MainActivity.EXTRA_OPEN_HOME, true));
         activity.finish();
     }
     // Colours come from the active Concept (Settings › Appearance); Graphite is the default.
@@ -38,6 +38,8 @@ public final class Ui {
     public static int BLUE, BLUE_DARK, GREEN, AMBER, RED;
     public static int LINK, CODE, CODE_BG, CODE_TEXT, MINE_TOP, MINE_BOTTOM, MINE_META;
     public static Concept concept;
+    /** Navigation structure (Settings › Appearance › Layout); Classic is the default. */
+    public static Layout layout = Layout.CLASSIC;
     public static Typeface BOLD;
     static { use(Concept.GRAPHITE); }
     private Ui(){}
@@ -49,7 +51,13 @@ public final class Ui {
         BOLD=k.mono?Typeface.create(Typeface.MONOSPACE,Typeface.BOLD):Typeface.DEFAULT_BOLD;
     }
     /** Load the stored concept (cheap: SharedPreferences are cached). */
-    public static void apply(Context c){use(Concept.byId(new SettingsStore(c).uiConcept()));}
+    public static void apply(Context c){SettingsStore s=new SettingsStore(c);use(Concept.byId(s.uiConcept()));layout=Layout.byId(s.uiLayout());}
+    /** Switch layout and start over at its home screen in a fresh task. */
+    public static void switchLayout(Activity a,Layout l){
+        new SettingsStore(a).uiLayout(l.id);layout=l;
+        a.startActivity(new Intent(a,MainActivity.class).putExtra(MainActivity.EXTRA_OPEN_HOME,true)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TASK));
+    }
     private static final java.util.Map<Activity,Boolean> screens=new java.util.WeakHashMap<>();
     /** Switch concept and rebuild every open screen so the change shows at once. */
     public static void switchTo(Context c,Concept k){

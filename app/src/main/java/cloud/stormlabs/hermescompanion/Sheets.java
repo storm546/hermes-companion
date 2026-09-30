@@ -110,10 +110,21 @@ public final class Sheets {
                 });
     }
 
-    /** Settings › Appearance: each UI concept with a swatch (background · surface · accent). */
+    /** Settings › Appearance › Layout: navigation structures; picking one starts over at its home. */
+    public static void layouts(Activity a, Layout current, Consumer<Layout> onPick) {
+        int[] icons = {R.drawable.ic_menu, R.drawable.ic_session, R.drawable.ic_home, R.drawable.ic_search};
+        Item[] items = new Item[Layout.ALL.length];
+        for (int i = 0; i < items.length; i++) {
+            Layout l = Layout.ALL[i];
+            items[i] = Item.of(icons[i], l == current ? Ui.BLUE : 0xff5d56a0, l.name + (l == current ? "  ✓" : ""), l.blurb, () -> { if (l != current) onPick.accept(l); });
+        }
+        actions(a, "Layout", "How the app is organised; independent of the theme", items);
+    }
+
+    /** Settings › Appearance › Theme: each UI concept with a swatch (background · surface · accent). */
     public static void concepts(Activity a, Concept current, Consumer<Concept> onPick) {
         Dialog d = dialog(a);
-        LinearLayout box = sheet(a, "Appearance", "Each concept changes colours and layout");
+        LinearLayout box = sheet(a, "Theme", "Colours, type and density");
         for (Concept c : Concept.ALL) {
             boolean selected = c == current;
             LinearLayout row = new LinearLayout(a);

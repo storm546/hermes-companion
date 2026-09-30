@@ -91,6 +91,7 @@ public final class JobsActivity extends Activity {
         root.setBackgroundColor(Ui.BG);
         content = new FrameLayout(this);
         root.addView(content, new LinearLayout.LayoutParams(-1, 0, 1));
+        Nav.tabBar(this, root, Layout.Tab.AGENTS);
         setContentView(root);
         Ui.fitInsets(root, root);
     }
@@ -419,7 +420,7 @@ public final class JobsActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
-        if (!editing) { Ui.back(this); return; }
+        if (!editing) { if (!Nav.leaveFromTab(this, Layout.Tab.AGENTS)) Ui.back(this); return; }
         if (saving) { toast("Saving…"); return; }
         Runnable close = () -> { renderList(); if (jobs.isEmpty() && !loading) load(); };
         if (java.util.Arrays.equals(editorStart, editorState())) close.run();

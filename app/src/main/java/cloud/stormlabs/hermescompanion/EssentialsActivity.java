@@ -216,6 +216,7 @@ public final class EssentialsActivity extends Activity {
         column.addView(layer, new LinearLayout.LayoutParams(-1, 0, 1));
 
         column.addView(buildDock(), lp(-1, -2));
+        Nav.tabBar(this, column, Layout.Tab.CAPTURE);
         Ui.keepAboveKeyboard(root, column);
         setContentView(root);
     }
@@ -1529,6 +1530,7 @@ public final class EssentialsActivity extends Activity {
         for (Row row : rows.values()) if (row.expanded) { toggle(row); collapsed = true; }
         if (collapsed) return;
         if (banner.getVisibility() == View.VISIBLE) { hideBanner(); return; }
+        if (Nav.leaveFromTab(this, Layout.Tab.CAPTURE)) return;
         // Capture-first launch lands here as the task root; keep it the app's front door.
         if (isTaskRoot()) moveTaskToBack(true); else finish();
     }

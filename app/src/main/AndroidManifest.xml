@@ -100,6 +100,9 @@
     android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
     android:windowSoftInputMode="adjustResize|stateAlwaysHidden" />
 
+<!-- Layout homes (Settings › Appearance › Layout): Tabs' conversation list, the Dashboard. -->
+<activity android:name=".ChatsActivity" android:exported="false" android:windowSoftInputMode="adjustResize|stateAlwaysHidden" />
+<activity android:name=".DashboardActivity" android:exported="false" android:windowSoftInputMode="adjustResize|stateAlwaysHidden" />
 <activity android:name=".CatalogActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
 <activity android:name=".JobsActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
 <activity android:name=".StatusActivity" android:exported="false" />

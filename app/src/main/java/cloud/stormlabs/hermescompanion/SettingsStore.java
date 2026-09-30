@@ -310,6 +310,8 @@ public final class SettingsStore {
     /** Settings › Appearance: a Concept id; unknown ids fall back to Graphite in Concept.byId. */
     public String uiConcept() { return prefs.getString("ui_concept", Concept.GRAPHITE.id); }
     public void uiConcept(String id) { prefs.edit().putString("ui_concept", Concept.byId(id).id).apply(); }
+    public String uiLayout() { return prefs.getString("ui_layout", Layout.CLASSIC.id); }
+    public void uiLayout(String id) { prefs.edit().putString("ui_layout", Layout.byId(id).id).apply(); }
     public boolean showReasoning() { return prefs.getBoolean("show_reasoning", true); }
     public void showReasoning(boolean v) { prefs.edit().putBoolean("show_reasoning", v).apply(); }
     /** Assistant overlay: true keeps its own "Assistant" conversation, false continues the last chat. */

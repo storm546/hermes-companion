@@ -18,6 +18,8 @@ public final class MainActivity extends Activity {
     public static final String EXTRA_START_VOICE="start_voice";
     /** Set to open the Hermes chat lane instead of the capture lane (used by EssentialsActivity). */
     public static final String EXTRA_OPEN_CHAT="open_chat";
+    /** Open the chosen layout's home screen (Settings › Layout, the Back fallback of screens opened directly). */
+    public static final String EXTRA_OPEN_HOME="open_home";
     /** Open this exact conversation (from a notification or shortcut). */
     public static final String EXTRA_SESSION="open_session";
     public static final String EXTRA_PROFILE="open_profile", EXTRA_PROFILE_SECRET="open_profile_secret";
@@ -44,13 +46,17 @@ public final class MainActivity extends Activity {
         boolean voiceShortcut=ACTION_VOICE.equals(getIntent().getAction());
         if(voiceShortcut)getIntent().putExtra(EXTRA_START_VOICE,true);
         if(getIntent().getBooleanExtra(EXTRA_OPEN_CHAT,false)){openChat();return;}
-        if(store.essentialsReady()&&store.openCaptureFirst()&&getIntent().getStringExtra(EXTRA_SESSION)==null&&!getIntent().getBooleanExtra(EXTRA_START_VOICE,false)&&getIntent().getStringExtra(ChatActivity.EXTRA_PROMPT)==null){
+        boolean home=getIntent().getBooleanExtra(EXTRA_OPEN_HOME,false);
+        if(!home&&store.essentialsReady()&&store.openCaptureFirst()&&getIntent().getStringExtra(EXTRA_SESSION)==null&&!getIntent().getBooleanExtra(EXTRA_START_VOICE,false)&&getIntent().getStringExtra(ChatActivity.EXTRA_PROMPT)==null){
             startActivity(new Intent(this,EssentialsActivity.class)
                     .putExtra(EssentialsActivity.EXTRA_BASE,store.essentialsBase())
                     .putExtra(EssentialsActivity.EXTRA_TOKEN,store.essentialsToken()));
             finish();return;
         }
-        openChat();
+        boolean chatWork=getIntent().getStringExtra(EXTRA_SESSION)!=null||getIntent().getBooleanExtra(EXTRA_START_VOICE,false)||getIntent().getStringExtra(ChatActivity.EXTRA_PROMPT)!=null||getIntent().hasExtra(ChatActivity.EXTRA_IMAGES);
+        if(chatWork||Ui.layout.home==Layout.Home.CHAT){openChat();return;}
+        if(store.apiKey().isEmpty()){startActivity(new Intent(this,ConnectionActivity.class));finish();return;}
+        startActivity(Nav.home(this));finish();
     }
     /** hermes://session/<id> opens that chat; hermes://job/<id> opens the jobs screen. */
     private void routeDeepLink(android.net.Uri uri){
@@ -59,7 +65,7 @@ public final class MainActivity extends Activity {
         if("session".equals(uri.getHost())&&id!=null&&!id.isEmpty()){getIntent().putExtra(EXTRA_SESSION,id);openChat();return;}
         openChat();
     }
-    private void openChat(){if(store.apiKey().isEmpty()){startActivity(new Intent(this,ConnectionActivity.class));finish();return;}String direct=getIntent().getStringExtra(EXTRA_SESSION);if(direct!=null&&!direct.isEmpty()){store.sessionId(direct);Intent i=new Intent(this,ChatActivity.class).putExtra(ChatActivity.EXTRA_SESSION_ID,direct).putExtra(ChatActivity.EXTRA_TITLE,getIntent().getStringExtra(ChatActivity.EXTRA_TITLE)).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);forwardChatExtras(i);startActivity(i);finish();return;}AgentBackend api=Backends.create(store);network.submit(()->{try{List<HermesApi.SessionInfo> list=api.listSessions();HermesApi.SessionInfo chosen=null;String wanted=store.sessionId();for(HermesApi.SessionInfo s:list)if(s.id.equals(wanted)){chosen=s;break;}if(chosen==null)for(HermesApi.SessionInfo s:list)if(isAppChat(s)){chosen=s;break;}if(chosen==null)chosen=api.createSession("Mobile");HermesApi.SessionInfo target=chosen;runOnUiThread(()->open(target));}catch(Exception e){runOnUiThread(()->showFailure(e,this::openChat));}});}
+    private void openChat(){if(store.apiKey().isEmpty()){startActivity(new Intent(this,ConnectionActivity.class));finish();return;}String direct=getIntent().getStringExtra(EXTRA_SESSION);if(direct!=null&&!direct.isEmpty()){store.sessionId(direct);Intent i=Nav.chat(this,direct,getIntent().getStringExtra(ChatActivity.EXTRA_TITLE),null);forwardChatExtras(i);Nav.startChat(this,i);finish();return;}AgentBackend api=Backends.create(store);network.submit(()->{try{List<HermesApi.SessionInfo> list=api.listSessions();HermesApi.SessionInfo chosen=null;String wanted=store.sessionId();for(HermesApi.SessionInfo s:list)if(s.id.equals(wanted)){chosen=s;break;}if(chosen==null)for(HermesApi.SessionInfo s:list)if(isAppChat(s)){chosen=s;break;}if(chosen==null)chosen=api.createSession("Mobile");HermesApi.SessionInfo target=chosen;runOnUiThread(()->open(target));}catch(Exception e){runOnUiThread(()->showFailure(e,this::openChat));}});}
     /** "New conversation" shortcut: always creates a fresh session rather than reopening the last one. */
     private void newChat(){
         if(store.apiKey().isEmpty()){startActivity(new Intent(this,ConnectionActivity.class));finish();return;}
@@ -69,7 +75,7 @@ public final class MainActivity extends Activity {
             catch(Exception e){runOnUiThread(()->showFailure(e,this::newChat));}
         });
     }
-    private void open(HermesApi.SessionInfo s){store.sessionId(s.id);Intent i=new Intent(this,ChatActivity.class).putExtra(ChatActivity.EXTRA_SESSION_ID,s.id).putExtra(ChatActivity.EXTRA_TITLE,s.displayTitle()).putExtra(ChatActivity.EXTRA_MODEL,s.model).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);forwardChatExtras(i);startActivity(i);finish();}
+    private void open(HermesApi.SessionInfo s){store.sessionId(s.id);Intent i=Nav.chat(this,s.id,s.displayTitle(),s.model);forwardChatExtras(i);Nav.startChat(this,i);finish();}
 
     /**
      * Carries prompt/voice/image extras from whoever routed through MainActivity (AskActivity, a
@@ -83,6 +89,7 @@ public final class MainActivity extends Activity {
         i.putExtra(ChatActivity.EXTRA_AUTOSEND,from.getBooleanExtra(ChatActivity.EXTRA_AUTOSEND,true));
         i.putExtra(EXTRA_PROFILE_SECRET,from.getStringExtra(EXTRA_PROFILE_SECRET));
         i.putExtra(ChatActivity.EXTRA_VOICE,from.getBooleanExtra(EXTRA_START_VOICE,from.getBooleanExtra(ChatActivity.EXTRA_VOICE,false)));
+        if(from.getBooleanExtra(ChatActivity.EXTRA_DICTATE,false))i.putExtra(ChatActivity.EXTRA_DICTATE,true);
         java.util.ArrayList<android.net.Uri> images=from.getParcelableArrayListExtra(ChatActivity.EXTRA_IMAGES);
         if(images!=null&&!images.isEmpty()){
             i.putParcelableArrayListExtra(ChatActivity.EXTRA_IMAGES,images);

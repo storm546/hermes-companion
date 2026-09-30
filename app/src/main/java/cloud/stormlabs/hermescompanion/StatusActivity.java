@@ -101,6 +101,7 @@ public final class StatusActivity extends Activity {
         body.setPadding(dp(12), dp(12), dp(12), dp(28));
         scroll.addView(body);
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        Nav.tabBar(this, root, Layout.Tab.SYSTEM);
         setContentView(root);
         Ui.fitInsets(root, root);
     }
@@ -618,5 +619,5 @@ public final class StatusActivity extends Activity {
     private static int thresholdColor(int level) { return level == 2 ? Ui.RED : level == 1 ? Ui.AMBER : Ui.BLUE; }
 
     private void toast(String s) { Toast.makeText(this, s == null || s.isEmpty() ? "Done" : s, Toast.LENGTH_SHORT).show(); }
-    @Override public void onBackPressed() { Ui.back(this); }
+    @Override public void onBackPressed() { if (!Nav.leaveFromTab(this, Layout.Tab.SYSTEM)) Ui.back(this); }
 }
