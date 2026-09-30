@@ -8,7 +8,7 @@
         android:shortcutLongLabel="@string/shortcut_voice_long">
         <intent
             android:action="cloud.stormlabs.hermescompanion.VOICE"
-            android:targetPackage="cloud.stormlabs.hermescompanion"
+            android:targetPackage="com.stormlabs.hermescompanion"
             android:targetClass="cloud.stormlabs.hermescompanion.MainActivity" />
     </shortcut>
 
@@ -20,7 +20,7 @@
         android:shortcutLongLabel="@string/shortcut_new_long">
         <intent
             android:action="cloud.stormlabs.hermescompanion.NEW_CHAT"
-            android:targetPackage="cloud.stormlabs.hermescompanion"
+            android:targetPackage="com.stormlabs.hermescompanion"
             android:targetClass="cloud.stormlabs.hermescompanion.MainActivity" />
     </shortcut>
 
@@ -32,7 +32,7 @@
         android:shortcutLongLabel="@string/shortcut_jobs_long">
         <intent
             android:action="android.intent.action.MAIN"
-            android:targetPackage="cloud.stormlabs.hermescompanion"
+            android:targetPackage="com.stormlabs.hermescompanion"
             android:targetClass="cloud.stormlabs.hermescompanion.JobsActivity" />
     </shortcut>
 </shortcuts>
