@@ -141,7 +141,7 @@ final class Notifier {
     static Notification.Builder builder(Context c, String channel) {
         channels(c);
         Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(c, channel) : new Notification.Builder(c);
-        return b.setSmallIcon(R.drawable.ic_launcher_mono).setColor(Ui.BLUE);
+        return b.setSmallIcon(R.drawable.ic_notification).setColor(Ui.BLUE);
     }
 
     /** The foreground-service notification: what is running, with a Stop button for one run. */

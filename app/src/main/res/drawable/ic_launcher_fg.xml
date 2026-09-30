@@ -1,16 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Foreground glyph: blue chat bubble + tail, bold H negative-space style is handled by the mono layer; here the H is drawn in white on the gradient. Safe zone max radius from (54,54) is 33. -->
+<!-- Icon V5e: stencil H inside a tilted orbit with one node. Drawn on the 108 canvas, scaled 0.78 into the 66dp safe zone. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:aapt="http://schemas.android.com/aapt"
-    android:width="108dp" android:height="108dp"
-    android:viewportWidth="108" android:viewportHeight="108">
-    <path android:pathData="M43,35H65A14,14 0 0 1 79,49V61A14,14 0 0 1 65,75H43A14,14 0 0 1 29,61V49A14,14 0 0 1 43,35ZM46,75L38,82L54,82L50,75Z">
-        <aapt:attr name="android:fillColor">
-            <gradient android:type="linear" android:startX="29" android:startY="35" android:endX="79" android:endY="75">
-                <item android:offset="0.0" android:color="#FF79B4FF"/>
-                <item android:offset="1.0" android:color="#FF4E7FF1"/>
-            </gradient>
-        </aapt:attr>
-    </path>
-    <path android:fillColor="#FFFFFFFF" android:pathData="M45.5,41.5h8v25h-8z M62.5,41.5h8v25h-8z M45.5,54h17v8h-17z"/>
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <group android:scaleX="0.78" android:scaleY="0.78" android:pivotX="54" android:pivotY="54">
+        <group android:rotation="-22" android:pivotX="54" android:pivotY="54">
+            <path android:pathData="M14,54A40,14 0,0 1,94 54" android:strokeColor="#73D6EBFF" android:strokeWidth="3" android:strokeLineCap="round"/>
+        </group>
+        <path android:pathData="M38,34H47V51H38Z M38,57H47V74H38Z M61,34H70V51H61Z M61,57H70V74H61Z M49.5,50.5H58.5V57.5H49.5Z" android:fillColor="#FFFFFFFF"/>
+        <group android:rotation="-22" android:pivotX="54" android:pivotY="54">
+            <path android:pathData="M14,54A40,14 0,0 0,94 54" android:strokeColor="#FFD6EBFF" android:strokeWidth="3.4" android:strokeLineCap="round"/>
+            <path android:pathData="M83.44,61a5.2,5.2 0,1 0,10.4 0a5.2,5.2 0,1 0,-10.4 0Z" android:fillColor="#FFFFFFFF"/>
+        </group>
+    </group>
 </vector>
