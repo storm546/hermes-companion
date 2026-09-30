@@ -37,4 +37,24 @@ final class Tools {
         if (s.contains("delegate") || s.contains("agent")) return 0xffc06868;
         return 0xff6f64c2;
     }
+
+    /** One plain-language line for a tool call's JSON arguments. */
+    static String summary(HermesApi.ToolCall t) {
+        try {
+            org.json.JSONObject o = new org.json.JSONObject(t.arguments);
+            org.json.JSONArray qs = o.optJSONArray("queries");
+            if (qs != null && qs.length() > 0) {
+                StringBuilder b = new StringBuilder("Searched: ");
+                for (int i = 0; i < qs.length(); i++) b.append(i > 0 ? ", " : "").append(qs.optString(i));
+                return b.toString();
+            }
+            String q = o.optString("query", "");
+            if (!q.isEmpty()) return "Searched: " + q;
+            String u = o.optString("url", "");
+            if (!u.isEmpty()) return "Opened " + u.replaceFirst("^https?://", "");
+            String p = o.optString("path", "");
+            if (!p.isEmpty()) return p;
+        } catch (Exception ignored) {}
+        return t.summary();
+    }
 }

@@ -163,6 +163,15 @@ public final class Ui {
     public static GradientDrawable stroke(Context c,int fill,int stroke,int radius){GradientDrawable d=round(c,fill,radius);d.setStroke(dp(c,1),stroke);return d;}
     public static GradientDrawable gradient(Context c,int top,int bottom,int radius){GradientDrawable d=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{top,bottom});d.setCornerRadius(dp(c,radius)*concept.radius);return d;}
     public static Drawable ripple(Context c,int fill,int radius){return new RippleDrawable(ColorStateList.valueOf((BLUE&0xffffff)|0x22000000),round(c,fill,radius),null);}
+    /** Bordered surface with a ripple clipped to its shape: the look of every tappable card/button in chat. */
+    public static Drawable press(Context c,int fill,int stroke,int radius){return new RippleDrawable(ColorStateList.valueOf((BLUE&0xffffff)|0x33000000),stroke(c,fill,stroke,radius),round(c,Color.WHITE,radius));}
+    /** A 40dp-high pill button: optional tinted icon + label, ripple, concept-scaled corners. */
+    public static TextView pillButton(Context c,String label,int iconRes,int fill,int stroke,int color){
+        TextView b=text(c,label,13,color,true);b.setGravity(Gravity.CENTER);b.setMinHeight(dp(c,40));b.setMinWidth(dp(c,40));
+        b.setPadding(dp(c,14),0,dp(c,14),0);b.setBackground(press(c,fill,stroke,20));b.setClickable(true);
+        if(iconRes!=0){Drawable d=c.getDrawable(iconRes).mutate();d.setTint(color);d.setBounds(0,0,dp(c,16),dp(c,16));b.setCompoundDrawablesRelative(d,null,null,null);b.setCompoundDrawablePadding(dp(c,6));}
+        return b;
+    }
     public static GradientDrawable circle(int fill){GradientDrawable d=new GradientDrawable();d.setShape(GradientDrawable.OVAL);d.setColor(fill);return d;}
     public static ImageButton icon(Context c,int res,String description){ImageButton b=new ImageButton(c);b.setImageResource(res);b.setContentDescription(description);b.setBackgroundColor(Color.TRANSPARENT);b.setImageTintList(ColorStateList.valueOf(SUB));b.setPadding(dp(c,10),dp(c,10),dp(c,10),dp(c,10));pressFeedback(b);return b;}
     /** Expand a small control's hit area in an ancestor without changing its layout. An ancestor holds one TouchDelegate, so one control per ancestor. */

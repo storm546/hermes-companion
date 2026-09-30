@@ -110,7 +110,7 @@ final class MarkdownView {
 
     static TextView text(Activity a, String md, int color, float size, View.OnLongClickListener longClick) {
         TextView t = Ui.text(a, "", size, color, false);
-        t.setLineSpacing(0, 1.12f);
+        t.setLineSpacing(0, 1.18f);
         t.setText(spans(a, md));
         t.setLinkTextColor(Ui.LINK);
         if (hasLink(md)) t.setMovementMethod(LinkMovementMethod.getInstance());
@@ -162,13 +162,12 @@ final class MarkdownView {
         card.setBackground(Ui.stroke(a, Ui.CODE_BG, Ui.LINE, 10));
         LinearLayout head = new LinearLayout(a);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        head.setPadding(dp(a, 12), 0, dp(a, 4), 0);
+        head.setPadding(dp(a, 12), dp(a, 4), dp(a, 6), dp(a, 4));
         TextView l = Ui.text(a, lang == null || lang.isEmpty() ? "code" : lang, 11, Ui.FAINT, true);
         l.setTypeface(Typeface.MONOSPACE);
         head.addView(l, new LinearLayout.LayoutParams(0, -2, 1));
-        TextView copy = Ui.text(a, "COPY", 11, Ui.BLUE, true);
-        copy.setLetterSpacing(.06f);
-        copy.setPadding(dp(a, 12), dp(a, 8), dp(a, 10), dp(a, 8));
+        TextView copy = Ui.pillButton(a, "Copy", R.drawable.ic_copy, Ui.RAISED, Ui.LINE, Ui.BLUE);
+        copy.setContentDescription("Copy code");
         copy.setOnClickListener(v -> {
             ((ClipboardManager) a.getSystemService(Context.CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("code", code));
             Toast.makeText(a, "Code copied", Toast.LENGTH_SHORT).show();
@@ -217,7 +216,7 @@ final class MarkdownView {
         } else {
             final TextView reject = Ui.text(a, "REJECT", 13, Ui.SUB, true), approve = Ui.text(a, "APPROVE", 13, 0xffffffff, true);
             reject.setGravity(Gravity.CENTER); approve.setGravity(Gravity.CENTER);
-            reject.setBackground(Ui.ripple(a, 0x00000000, 10)); approve.setBackground(Ui.ripple(a, Ui.BLUE, 10));
+            reject.setBackground(Ui.press(a, 0x00000000, Ui.LINE, 20)); approve.setBackground(Ui.press(a, Ui.BLUE, Ui.BLUE, 20));
             reject.setContentDescription("Reject " + title); approve.setContentDescription("Approve " + title);
             View.OnClickListener answer = v -> {
                 boolean ok = v == approve;

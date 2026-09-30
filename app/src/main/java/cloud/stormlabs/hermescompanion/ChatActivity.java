@@ -588,25 +588,28 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
 
     /** Copy / read aloud / share / retry under Hermes' latest answer, without a long-press. */
     private View replyActions(HermesApi.Message m, boolean dictated) {
-        LinearLayout row = new LinearLayout(this); row.setPadding(dp(6), 0, 0, dp(4));
+        LinearLayout box = new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL); box.setPadding(dp(6), dp(4), 0, dp(4));
+        LinearLayout row = new LinearLayout(this); row.setGravity(Gravity.CENTER_VERTICAL);
         String clean = DeviceActions.parse(m.content).cleanText;
         row.addView(miniAction(R.drawable.ic_copy, "Copy", () -> copy(clean)));
         row.addView(miniAction(R.drawable.ic_speaker, "Read aloud", () -> speak(Markdown.speakable(m.content), false)));
         row.addView(miniAction(R.drawable.ic_share, "Share", () -> shareText(Markdown.plain(m.content))));
         row.addView(miniAction(R.drawable.ic_reply, "Reply", () -> beginReply(m)));
+        box.addView(row);
         if (dictated) {
-            row.addView(replyTextAction("Text it", () -> composeDraft("sms", clean)));
-            row.addView(replyTextAction("Email it", () -> composeDraft("email", clean)));
+            LinearLayout more = new LinearLayout(this); more.setPadding(0, dp(6), 0, 0);
+            more.addView(replyTextAction("Text it", R.drawable.ic_phone, () -> composeDraft("sms", clean)));
+            more.addView(replyTextAction("Email it", R.drawable.ic_compose, () -> composeDraft("email", clean)));
+            box.addView(more);
         }
-        return row;
+        return box;
     }
 
-    private View replyTextAction(String label, Runnable action) {
-        TextView button = Ui.text(this, label, 12, Ui.BLUE, true);
-        button.setGravity(Gravity.CENTER);
-        button.setBackground(Ui.ripple(this, Ui.SURFACE, 10));
-        button.setOnClickListener(v -> action.run());
-        button.setLayoutParams(new LinearLayout.LayoutParams(dp(70), dp(44)));
+    private View replyTextAction(String label, int icon, Runnable action) {
+        TextView button = Ui.pillButton(this, label, icon, Ui.RAISED, Ui.LINE, Ui.BLUE);
+        button.setOnClickListener(v -> { v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); action.run(); });
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2); p.setMarginEnd(dp(8));
+        button.setLayoutParams(p);
         return button;
     }
 
@@ -618,48 +621,73 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         } catch (Exception e) { toast("No message app available"); }
     }
 
+    private static int tint(int c, int alpha) { return (c & 0xffffff) | (alpha << 24); }
+
+    /** Folded card: rotating chevron + label + count in a pressable header, body shown on tap. */
+    private LinearLayout foldCard(String label, String count, int labelColor, View body, boolean open, int fill, int line) {
+        LinearLayout card = new LinearLayout(this); card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(12), dp(4), dp(12), dp(4));
+        card.setBackground(Ui.press(this, fill, line, 12));
+        LinearLayout head = new LinearLayout(this); head.setGravity(Gravity.CENTER_VERTICAL); head.setMinimumHeight(dp(40));
+        ImageView chev = new ImageView(this); chev.setImageResource(R.drawable.ic_chevron);
+        chev.setImageTintList(ColorStateList.valueOf(labelColor)); chev.setRotation(open ? 0 : -90);
+        chev.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(dp(18), dp(18)); cp.setMarginEnd(dp(8));
+        head.addView(chev, cp);
+        TextView l = Ui.text(this, label, 12, labelColor, true);
+        head.addView(l, new LinearLayout.LayoutParams(0, -2, 1));
+        if (count != null) head.addView(Ui.text(this, count, 11.5f, Ui.FAINT, false));
+        card.addView(head, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, -2); bp.setMargins(0, 0, 0, dp(6));
+        body.setVisibility(open ? View.VISIBLE : View.GONE);
+        card.addView(body, bp);
+        card.setContentDescription(label + (count == null ? "" : ", " + count));
+        card.setOnClickListener(v -> {
+            boolean now = body.getVisibility() != View.VISIBLE;
+            body.setVisibility(now ? View.VISIBLE : View.GONE);
+            chev.animate().rotation(now ? 0 : -90).setDuration(Ui.motionEnabled() ? 150 : 0).start();
+        });
+        return card;
+    }
+
     /** An automatic phone-results message: a folded card, not a bubble the user typed. */
     private View resultsCard(String content) {
-        LinearLayout card = new LinearLayout(this); card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(12), dp(8), dp(12), dp(9));
-        card.setBackground(Ui.stroke(this, 0x145a9cf4, 0x445a9cf4, 12));
         String body = content.substring(content.indexOf('\n') < 0 ? content.length() : content.indexOf('\n') + 1).trim();
         int sections = body.split("\n## ").length;
-        TextView h = Ui.text(this, "▸  PHONE → HERMES · " + sections + " result" + (sections == 1 ? "" : "s"), 10.5f, Ui.BLUE, true); h.setLetterSpacing(.06f);
-        card.addView(h);
-        TextView b = Ui.text(this, body.replace("## ", ""), 12.5f, Ui.SUB, false);
-        b.setPadding(0, dp(4), 0, 0); b.setVisibility(View.GONE); b.setTextIsSelectable(true);
-        card.addView(b);
-        card.setOnClickListener(v -> { boolean open = b.getVisibility() != View.VISIBLE; b.setVisibility(open ? View.VISIBLE : View.GONE);
-            h.setText((open ? "▾" : "▸") + h.getText().toString().substring(1)); });
-        return card;
+        TextView b = Ui.text(this, body.replace("## ", ""), 12, Ui.CODE_TEXT, false);
+        b.setTypeface(Typeface.MONOSPACE); b.setLineSpacing(0, 1.12f); b.setTextIsSelectable(true);
+        b.setPadding(dp(10), dp(8), dp(10), dp(8)); b.setBackground(Ui.round(this, Ui.CODE_BG, 8));
+        return foldCard("Phone → Hermes", sections + " result" + (sections == 1 ? "" : "s"), Ui.BLUE, b, false, tint(Ui.BLUE, 0x14), tint(Ui.BLUE, 0x44));
     }
 
     /** "Done on this phone" card listing each device action and whether it worked. */
     private View actionChip(String report) {
         LinearLayout card = new LinearLayout(this); card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(12), dp(8), dp(12), dp(9));
+        card.setPadding(dp(14), dp(10), dp(14), dp(10));
         boolean failed = report.contains("✕");
-        card.setBackground(Ui.stroke(this, failed ? 0x1aed6b72 : 0x1a38c992, failed ? 0x55ed6b72 : 0x5538c992, 12));
-        TextView h = Ui.text(this, "ON THIS PHONE", 10.5f, failed ? Ui.RED : Ui.GREEN, true); h.setLetterSpacing(.08f);
+        int accent = failed ? Ui.RED : Ui.GREEN;
+        card.setBackground(Ui.stroke(this, tint(accent, 0x1a), tint(accent, 0x55), 12));
+        TextView h = Ui.text(this, failed ? "ON THIS PHONE · FAILED" : "ON THIS PHONE", 10.5f, accent, true); h.setLetterSpacing(.08f);
         card.addView(h);
-        TextView body = Ui.text(this, report, 13.5f, Ui.TEXT, false); body.setPadding(0, dp(3), 0, 0); body.setLineSpacing(0, 1.15f);
+        TextView body = Ui.text(this, report, 13.5f, Ui.TEXT, false); body.setPadding(0, dp(4), 0, 0); body.setLineSpacing(0, 1.2f);
         card.addView(body);
         if (report.contains("in Hermes settings") || report.contains("permission not granted")) {
-            TextView fix = Ui.text(this, "OPEN SETTINGS ›", 11, Ui.BLUE, true); fix.setLetterSpacing(.06f); fix.setPadding(0, dp(6), 0, 0);
-            card.addView(fix);
-            card.setOnClickListener(v -> startActivity(new Intent(this, SettingsActivity.class)));
+            TextView fix = Ui.pillButton(this, "Open settings", 0, Ui.RAISED, Ui.LINE, Ui.BLUE);
+            fix.setOnClickListener(v -> startActivity(new Intent(this, SettingsActivity.class)));
+            LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(-2, -2); fp.topMargin = dp(8);
+            card.addView(fix, fp);
         }
         return card;
     }
 
     private View miniAction(int icon, String label, Runnable action) {
         ImageButton b = Ui.icon(this, icon, label);
-        b.setImageTintList(ColorStateList.valueOf(Ui.FAINT));
-        b.setPadding(dp(9), dp(9), dp(9), dp(9));
-        b.setBackground(Ui.ripple(this, Color.TRANSPARENT, 99));
+        b.setImageTintList(ColorStateList.valueOf(Ui.SUB));
+        b.setPadding(dp(10), dp(10), dp(10), dp(10));
+        b.setBackground(Ui.press(this, Ui.RAISED, Ui.LINE, 20));
         b.setOnClickListener(v -> { v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); action.run(); });
-        b.setLayoutParams(new LinearLayout.LayoutParams(dp(36), dp(36)));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(40), dp(40)); p.setMarginEnd(dp(8));
+        b.setLayoutParams(p);
         return b;
     }
 
@@ -698,7 +726,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         }
         wrap.setGravity(mine ? Gravity.END : Gravity.START);
         boolean narrow = Ui.concept.density < 1f;
-        bubble.setPadding(Ui.space(this, 12), Ui.space(this, 8), Ui.space(this, 10), Ui.space(this, 5));
+        bubble.setPadding(Ui.space(this, 14), Ui.space(this, 10), Ui.space(this, 12), Ui.space(this, 6));
         bubble.setBackground(mine ? Ui.gradient(this, Ui.MINE_TOP, Ui.MINE_BOTTOM, 18) : Ui.round(this, Ui.SURFACE, 18));
         LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-2, -2);
         bp.setMargins(mine ? dp(narrow ? 80 : 48) : 0, top, mine ? 0 : dp(narrow ? 64 : 28), dp(1));
@@ -723,7 +751,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
             bubble.addView(body);
         }
         TextView time = Ui.text(this, time(m.timestamp) + (mine ? "  ✓✓" : ""), 10, mine ? Ui.MINE_META : Ui.FAINT, false);
-        time.setGravity(Gravity.END); time.setPadding(dp(18), dp(3), 0, 0);
+        time.setGravity(Gravity.END); time.setPadding(dp(24), dp(4), dp(2), 0);
         bubble.addView(time);
         bubble.setOnLongClickListener(lc);
         wrap.addView(bubble, bp);
@@ -762,48 +790,43 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
 
     private View toolCard(HermesApi.ToolCall t) {
         LinearLayout card = new LinearLayout(this); card.setGravity(Gravity.CENTER_VERTICAL);
-        card.setPadding(dp(10), dp(8), dp(8), dp(8)); card.setBackground(Ui.stroke(this, Ui.RAISED, Ui.LINE, 12));
+        card.setMinimumHeight(dp(56));
+        card.setPadding(dp(12), dp(8), dp(10), dp(8)); card.setBackground(Ui.press(this, Ui.RAISED, Ui.LINE, 12));
         TextView icon = Ui.text(this, Tools.glyph(t.name), 14, Color.WHITE, true); icon.setGravity(Gravity.CENTER);
         icon.setBackground(Ui.round(this, Tools.color(t.name), 9));
-        card.addView(icon, new LinearLayout.LayoutParams(dp(34), dp(34)));
-        LinearLayout text = new LinearLayout(this); text.setOrientation(LinearLayout.VERTICAL); text.setPadding(dp(10), 0, dp(6), 0);
+        icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        card.addView(icon, new LinearLayout.LayoutParams(dp(36), dp(36)));
+        LinearLayout text = new LinearLayout(this); text.setOrientation(LinearLayout.VERTICAL); text.setPadding(dp(10), 0, dp(8), 0);
         text.addView(Ui.text(this, Tools.label(t.name), 14, Ui.TEXT, true));
-        String summary = t.summary();
+        String summary = Tools.summary(t);
         if ("{}".equals(summary) && !t.result.isEmpty()) summary = t.result;
         TextView sum = Ui.text(this, summary, 12, Ui.SUB, false);
         sum.setTypeface("terminal".equals(t.name) || Ui.concept.mono ? Typeface.MONOSPACE : Typeface.DEFAULT); sum.setSingleLine(true); sum.setEllipsize(TextUtils.TruncateAt.END);
         text.addView(sum);
         card.addView(text, new LinearLayout.LayoutParams(0, -2, 1));
-        int state = "failed".equals(t.status) ? Ui.RED : "running".equals(t.status) ? Ui.AMBER : Ui.GREEN;
-        TextView statusIcon = Ui.text(this, "running".equals(t.status) ? "◌" : "●", 12, state, true);
-        statusIcon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        card.addView(statusIcon, new LinearLayout.LayoutParams(dp(22), -2));
-        TextView arrow = Ui.text(this, "›", 25, Ui.FAINT, false); arrow.setGravity(Gravity.CENTER);
+        boolean failed = "failed".equals(t.status), running = "running".equals(t.status);
+        int state = failed ? Ui.RED : running ? Ui.AMBER : Ui.GREEN;
+        TextView pill = Ui.text(this, failed ? "Failed" : running ? "Running" : "Done", 11, state, true);
+        pill.setPadding(dp(8), dp(3), dp(8), dp(3)); pill.setBackground(Ui.round(this, tint(state, 0x26), 20));
+        pill.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        card.addView(pill, new LinearLayout.LayoutParams(-2, -2));
+        ImageView arrow = new ImageView(this); arrow.setImageResource(R.drawable.ic_chevron); arrow.setRotation(-90);
+        arrow.setImageTintList(ColorStateList.valueOf(Ui.FAINT));
         arrow.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        card.addView(arrow, new LinearLayout.LayoutParams(dp(20), dp(34)));
+        LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(dp(20), dp(20)); ap.setMarginStart(dp(6));
+        card.addView(arrow, ap);
         card.setOnClickListener(v -> openTool(t));
-        card.setContentDescription(Tools.label(t.name) + ", " + t.status);
+        card.setContentDescription(Tools.label(t.name) + ", " + (failed ? "failed" : running ? "running" : "done") + ". " + summary);
         return card;
     }
 
     /** Collapsible reasoning. Live reasoning starts open; stored reasoning starts folded. */
     private View reasoningBlock(String reasoning, boolean live) {
-        LinearLayout box = new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(12), dp(8), dp(12), dp(8)); box.setBackground(Ui.stroke(this, 0x14a1a9b4, 0x22a1a9b4, 12));
-        TextView head = Ui.text(this, (live ? "◌  Thinking" : "▸  Reasoning") + "", 12, Ui.FAINT, true);
-        box.addView(head);
-        TextView body = Ui.text(this, reasoning.trim(), 12.5f, Ui.SUB, false);
-        body.setLineSpacing(0, 1.12f); body.setPadding(0, dp(4), 0, 0);
-        if (live) { String r = reasoning.trim(); body.setText(r.length() > 700 ? "…" + r.substring(r.length() - 700) : r); }
-        body.setVisibility(live ? View.VISIBLE : View.GONE);
-        box.addView(body);
-        box.setOnClickListener(v -> {
-            boolean open = body.getVisibility() != View.VISIBLE;
-            body.setText(reasoning.trim());
-            body.setVisibility(open ? View.VISIBLE : View.GONE);
-            head.setText((open ? "▾  " : "▸  ") + (live ? "Thinking" : "Reasoning"));
-        });
-        return box;
+        String r = reasoning.trim();
+        TextView body = Ui.text(this, live && r.length() > 700 ? "…" + r.substring(r.length() - 700) : r, 12.5f, Ui.SUB, false);
+        body.setLineSpacing(0, 1.2f); body.setPadding(dp(26), 0, 0, 0);
+        int words = r.isEmpty() ? 0 : r.split("\\s+").length;
+        return foldCard(live ? "Thinking" : "Reasoning", live ? null : words + " words", Ui.SUB, body, live, tint(Ui.SUB, 0x14), tint(Ui.SUB, 0x33));
     }
 
     private void openTool(HermesApi.ToolCall t) {
