@@ -35,6 +35,7 @@ public final class ChatsActivity extends Activity {
         LinearLayout bar = new LinearLayout(this); bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setPadding(Ui.dp(this, 16), 0, Ui.dp(this, 4), 0); bar.setBackgroundColor(Ui.BAR); bar.setMinimumHeight(Ui.dp(this, 56));
         profileLogo = Ui.hermesLogo(this, 36);
+        profileLogo.setBackground(SwitchOverlay.ring(SwitchOverlay.accent(store.profileId()), Ui.dp(this, 2)));
         profileLogo.setContentDescription("Switch profile, current " + store.profileName());
         profileLogo.setOnClickListener(v -> switchProfileRelative(1));
         profileLogo.setOnLongClickListener(v -> { Profiles.show(this); return true; });
@@ -98,7 +99,7 @@ public final class ChatsActivity extends Activity {
         int current = 0;
         for (int i = 0; i < profiles.size(); i++) if (profiles.get(i).id.equals(store.profileId())) current = i;
         int next = Profiles.nextIndex(current, delta, profiles.size());
-        Profiles.switchTo(this, profiles.get(next).id);
+        Profiles.switchTo(this, profiles.get(next).id, profileLogo, delta);
     }
 
     private void newConversation() {

@@ -22,6 +22,8 @@ public final class MainActivity extends Activity {
     public static final String EXTRA_OPEN_HOME="open_home";
     /** Open this exact conversation (from a notification or shortcut). */
     public static final String EXTRA_SESSION="open_session";
+    /** Set by a profile switch: show the switch overlay in place of the splash and hand it on to the chat. */
+    public static final String EXTRA_SWITCHING="switching";
     public static final String EXTRA_PROFILE="open_profile", EXTRA_PROFILE_SECRET="open_profile_secret";
     /** Launcher shortcut actions (declared in res/xml/shortcuts.xml). */
     public static final String ACTION_VOICE="cloud.stormlabs.hermescompanion.VOICE";
@@ -36,7 +38,8 @@ public final class MainActivity extends Activity {
         if(!store.switchProfile(id)){in.removeExtra(EXTRA_SESSION);in.removeExtra(JobsActivity.EXTRA_JOB_ID);android.widget.Toast.makeText(this,"That profile was removed",android.widget.Toast.LENGTH_SHORT).show();return false;}
         startActivity(new Intent(in).setClass(this,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TASK));finish();return true;
     }
-    private void buildSplash(){LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(Ui.BG);LinearLayout bar=new LinearLayout(this);bar.setBackgroundColor(Ui.BAR);ImageButton back=Ui.icon(this,R.drawable.ic_back,"Back");back.setOnClickListener(v->onBackPressed());bar.addView(back,new LinearLayout.LayoutParams(Ui.dp(this,52),Ui.dp(this,56)));root.addView(bar);LinearLayout center=new LinearLayout(this);center.setOrientation(LinearLayout.VERTICAL);center.setGravity(Gravity.CENTER);String profile=store.profileName();center.addView(Ui.avatar(this,profile,Ui.BLUE,72),new LinearLayout.LayoutParams(Ui.dp(this,72),Ui.dp(this,72)));TextView name=Ui.text(this,profile,21,Ui.TEXT,true);name.setGravity(Gravity.CENTER);name.setPadding(0,Ui.dp(this,14),0,0);center.addView(name);status=Ui.text(this,"Opening conversation…",13,Ui.SUB,false);status.setPadding(0,Ui.dp(this,6),0,Ui.dp(this,18));center.addView(status);ProgressBar p=new ProgressBar(this);p.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(Ui.BLUE));center.addView(p,new LinearLayout.LayoutParams(Ui.dp(this,28),Ui.dp(this,28)));root.addView(center,new LinearLayout.LayoutParams(-1,0,1));setContentView(root);}
+    private void buildSplash(){LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(Ui.BG);LinearLayout bar=new LinearLayout(this);bar.setBackgroundColor(Ui.BAR);ImageButton back=Ui.icon(this,R.drawable.ic_back,"Back");back.setOnClickListener(v->onBackPressed());bar.addView(back,new LinearLayout.LayoutParams(Ui.dp(this,52),Ui.dp(this,56)));root.addView(bar);LinearLayout center=new LinearLayout(this);center.setOrientation(LinearLayout.VERTICAL);center.setGravity(Gravity.CENTER);String profile=store.profileName();center.addView(Ui.avatar(this,profile,Ui.BLUE,72),new LinearLayout.LayoutParams(Ui.dp(this,72),Ui.dp(this,72)));TextView name=Ui.text(this,profile,21,Ui.TEXT,true);name.setGravity(Gravity.CENTER);name.setPadding(0,Ui.dp(this,14),0,0);center.addView(name);status=Ui.text(this,"Opening conversation…",13,Ui.SUB,false);status.setPadding(0,Ui.dp(this,6),0,Ui.dp(this,18));center.addView(status);ProgressBar p=new ProgressBar(this);p.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(Ui.BLUE));center.addView(p,new LinearLayout.LayoutParams(Ui.dp(this,28),Ui.dp(this,28)));root.addView(center,new LinearLayout.LayoutParams(-1,0,1));setContentView(root);if(getIntent().getBooleanExtra(EXTRA_SWITCHING,false))overlay=SwitchOverlay.still(this,profile,store.profileId());}
+    private SwitchOverlay.Overlay overlay;
     /** Capture is the primary action: land there, and reach the chat lane on demand. */
     private void route(){
         android.net.Uri deepLink=getIntent().getData();
@@ -65,7 +68,7 @@ public final class MainActivity extends Activity {
         if("session".equals(uri.getHost())&&id!=null&&!id.isEmpty()){getIntent().putExtra(EXTRA_SESSION,id);openChat();return;}
         openChat();
     }
-    private void openChat(){if(store.apiKey().isEmpty()){startActivity(new Intent(this,ConnectionActivity.class));finish();return;}String direct=getIntent().getStringExtra(EXTRA_SESSION);if(direct!=null&&!direct.isEmpty()){store.sessionId(direct);Intent i=Nav.chat(this,direct,getIntent().getStringExtra(ChatActivity.EXTRA_TITLE),null);forwardChatExtras(i);Nav.startChat(this,i);finish();return;}AgentBackend api=Backends.create(store);network.submit(()->{try{List<HermesApi.SessionInfo> list=api.listSessions();HermesApi.SessionInfo chosen=null;String wanted=store.sessionId();for(HermesApi.SessionInfo s:list)if(s.id.equals(wanted)){chosen=s;break;}if(chosen==null)for(HermesApi.SessionInfo s:list)if(isAppChat(s)){chosen=s;break;}if(chosen==null)chosen=api.createSession("Mobile");HermesApi.SessionInfo target=chosen;runOnUiThread(()->open(target));}catch(Exception e){runOnUiThread(()->showFailure(e,this::openChat));}});}
+    private void openChat(){if(store.apiKey().isEmpty()){startActivity(new Intent(this,ConnectionActivity.class));finish();return;}String direct=getIntent().getStringExtra(EXTRA_SESSION);if(direct!=null&&!direct.isEmpty()){store.sessionId(direct);Intent i=Nav.chat(this,direct,getIntent().getStringExtra(ChatActivity.EXTRA_TITLE),null);forwardChatExtras(i);Nav.startChat(this,i);finish();overridePendingTransition(0,0);return;}AgentBackend api=Backends.create(store);network.submit(()->{try{List<HermesApi.SessionInfo> list=api.listSessions();HermesApi.SessionInfo chosen=null;String wanted=store.sessionId();for(HermesApi.SessionInfo s:list)if(s.id.equals(wanted)){chosen=s;break;}if(chosen==null)for(HermesApi.SessionInfo s:list)if(isAppChat(s)){chosen=s;break;}if(chosen==null)chosen=api.createSession("Mobile");HermesApi.SessionInfo target=chosen;runOnUiThread(()->open(target));}catch(Exception e){runOnUiThread(()->showFailure(e,this::openChat));}});}
     /** "New conversation" shortcut: always creates a fresh session rather than reopening the last one. */
     private void newChat(){
         if(store.apiKey().isEmpty()){startActivity(new Intent(this,ConnectionActivity.class));finish();return;}
@@ -75,7 +78,7 @@ public final class MainActivity extends Activity {
             catch(Exception e){runOnUiThread(()->showFailure(e,this::newChat));}
         });
     }
-    private void open(HermesApi.SessionInfo s){store.sessionId(s.id);Intent i=Nav.chat(this,s.id,s.displayTitle(),s.model);forwardChatExtras(i);Nav.startChat(this,i);finish();}
+    private void open(HermesApi.SessionInfo s){store.sessionId(s.id);Intent i=Nav.chat(this,s.id,s.displayTitle(),s.model);forwardChatExtras(i);Nav.startChat(this,i);finish();overridePendingTransition(0,0);}
 
     /**
      * Carries prompt/voice/image extras from whoever routed through MainActivity (AskActivity, a
@@ -88,6 +91,7 @@ public final class MainActivity extends Activity {
         if(prompt!=null)i.putExtra(ChatActivity.EXTRA_PROMPT,prompt);
         i.putExtra(ChatActivity.EXTRA_AUTOSEND,from.getBooleanExtra(ChatActivity.EXTRA_AUTOSEND,true));
         i.putExtra(EXTRA_PROFILE_SECRET,from.getStringExtra(EXTRA_PROFILE_SECRET));
+        if(from.getBooleanExtra(EXTRA_SWITCHING,false))i.putExtra(EXTRA_SWITCHING,true).addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION);
         i.putExtra(ChatActivity.EXTRA_VOICE,from.getBooleanExtra(EXTRA_START_VOICE,from.getBooleanExtra(ChatActivity.EXTRA_VOICE,false)));
         if(from.getBooleanExtra(ChatActivity.EXTRA_DICTATE,false))i.putExtra(ChatActivity.EXTRA_DICTATE,true);
         java.util.ArrayList<android.net.Uri> images=from.getParcelableArrayListExtra(ChatActivity.EXTRA_IMAGES);
@@ -103,6 +107,7 @@ public final class MainActivity extends Activity {
 
     /** Say why the server could not be reached, and offer retry or the connection settings. */
     private void showFailure(Exception e,Runnable retry){
+        if(overlay!=null){overlay.dismiss();overlay=null;}
         String why=HermesApi.friendly(e);
         status.setText("Can't reach "+store.profileName()+" at "+store.endpoint()+"\n"+why+"\n\nTap to retry");
         status.setGravity(Gravity.CENTER);status.setTextColor(Ui.RED);

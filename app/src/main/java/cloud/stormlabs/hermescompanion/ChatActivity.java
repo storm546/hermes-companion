@@ -281,6 +281,10 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         Nav.tabBar(this, column, Layout.Tab.ASSISTANT);
         Ui.keepAboveKeyboard(root, column);
         setContentView(root);
+        if (getIntent().getBooleanExtra(MainActivity.EXTRA_SWITCHING, false)) { getIntent().removeExtra(MainActivity.EXTRA_SWITCHING); // profile switch: fade the chat in from the overlay
+            SwitchOverlay.Overlay o = SwitchOverlay.still(this, store.profileName(), store.profileId());
+            o.postDelayed(o::dismiss, 100);
+        }
     }
 
     private TextView closeGlyph(String description) { TextView t = Ui.text(this, "×", 28, Ui.SUB, false); t.setGravity(Gravity.CENTER); t.setContentDescription(description); return t; }
@@ -1202,6 +1206,7 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         LinearLayout identityRow = new LinearLayout(this); identityRow.setGravity(Gravity.CENTER_VERTICAL);
         String profile = store.profileName();
         drawerLogo = Ui.hermesLogo(this, 52);
+        drawerLogo.setBackground(SwitchOverlay.ring(SwitchOverlay.accent(store.profileId()), dp(2)));
         drawerLogo.setContentDescription("Switch profile, current " + profile);
         drawerLogo.setOnClickListener(v -> switchProfileRelative(1));
         drawerLogo.setOnLongClickListener(v -> { v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); if (drawerDialog != null) drawerDialog.dismiss(); Profiles.show(this); return true; });
@@ -1267,19 +1272,8 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         int current = 0;
         for (int i = 0; i < profiles.size(); i++) if (profiles.get(i).id.equals(store.profileId())) current = i;
         int next = Profiles.nextIndex(current, delta, profiles.size());
-        animateProfileSwitch(delta);
-        Profiles.switchTo(this, profiles.get(next).id);
-    }
-
-    private void animateProfileSwitch(int direction) {
-        if (!Ui.motionEnabled() || drawerProfileName == null) return;
-        float from = direction > 0 ? dp(18) : -dp(18);
-        drawerProfileName.setAlpha(0f); drawerProfileName.setTranslationX(from);
-        drawerProfileName.animate().alpha(1f).translationX(0).setDuration(180).start();
-        if (drawerLogo != null) {
-            drawerLogo.setRotation(direction > 0 ? -14f : 14f);
-            drawerLogo.animate().rotation(0).setDuration(220).setInterpolator(new DecelerateInterpolator()).start();
-        }
+        Profiles.switchTo(this, profiles.get(next).id, drawerLogo, delta);
+        if (drawerDialog != null) drawerDialog.dismiss(); // the overlay lives in the activity window, under the drawer dialog
     }
 
     /** One dot per saved profile, the active one wider; hidden with fewer than two profiles. */
@@ -1293,7 +1287,8 @@ public final class ChatActivity extends Activity implements RunManager.Observer 
         for (SettingsStore.Profile p : profiles) {
             View dot = new View(this);
             boolean active = p.id.equals(current);
-            dot.setBackground(Ui.circle(active ? Ui.BLUE : 0x405f7898));
+            int accent = SwitchOverlay.accent(p.id);
+            dot.setBackground(Ui.circle(active ? accent : (accent & 0xffffff) | 0x66000000));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(active ? 16 : 6), dp(6));
             lp.setMargins(0, 0, dp(6), 0);
             profileDots.addView(dot, lp);

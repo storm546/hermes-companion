@@ -126,16 +126,26 @@ final class Profiles {
         Sheets.actions(a, "Remove a profile", "The current profile can't be removed", items.toArray(new Sheets.Item[0]));
     }
 
-    static void switchTo(Activity a, String id) {
-        new Thread(() -> {
-            if (new SettingsStore(a).switchProfile(id)) a.runOnUiThread(() -> restart(a));
-        }, "profiles-switch").start();
+    static void switchTo(Activity a, String id) { switchTo(a, id, null, 1); }
+
+    /** Flood overlay from {@code origin}, then switch and restart; a failed switch fades the overlay back out. */
+    static void switchTo(Activity a, String id, android.view.View origin, int dir) {
+        String name = "Hermes";
+        for (SettingsStore.Profile p : new SettingsStore(a).profiles()) if (p.id.equals(id)) name = p.name;
+        SwitchOverlay.play(a, origin, name, id, dir, overlay -> new Thread(() -> {
+            if (new SettingsStore(a).switchProfile(id)) a.runOnUiThread(() -> restart(a, true));
+            else a.runOnUiThread(() -> { overlay.dismiss(); android.widget.Toast.makeText(a, "Couldn't switch profile (removed or already active)", android.widget.Toast.LENGTH_SHORT).show(); });
+        }, "profiles-switch").start());
     }
 
     /** Every screen caches its client and session, so re-enter through the router with a clean task. */
-    static void restart(Activity a) {
-        a.startActivity(new Intent(a, MainActivity.class).putExtra(MainActivity.EXTRA_OPEN_CHAT, true)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
+    static void restart(Activity a) { restart(a, false); }
+
+    /** {@code switching}: MainActivity/ChatActivity repeat the switch overlay so the hand-off has no visible cut. */
+    static void restart(Activity a, boolean switching) {
+        a.startActivity(new Intent(a, MainActivity.class).putExtra(MainActivity.EXTRA_OPEN_CHAT, true).putExtra(MainActivity.EXTRA_SWITCHING, switching)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION));
         a.finish();
+        a.overridePendingTransition(0, 0);
     }
 }
